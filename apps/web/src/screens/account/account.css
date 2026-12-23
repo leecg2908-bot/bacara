@@ -1,0 +1,79 @@
+.account {
+  display: grid;
+  gap: var(--space-4);
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.account-section,
+.account-form {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.account-form {
+  gap: var(--space-2);
+}
+
+.account-input {
+  width: 100%;
+  min-height: var(--touch);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  /* 16px보다 작으면 iOS가 화면을 확대한다. */
+  font-size: 1rem;
+}
+
+.account-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.account-code {
+  font: var(--action);
+  letter-spacing: 0.3em;
+}
+
+.account-form .button {
+  margin-top: var(--space-1);
+}
+
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.account-email {
+  font: var(--heading);
+}
+
+.account-error {
+  color: var(--danger);
+}
+
+.account-note:empty {
+  display: none;
+}
+
+.account-warning {
+  border: 1px solid var(--warn);
+}
+
+.account-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  cursor: pointer;
+}
+
+.account-check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}

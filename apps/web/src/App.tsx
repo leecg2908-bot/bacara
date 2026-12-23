@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { ErrorBoundary } from './app/ErrorBoundary.tsx'
+import { features } from './features.ts'
 import { useI18n } from './i18n/useI18n.ts'
 import { AppShell } from './layout/AppShell.tsx'
 import { ToastProvider } from './layout/Toast.tsx'
@@ -12,6 +13,7 @@ import { ScoreboardScreen } from './screens/scoreboard/ScoreboardScreen.tsx'
 const ShoeListScreen = lazy(() => import('./screens/shoes/ShoeListScreen.tsx').then((module) => ({ default: module.ShoeListScreen })))
 const ShoeDetailScreen = lazy(() => import('./screens/shoes/ShoeDetailScreen.tsx').then((module) => ({ default: module.ShoeDetailScreen })))
 const SettingsScreen = lazy(() => import('./screens/settings/SettingsScreen.tsx').then((module) => ({ default: module.SettingsScreen })))
+const AccountScreen = lazy(() => import('./screens/account/AccountScreen.tsx').then((module) => ({ default: module.AccountScreen })))
 const AboutScreen = lazy(() => import('./screens/about/AboutScreen.tsx').then((module) => ({ default: module.AboutScreen })))
 // 개발 서버에만 있다. 운영 빌드에서는 조건이 false로 바뀌어 통째로 빠진다.
 const DemoScreen = import.meta.env.DEV ? lazy(() => import('./demo/DemoScreen.tsx').then((module) => ({ default: module.DemoScreen }))) : null
@@ -24,6 +26,7 @@ function screenFor(pathname: string): ReactNode {
   const detail = matchRoute('/shoes/:shoeId', pathname)
   if (detail?.shoeId) return <ShoeDetailScreen key={detail.shoeId} shoeId={detail.shoeId} />
   if (matchRoute('/settings', pathname)) return <SettingsScreen />
+  if (features.account && matchRoute('/account', pathname)) return <AccountScreen />
   for (const [route, document] of Object.entries(ABOUT_ROUTES)) {
     if (matchRoute(route, pathname)) return <AboutScreen document={document} />
   }

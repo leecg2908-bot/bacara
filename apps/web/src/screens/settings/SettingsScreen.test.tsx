@@ -5,7 +5,6 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
 import { downloadFile } from '../../downloadFile.ts'
-import { features } from '../../features.ts'
 import { ToastProvider } from '../../layout/Toast.tsx'
 import { fakeServices, shoeOf } from '../../testing/fakeServices.ts'
 import { SettingsScreen } from './SettingsScreen.tsx'
@@ -119,6 +118,19 @@ describe('전체 내보내기', () => {
 })
 
 describe('기기 기록 삭제', () => {
+  it('로그인한 상태면 서버 기록은 남는다고 먼저 알린다', async () => {
+    const notice = /서버에 저장된 기록은 남아 있어서 다시 동기화하면/
+    const { user } = show({ shoes: shoes() })
+    await ready()
+    await user.click(button('기기 기록 삭제'))
+    expect(screen.queryByText(notice)).toBeNull()
+    cleanup()
+    const signedIn = show({ shoes: shoes(), account: { status: 'signed-in', email: 'me@example.com' } })
+    await ready()
+    await signedIn.user.click(button('기기 기록 삭제'))
+    expect(screen.getByText(notice)).toBeTruthy()
+  })
+
   it('삭제할 슈 수와 되돌릴 수 없음을 보여 주고 확인해야 지운다', async () => {
     const { user, currentShoes, settings } = show({ shoes: shoes(), settings: { markStyle: 'hanzi' } })
     await ready()
@@ -161,11 +173,10 @@ describe('기기 기록 삭제', () => {
 })
 
 describe('링크', () => {
-  it('안내와 약관, 개인정보처리방침으로 가고 계정과 자동 인식은 숨긴다', () => {
+  it('계정, 안내와 약관, 개인정보처리방침으로 가고 자동 인식은 숨긴다', () => {
     show()
     const list = screen.getByRole('navigation', { name: '안내와 계정' })
-    expect(within(list).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/about', '/terms', '/privacy'])
-    expect(features.account).toBe(false)
-    expect(document.querySelector('a[href="/capture"], a[href="/account"]')).toBeNull()
+    expect(within(list).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/account', '/about', '/terms', '/privacy'])
+    expect(document.querySelector('a[href="/capture"]')).toBeNull()
   })
 })

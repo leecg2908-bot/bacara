@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { shoesToJson } from '@scoreboard/core'
 import type { Shoe } from '@scoreboard/core'
-import { useDevice, useRecorder, useServices } from '../../app/ServicesContext.ts'
+import { useAccount, useDevice, useRecorder, useServices } from '../../app/ServicesContext.ts'
 import { Dialog } from '../../dialogs/Dialog.tsx'
 import { downloadFile, fileName } from '../../downloadFile.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
@@ -101,6 +101,7 @@ function ClearDialog({ message, onClose }: { message: string; onClose: () => voi
   const words = t.settings
   const { clearDevice } = useServices()
   const { isWriter } = useDevice()
+  const signedIn = useAccount().status !== 'signed-out'
   const toast = useToast()
   const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle')
   const busy = state === 'busy'
@@ -123,6 +124,7 @@ function ClearDialog({ message, onClose }: { message: string; onClose: () => voi
       <p>
         <strong>{words.irreversible}</strong>
       </p>
+      {signedIn && <p>{words.clearKeepsServer}</p>}
       <p className="muted">{words.clearKeeps}</p>
       {state === 'failed' && (
         <p className="settings-error" role="alert">
