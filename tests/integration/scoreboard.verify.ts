@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// P2-S1-V 기록판 연결점 검증. 실제 데이터 계층(createServices)과 앱 전체를 연결해 확인한다.
+// P2-S1-V, P3-S1-V 기록판 연결점 검증. 실제 데이터 계층(createServices)과 앱 전체를 연결해 확인한다.
 import { readFileSync } from 'node:fs'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { IDBFactory } from 'fake-indexeddb'
 import { createElement } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -11,6 +11,7 @@ import { ServicesContext } from '../../apps/web/src/app/ServicesContext.ts'
 import { createServices, type ServicesOptions } from '../../apps/web/src/state/createServices.ts'
 import { createFakeChannels, createFakeLocks } from '../../apps/web/src/state/testing/fakes.ts'
 import { buildAskRoad, buildRoads, buildShoeStats } from '../../packages/core/src/index.ts'
+import { openApp, startRecording, useCaptureApp } from './captureApp.ts'
 
 const yaml = <T>(path: string) => parse(readFileSync(`${process.cwd()}/${path}`, 'utf8')) as T
 const spec = yaml<{
@@ -90,17 +91,62 @@ describe('Field Coverage', () => {
   })
 })
 
-describe('Navigation', () => {
-  it('지원하는 브라우저에서도 P3 전에는 자동 인식과 떠 있는 창 버튼이 없다', async () => {
-    const made = await show()
-    expect(made.device.getSnapshot()).toMatchObject({ canCapture: true, canFloat: true })
-    const actions = document.querySelector<HTMLElement>('.action-bar')!
-    expect(within(actions).getAllByRole('button').map((button) => button.textContent)).toEqual(['새 슈'])
-    expect(document.querySelector('a[href="/capture"]')).toBeNull()
-    expect(screen.queryByRole('button', { name: /자동 인식|화면 연결|떠 있는 창/ })).toBeNull()
-    expect(screen.queryByText(/자동 인식|떠 있는 창|확인이 필요해요/)).toBeNull()
+describe('자동 인식', () => {
+  useCaptureApp()
+
+  it('capture_session: 멈춘 이유, 다른 판, 후보가 확인 요청 패널에 나온다', async () => {
+    const fields = ['state', 'holdReason', 'lostReason', 'diff', 'candidates']
+    expect(spec.data_requirements.find((item) => item.resource === 'capture_session')?.needs).toEqual(fields)
+    expect(Object.keys(resources.capture_session!.fields)).toEqual(expect.arrayContaining(fields))
+
+    const app = await openApp('/')
+    await startRecording(app, 'BPP')
+    expect(screen.getByText('자동 기록 중')).toBeTruthy()
+    await app.frames('BPPBPBB')
+    const held = app.services.capture.getSnapshot()
+    expect(held).toMatchObject({ state: 'hold', holdReason: 'gap-too-large', candidates: [[...'BPPBPBB'].map((letter) => (letter === 'B' ? 'banker' : 'player'))] })
+    expect(held.diff.map(({ index }) => index)).toEqual([3, 4, 5, 6])
+    await app.user.click(screen.getByRole('button', { name: '확인하기' }))
+    const panel = within(await screen.findByRole('dialog', { name: '확인이 필요해요' }))
+    expect(panel.getByRole('heading', { name: '다른 판 4개' })).toBeTruthy()
+    expect(panel.getAllByRole('listitem')[0]!.textContent).toBe('4판: 화면 뱅커, 내 기록 없음')
+    await app.user.click(panel.getByRole('button', { name: '화면대로 고치기' }))
+    expect(app.recorded()).toBe('BPPBPBB')
+
+    act(() => app.shared.end('user'))
+    expect(app.services.capture.getSnapshot()).toMatchObject({ state: 'lost', lostReason: 'user' })
+    expect(screen.getByRole('region', { name: '자동 인식' }).textContent).toContain('화면 공유가 끝났어요.')
   })
 
+  it('action_bar → /capture', async () => {
+    const { user } = await openApp('/')
+    await user.click(screen.getByRole('button', { name: '자동 인식 시작' }))
+    expect(window.location.pathname).toBe('/capture')
+    expect(await screen.findByRole('heading', { level: 1, name: '화면 연결' })).toBeTruthy()
+  })
+
+  it('capture_status → /capture: 끊긴 화면을 다시 연결하러 간다', async () => {
+    const app = await openApp('/')
+    await startRecording(app, 'BPP')
+    act(() => app.shared.end('user'))
+    await app.user.click(screen.getByRole('link', { name: '다시 연결' }))
+    expect(window.location.pathname).toBe('/capture')
+    expect(await screen.findByRole('button', { name: '화면 선택' })).toBeTruthy()
+  })
+
+  it('action_bar → 떠 있는 창', async () => {
+    const frame = document.body.appendChild(document.createElement('iframe'))
+    window.documentPictureInPicture = { requestWindow: async () => frame.contentWindow! }
+    const { user } = await openApp('/', { mine: 'BP' })
+    await user.click(screen.getByRole('button', { name: '떠 있는 창 열기' }))
+    expect(within(frame.contentDocument!.body).getByRole('button', { name: /^수동 입력 중 2판/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '떠 있는 창 닫기' })).toBeTruthy()
+    frame.remove()
+    Reflect.deleteProperty(window, 'documentPictureInPicture')
+  })
+})
+
+describe('Navigation', () => {
   it.each([
     ['슈 기록', '/shoes'],
     ['설정', '/settings'],
