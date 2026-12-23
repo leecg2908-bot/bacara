@@ -1,0 +1,99 @@
+import { IDBFactory } from 'fake-indexeddb'
+import { describe, expect, it } from 'vitest'
+import { openDb, requestResult, transact } from '../storage/db.ts'
+import { createServices, UNDO_WINDOW_MS, type ServicesOptions } from './createServices.ts'
+import { createFakeChannels, createFakeLocks, createIds, createManualTimer, until } from './testing/fakes.ts'
+
+function world(overrides: ServicesOptions = {}) {
+  const factory = new IDBFactory()
+  const clock = { t: 1000 }
+  const timer = createManualTimer()
+  const options: ServicesOptions = {
+    dbName: 't',
+    indexedDB: factory,
+    now: () => ++clock.t,
+    newId: createIds(),
+    detectLocale: () => 'ko',
+    locks: createFakeLocks(),
+    createChannel: createFakeChannels(),
+    schedule: timer.schedule,
+    env: {
+      navigator: { onLine: true, userAgent: 'x' },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+    ...overrides,
+  }
+  return { factory, clock, make: () => createServices(options) }
+}
+
+const B = { winner: 'banker', playerPair: false, bankerPair: false } as const
+
+describe('createServices', () => {
+  it('새로 열어도 기록과 설정이 남는다', async () => {
+    const { make } = world()
+    const first = await make()
+    first.recorder.record(B)
+    await first.settings.update({ leftHanded: true })
+    first.dispose()
+    const second = await make()
+    await second.device.claimWriter()
+    expect(second.recorder.getSnapshot().shoe?.rounds).toHaveLength(1)
+    expect(second.settings.getSnapshot().leftHanded).toBe(true)
+    expect(second.device.getSnapshot()).toMatchObject({ saveState: 'saved', isWriter: true })
+  })
+
+  it('시작할 때 되돌리기 시간이 지난 숨긴 슈를 지운다', async () => {
+    const { make, clock } = world()
+    const first = await make()
+    const shoe = await first.shoes.create()
+    await first.shoes.hide(shoe.id)
+    first.dispose()
+    clock.t += UNDO_WINDOW_MS
+    expect(UNDO_WINDOW_MS).toBe(8000)
+    const second = await make()
+    expect(await second.shoes.get(shoe.id)).toBeUndefined()
+  })
+
+  it('기기 기록을 지워도 언어와 설정은 남는다', async () => {
+    const { make, factory } = world()
+    const services = await make()
+    await services.settings.update({ locale: 'zh-Hans', markStyle: 'hanzi' })
+    services.recorder.record(B)
+    const db = await openDb('t', factory)
+    await transact(db, ['calibrations'], 'readwrite', async (tx) => {
+      await requestResult(tx.objectStore('calibrations').put({ id: 'c' }))
+    })
+    await services.clearDevice()
+    const counts = await transact(db, ['shoes', 'outbox', 'calibrations'], 'readonly', async (tx) => [
+      await requestResult(tx.objectStore('shoes').count()),
+      await requestResult(tx.objectStore('outbox').count()),
+      await requestResult(tx.objectStore('calibrations').count()),
+    ])
+    expect(counts).toEqual([0, 0, 0])
+    expect(services.settings.getSnapshot()).toMatchObject({ locale: 'zh-Hans', markStyle: 'hanzi' })
+    expect(services.recorder.getSnapshot().shoe).toBeNull()
+    services.dispose()
+  })
+
+  it('두 탭 중 나중 탭은 claimWriter 뒤에 기록한다', async () => {
+    const { make } = world()
+    const first = await make()
+    const second = await make()
+    expect(second.device.getSnapshot().isWriter).toBe(false)
+    first.recorder.record(B)
+    await second.device.claimWriter()
+    expect(second.recorder.record(B)).toBeNull()
+    await until(() => first.recorder.getSnapshot().shoe?.rounds.length === 2)
+    expect(first.device.getSnapshot().isWriter).toBe(false)
+  })
+
+  it('DB를 열 수 없어도 시작하고 저장 실패를 알린다', async () => {
+    const { make } = world({ indexedDB: null })
+    const services = await make()
+    expect(services.settings.getSnapshot().locale).toBe('ko')
+    expect(services.recorder.record(B)).toBeNull()
+    await until(() => services.device.getSnapshot().saveState === 'failed')
+    expect(services.recorder.getSnapshot().shoe?.rounds).toHaveLength(1)
+  })
+})

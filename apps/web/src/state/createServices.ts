@@ -1,0 +1,91 @@
+// 저장소, 설정, 기록, 기기 상태를 한 번에 만든다. 브라우저 값은 모두 여기서 주입한다.
+import { browserChannel, openDb, type ChannelFactory } from '../storage/db.ts'
+import { createSettingsStore } from '../storage/settingsStore.ts'
+import { createShoeStore } from '../storage/shoeStore.ts'
+import { createDeviceStatus, type DeviceEnvironment } from './deviceStatus.ts'
+import { createRecorder } from './recorder.ts'
+import type { Services } from './types.ts'
+import { createWriterLock, type LockManagerLike, type WriterLockOptions } from './writerLock.ts'
+
+/** 지운 슈를 되돌릴 수 있는 시간. 되돌리기 알림도 이 값을 쓴다. */
+export const UNDO_WINDOW_MS = 8000
+
+export interface ServicesOptions {
+  dbName?: string
+  indexedDB?: IDBFactory | null
+  now?: () => number
+  newId?: () => string
+  detectLocale?: () => string
+  locks?: LockManagerLike
+  createChannel?: ChannelFactory
+  schedule?: WriterLockOptions['schedule']
+  env?: DeviceEnvironment
+}
+
+/** randomUUID는 보안 컨텍스트에만 있다. */
+function randomId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20)}`
+}
+
+export async function createServices(options: ServicesOptions = {}): Promise<Services & { dispose(): void }> {
+  const {
+    dbName = 'baccarat-scoreboard',
+    now = Date.now,
+    newId = randomId,
+    detectLocale = () => navigator.languages?.[0] ?? navigator.language,
+    createChannel = browserChannel,
+  } = options
+  const locks = 'locks' in options ? options.locks : (globalThis.navigator?.locks as LockManagerLike | undefined)
+  const env = options.env ?? (window as unknown as DeviceEnvironment)
+
+  let db: IDBDatabase | null = null
+  try {
+    // 저장소 접근이 막힌 브라우저는 indexedDB를 읽는 것만으로 던질 수 있다.
+    db = await openDb(dbName, 'indexedDB' in options ? options.indexedDB : globalThis.indexedDB)
+  } catch {
+    // 메모리에서 계속 기록하고 저장 실패로 알린다.
+  }
+
+  const shoes = createShoeStore({ db, now, newId, undoWindowMs: UNDO_WINDOW_MS, createChannel })
+  await shoes.purgeExpired().catch(() => {})
+  const settings = await createSettingsStore({ db, detectLocale, createChannel })
+  const lock = createWriterLock({
+    name: `${dbName}:writer`,
+    locks,
+    createChannel,
+    schedule: options.schedule,
+  })
+  const recorder = createRecorder({ shoes, lock, now, newId })
+  await recorder.ready
+  const device = createDeviceStatus({
+    saveState: recorder.saveState,
+    writer: lock,
+    claimWriter: async () => {
+      await lock.claim()
+      await recorder.settled()
+    },
+    env,
+  })
+
+  return {
+    shoes,
+    settings,
+    recorder,
+    device,
+    clearDevice: () => recorder.reset(() => shoes.clearAll()),
+    dispose() {
+      device.dispose()
+      recorder.dispose()
+      settings.dispose()
+      // 예약한 저장을 마친 뒤 권한과 연결을 놓는다.
+      void recorder.settled().then(() => {
+        lock.dispose()
+        shoes.dispose()
+        db?.close()
+      })
+    },
+  }
+}
