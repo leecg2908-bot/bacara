@@ -403,7 +403,7 @@ describe('무작위 누락 시험', () => {
   /** 화면을 1~most판씩 건너뛰며 보여 주고 기록을 정답과 비교한다. */
   function play(seed: number, shoes: number, errorRate: number, most = 3) {
     const random = seeded(seed)
-    const result = { rounds: 0, wrong: 0, holds: 0, unfair: 0, sample: '' }
+    const result = { rounds: 0, wrong: 0, missed: 0, holds: 0, unfair: 0, sample: '' }
     for (let shoe = 0; shoe < shoes; shoe += 1) {
       const answer = randomShoe(random)
       const { reconciler } = watch()
@@ -418,6 +418,10 @@ describe('무작위 누락 시험', () => {
           const action = reconciler.next(screen, ledger, at)
           at += FRAME_MS
           if (action.type === 'append') {
+            // 적는 순간에 따진다. 뒤에 확인 요청에서 바로잡혀도 틀리게 적은 것은 틀린 것이다.
+            const wrong = action.rounds.filter((round, index) => round.winner !== answer[ledger.length + index]).length
+            if (wrong > 0) result.sample ||= `시드 ${seed}, ${shoe}번째 슈 ${position}판째: ${toCode(answer)}`
+            result.wrong += wrong
             ledger = [...ledger, ...action.rounds.map((round, index): Round => ({ ...round, id: `r${ledger.length + index}`, source: 'auto', recordedAt: at }))]
           }
           held = action.type === 'hold'
@@ -425,17 +429,13 @@ describe('무작위 누락 시험', () => {
           if (action.type === 'hold' && !(action.reason === 'ambiguous' && action.candidates.some((one) => one.join() === answer.slice(0, position).join()))) result.unfair += 1
         }
         if (held) result.holds += 1
+        // 화면에 나온 판을 적지도 묻지도 않았다.
+        else if (ledger.length < position) result.missed += 1
         if (held || ledger.length < position) {
           // 사용자가 화면을 보고 바로잡았다고 본다.
           ledger = answer.slice(0, position).map((winner, index) => ({ id: `r${index}`, winner, playerPair: false, bankerPair: false, source: 'confirmed', recordedAt: at }))
           reconciler.agree(ledger)
           reconciler.reset()
-        }
-        const wrong = ledger.filter((round, index) => round.winner !== answer[index]).length
-        if (wrong > 0) {
-          result.wrong += wrong
-          result.sample ||= `시드 ${seed}, ${shoe}번째 슈 ${position}판째: ${toCode(answer)}`
-          break
         }
       }
       result.rounds += answer.length
@@ -456,12 +456,14 @@ describe('무작위 누락 시험', () => {
     const result = play(30, 60, 0, 1)
     expect(result.wrong, result.sample).toBe(0)
     expect(result.holds).toBe(0)
+    expect(result.missed).toBe(0)
   }, 60_000)
 
   it('1~3판을 놓쳐도 잘못 기록하지 않고, 그림이 같을 때만 묻는다', () => {
     const result = play(31, 100, 0)
     expect(result.wrong, result.sample).toBe(0)
     expect(result.unfair).toBe(0)
+    expect(result.missed).toBe(0)
     // 첫 결과와 타이를 함께 놓치면 BT와 TB의 그림이 같다.
     expect(result.holds / result.rounds).toBeLessThan(0.005)
   }, 60_000)
@@ -469,6 +471,7 @@ describe('무작위 누락 시험', () => {
   it('칸을 0.2%씩 틀려도 잘못 기록한 판이 없다', () => {
     const result = play(32, 60, 0.002)
     expect(result.wrong, result.sample).toBe(0)
+    expect(result.missed / result.rounds).toBeLessThan(0.001)
     expect(result.holds / result.rounds).toBeLessThan(0.01)
   }, 60_000)
 })

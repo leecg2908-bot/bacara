@@ -102,14 +102,14 @@ function perFrame(readings: readonly Reading[], truth: Truth) {
 }
 
 /** 앱과 같은 순서로 처음부터 끝까지 기록한다. 확인 요청이 나오면 멈추지 않고 정답으로 바로잡은 뒤 계속한다. */
-function record(readings: readonly Reading[], truth: Truth, profile: ScreenProfile) {
+export function record(readings: readonly Reading[], truth: Pick<Truth, 'rounds'>, profile: ScreenProfile) {
   const reconciler = createReconciler(profile)
   let ledger: Round[] = []
   let connected = -1
   let connectedAt = 0
   let recent: string[] = []
   const holds: Array<{ at: number; reason: string }> = []
-  const appended: Array<{ at: number; count: number; from: number }> = []
+  const appended: Array<{ at: number; rounds: Round[]; from: number }> = []
   const toRound = (round: Pick<Round, 'winner' | 'playerPair' | 'bankerPair'>, index: number, source: Round['source']): Round => ({ ...round, id: String(index), source, recordedAt: 0 })
 
   for (const { at, board } of readings) {
@@ -126,8 +126,9 @@ function record(readings: readonly Reading[], truth: Truth, profile: ScreenProfi
     }
     const action = reconciler.next(board, ledger, at * 1000)
     if (action.type === 'append') {
-      appended.push({ at, count: action.rounds.length, from: ledger.length })
-      ledger = [...ledger, ...action.rounds.map((round, index) => toRound(round, ledger.length + index, 'auto'))]
+      const rounds = action.rounds.map((round, index) => toRound(round, ledger.length + index, 'auto'))
+      appended.push({ at, rounds, from: ledger.length })
+      ledger = [...ledger, ...rounds]
     } else if (action.type === 'hold' || action.type === 'new-shoe') {
       holds.push({ at, reason: action.type === 'hold' ? action.reason : 'new-shoe' })
       const total = board.counts?.total ?? ledger.length
@@ -136,16 +137,16 @@ function record(readings: readonly Reading[], truth: Truth, profile: ScreenProfi
       reconciler.reset()
     }
   }
-  const automatic = appended.flatMap(({ from, count }) => truth.rounds.slice(from, from + count)).filter((round) => round.verified)
-  const wrong = automatic.filter((round) => ledger[round.index - 1]?.winner !== round.winner)
-  const pairs = automatic.filter((round) => round.playerPair !== null)
-  const wrongPairs = pairs.filter((round) => {
-    const mine = ledger[round.index - 1]
-    return mine?.playerPair !== round.playerPair || mine.bankerPair !== round.bankerPair
-  })
+  // 적는 순간의 값으로 따진다. 뒤에 확인 요청에서 바로잡혀도, 나오지 않은 판을 더 적어도 틀린 판이다.
+  const automatic = appended
+    .flatMap(({ from, rounds }) => rounds.map((mine, index) => ({ index: from + index + 1, mine, answer: truth.rounds[from + index] })))
+    .filter(({ answer }) => !answer || answer.verified)
+  const wrong = automatic.filter(({ mine, answer }) => mine.winner !== answer?.winner)
+  const pairs = automatic.flatMap(({ index, mine, answer }) => (answer && answer.playerPair !== null ? [{ index, mine, answer }] : []))
+  const wrongPairs = pairs.filter(({ mine, answer }) => mine.playerPair !== answer.playerPair || mine.bankerPair !== answer.bankerPair)
   const delays = appended
-    .flatMap(({ at, from, count }) => {
-      const resultAt = truth.rounds[from + count - 1]?.resultAt
+    .flatMap(({ at, from, rounds }) => {
+      const resultAt = truth.rounds[from + rounds.length - 1]?.resultAt
       return resultAt == null ? [] : [at - resultAt]
     })
     .sort((a, b) => a - b)
@@ -155,7 +156,7 @@ function record(readings: readonly Reading[], truth: Truth, profile: ScreenProfi
     automatic: automatic.length,
     wrong: wrong.map((round) => round.index),
     wrongPairs: wrongPairs.map((round) => round.index),
-    pairs: pairs.filter((round) => round.playerPair || round.bankerPair).length,
+    pairs: pairs.filter(({ answer }) => answer.playerPair || answer.bankerPair).length,
     missing: truth.rounds.length - ledger.length,
     holds,
     holdRate: share(holds.length, truth.rounds.length - Math.max(0, connected)),
