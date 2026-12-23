@@ -113,6 +113,13 @@ export interface BoardSnapshot {
 }
 
 export type HoldReason = 'mismatch' | 'ambiguous' | 'gap-too-large' | 'low-confidence'
+/** profile-off: 실행 중에 프로필이 꺼짐. not-writer: 다른 탭이 기록 권한을 가져감 */
+export type LostReason = FrameEndReason | 'profile-off' | 'not-writer'
+/**
+ * 화면에서 판 순서를 정하지 못한 이유. unreadable: 집계를 읽지 못함. scrolled: 왼쪽 열이 이미 밀려남.
+ * too-many-ties: 타이가 나온 자리가 너무 여러 가지. no-match: 잘못 읽은 칸이 있어 맞는 순서가 없음
+ */
+export type ReadProblem = 'unreadable' | 'scrolled' | 'too-many-ties' | 'no-match'
 
 export type CaptureState =
   | { kind: 'idle' }
@@ -120,7 +127,7 @@ export type CaptureState =
   | { kind: 'syncing'; snapshot: BoardSnapshot }
   | { kind: 'tracking'; lastSeenAt: number }
   | { kind: 'hold'; reason: HoldReason }
-  | { kind: 'lost'; reason: FrameEndReason }
+  | { kind: 'lost'; reason: LostReason }
 
 export interface BoardDiff {
   index: number
@@ -132,15 +139,23 @@ export interface BoardDiff {
 export interface CaptureSession<Preview = unknown> {
   state: CaptureState['kind']
   holdReason?: HoldReason
-  lostReason?: FrameEndReason
+  lostReason?: LostReason
   profileId?: string
   preview?: Preview
+  /** 공유받은 화면의 크기(화소). 첫 장면을 받은 뒤에 있다. */
+  sourceSize?: { width: number; height: number }
+  /** 지금 읽는 로드 판의 위치 */
+  region?: Region
   isBlack: boolean
   board?: BoardSnapshot
   /** 화면에 맞는 판 순서. 둘 이상이면 사용자가 고른다. */
   candidates: Winner[][]
+  /** candidates가 비어 있는 이유 */
+  problem?: ReadProblem
   minConfidence?: number
   diff: BoardDiff[]
+  /** 내 기록을 유지했는데 다시 달라져서 영역을 다시 맞추기를 권한다. */
+  shouldRealign: boolean
   relation?: 'continues' | 'differs'
   lastSeenAt?: number
 }

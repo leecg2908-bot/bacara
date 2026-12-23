@@ -35,6 +35,8 @@ const STABLE_FRAMES = 3
 const HOLD_AFTER_MS = 5000
 const NEW_SHOE_AFTER_MS = 5000
 const MAX_MISSED = 3
+/** 사용자가 화면보다 먼저 입력할 수 있는 판 수 */
+export const MAX_AHEAD = 2
 
 const WINNERS: readonly Winner[] = ['banker', 'player', 'tie']
 /** 0~3판을 붙이는 40가지 */
@@ -43,8 +45,12 @@ const EXTENSIONS: ReadonlyArray<readonly Winner[]> = Array.from({ length: MAX_MI
   [[]],
 )
 
+/** 기록 뒤에 0~3판을 붙인 순서. 화면의 판 수를 알면 모자란 만큼 붙인 것만 만든다. */
+export const extend = (winners: readonly Winner[], missed: number | null): Winner[][] =>
+  EXTENSIONS.filter((extension) => missed === null || extension.length === missed).map((extension) => [...winners, ...extension])
+
 /** 기록을 정하는 대로와 집계만 본다. 페어, 중국점, 問路가 한 장씩 다르게 읽혀도 안정화가 풀리지 않는다. */
-const signatureOf = ({ cells, counts }: BoardSnapshot) => JSON.stringify([cells.map((cell) => [cell.col, cell.row, cell.winner, cell.tieMark]), counts])
+export const signatureOf = ({ cells, counts }: BoardSnapshot) => JSON.stringify([cells.map((cell) => [cell.col, cell.row, cell.winner, cell.tieMark]), counts])
 
 /** 판 순서에 화면의 페어 점을 붙인다. 여러 장이면 절반 넘게 보인 것만 인정한다. 타이 판의 페어는 화면에 나오지 않을 수 있어 비워 둔다. */
 export function screenRounds(winners: readonly Winner[], frames: readonly BoardSnapshot[], columns: number): ScreenRound[] {
@@ -136,8 +142,7 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
 
       const winners = ledger.map((round) => round.winner)
       const gap = counts ? counts.total - ledger.length : null
-      const extensions = gap === null ? EXTENSIONS : EXTENSIONS.filter((extension) => extension.length === gap)
-      const { candidates } = checkCandidates(extensions.map((extension) => [...winners, ...extension]), screen, profile)
+      const { candidates } = checkCandidates(extend(winners, gap), screen, profile)
       const [only] = candidates
 
       if (candidates.length > 1) return hold('ambiguous', candidates, ledger)
@@ -156,7 +161,7 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
       }
 
       if (gap !== null && gap > MAX_MISSED) return hold('gap-too-large', fromScreen(screen), ledger)
-      if (gap !== null && (gap === -1 || gap === -2)) {
+      if (gap !== null && gap < 0 && gap >= -MAX_AHEAD) {
         const isPrefix = checkCandidates([winners.slice(0, gap)], screen, profile).candidates.length > 0
         // 사용자가 먼저 입력했으면 화면이 따라올 때까지 기다린다. 자동으로 넣은 판이 사라졌으면 잘못 읽은 것이다.
         if (isPrefix && ledger.slice(gap).every((round) => round.source !== 'auto')) {

@@ -94,24 +94,28 @@ resources:
     storage: runtime
     auth_required: false
     endpoints: []
-    operations: [selectScreen, setRegion, confirmBoard, resolveHold, reconnect, stop]
+    operations: [selectScreen, setProfile, setRegion, locate, confirmRegion, adjustRegion, correctCell, confirmBoard, resolveHold, stop]
     fields:
       state: { type: string, description: "idle | calibrating | syncing | tracking | hold | lost" }
       holdReason: { type: string, required: false, description: "mismatch | ambiguous | gap-too-large | low-confidence" }
-      lostReason: { type: string, required: false, description: "user | system | error" }
+      lostReason: { type: string, required: false, description: "user | system | error | profile-off(실행 중에 꺼진 프로필) | not-writer(다른 탭이 기록 권한을 가져감)" }
       profileId: { type: "ref:screen_profiles", required: false }
       preview: { type: object, required: false, description: 미리보기 영상. 화면을 벗어나면 해제 }
+      sourceSize: { type: object, required: false, description: "공유받은 화면의 크기(화소). 영역을 1px씩 옮길 때 쓴다" }
+      region: { type: object, required: false, description: "지금 읽는 로드 판의 위치. 자동으로 찾거나 저장된 영역에서 시작한다" }
       isBlack: { type: boolean, description: 캡처가 검게 나오는지 }
       board: { type: object, required: false, description: "읽은 칸과 칸별 신뢰도, 집계, 중국점 (BoardSnapshot)" }
       candidates: { type: array, description: 화면에 맞는 판 순서 후보. 둘 이상이면 사용자가 고른다 }
+      problem: { type: string, required: false, description: "후보가 없는 이유. unreadable | scrolled | too-many-ties | no-match" }
       minConfidence: { type: number, required: false }
       diff: { type: array, description: 화면과 기록이 다른 판의 위치와 두 값 }
+      shouldRealign: { type: boolean, description: 내 기록을 유지했는데 다시 달라져 영역을 다시 맞추기를 권하는지 }
       relation: { type: string, required: false, description: "continues | differs. 현재 슈와 이어지는지" }
       lastSeenAt: { type: number, required: false }
 
   screen_profiles:
     name: 화면 프로필
-    description: 앱에 포함해 배포한다. 원격으로 끄는 방법은 미정 (index.yaml G-03)
+    description: "앱에 포함해 배포한다. 문제가 생긴 프로필은 정적 파일 config/profiles.json으로 끈다 (index.yaml G-03)"
     storage: local
     auth_required: false
     endpoints: []
