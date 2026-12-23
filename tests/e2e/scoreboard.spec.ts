@@ -1,0 +1,539 @@
+// S-01 기록판. 시나리오와 기대값은 specs/screens/scoreboard.yaml의 tests를 따른다.
+// 실제 브라우저, 실제 IndexedDB, 실제 배치에서만 드러나는 것을 확인한다.
+import { readFile } from 'node:fs/promises'
+import { expect, test as base } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
+import { expectAccessible, openBoard, record, roundCount, saved } from './helpers.ts'
+
+/** 같은 context의 모든 탭에서 페이지 오류를 모은다. */
+const test = base.extend<{ noPageErrors: void }>({
+  noPageErrors: [
+    async ({ context }, use) => {
+      const errors: string[] = []
+      context.on('weberror', (error) => errors.push(error.error().message))
+      await use()
+      expect(errors, '페이지 오류').toEqual([])
+    },
+    { auto: true },
+  ],
+})
+
+type RoadName = '구슬판' | '대로' | '대안로' | '소로' | '갑충로'
+const road = (page: Page, name: RoadName) => page.getByRole('region', { name, exact: true })
+const marks = (page: Page, name: RoadName) => road(page, name).locator('[data-mark]')
+const askRow = (page: Page, side: '뱅커' | '플레이어') => page.getByRole('button', { name: new RegExp(`^다음이 ${side}면`) })
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+/** 화면에 그려진 로드 5개와 問路의 내용 */
+function boardPicture(page: Page) {
+  return page.evaluate(() => ({
+    roads: [...document.querySelectorAll('.board-roads .road')].map((section) =>
+      [...section.querySelectorAll('[data-mark]')].map((mark) =>
+        [
+          mark.getAttribute('data-mark'),
+          mark.getAttribute('transform'),
+          [...mark.querySelectorAll('[data-pair]')].map((dot) => dot.getAttribute('data-pair')).join('+'),
+          mark.querySelector('[data-tie]')?.getAttribute('data-tie') ?? '',
+        ].join('|'),
+      ),
+    ),
+    ask: [...document.querySelectorAll('.ask-row')].map((row) => row.getAttribute('aria-label')),
+  }))
+}
+
+interface StoredShoe {
+  status: string
+  rounds: { id: string; winner: string; bankerPair: boolean; playerPair: boolean }[]
+}
+
+/** 앱을 거치지 않고 IndexedDB를 직접 읽는다. */
+function storedShoes(page: Page): Promise<StoredShoe[]> {
+  return page.evaluate(
+    () =>
+      new Promise<StoredShoe[]>((resolve, reject) => {
+        const open = indexedDB.open('baccarat-scoreboard')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const request = open.result.transaction('shoes').objectStore('shoes').getAll()
+          request.onerror = () => reject(request.error)
+          request.onsuccess = () => {
+            open.result.close()
+            resolve(request.result as StoredShoe[])
+          }
+        }
+      }),
+  )
+}
+
+const letters = (shoe: StoredShoe | undefined) => shoe?.rounds.map((round) => ({ banker: 'B', player: 'P', tie: 'T' })[round.winner]).join('')
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
+  expect(scroll, '가로 넘침').toBeLessThanOrEqual(client)
+}
+
+/** 단축키로 빠르게 넣는다. 실제 저장 경로를 그대로 거친다. */
+async function typeRounds(page: Page, text: string) {
+  for (const letter of text) await page.keyboard.press(letter.toLowerCase())
+}
+
+/** 연속, 타이, 꺾임이 섞인 80판 */
+const EIGHTY = 'BBPBPPPBTPBBBBBBBPPBPBPBTBPPPPBBPPBBPBBBPTPPBPBBPPPBBBBPPBPBPPTBBPBPPPBBPBPTPBBB'
+
+test('한 번 눌러 기록: 첫 칸에 뱅커와 뱅커 페어가 찍히고 새로고침해도 남는다', async ({ page }) => {
+  await openBoard(page)
+  const pair = button(page, '뱅커 페어')
+  await pair.click()
+  await expect(pair).toHaveAttribute('aria-pressed', 'true')
+  await record(page, 'B')
+
+  const expectFirstCell = async () => {
+    for (const name of ['구슬판', '대로'] as const) {
+      await expect(marks(page, name)).toHaveCount(1)
+      await expect(marks(page, name)).toHaveAttribute('data-mark', 'banker')
+      await expect(marks(page, name)).toHaveAttribute('transform', 'translate(0 0)')
+      await expect(marks(page, name).locator('[data-pair="banker"]')).toBeVisible()
+      await expect(marks(page, name).locator('[data-pair="player"]')).toHaveCount(0)
+    }
+  }
+  await expectFirstCell()
+  await expect(pair).toHaveAttribute('aria-pressed', 'false')
+  await saved(page)
+  expect((await storedShoes(page))[0]?.rounds).toMatchObject([{ winner: 'banker', bankerPair: true, playerPair: false }])
+
+  await page.reload()
+  await roundCount(page, 1)
+  await saved(page)
+  await expectFirstCell()
+  await expectNoHorizontalOverflow(page)
+})
+
+test('問路가 실제 카지노 화면과 같고, 플레이어를 넣으면 같은 색이 같은 자리에 찍힌다', async ({ page }) => {
+  await openBoard(page)
+  await record(page, 'BPPPBPPPPPBP')
+  await roundCount(page, 12)
+
+  await expect(askRow(page, '플레이어')).toHaveAccessibleName('다음이 플레이어면 대안로 파랑, 소로 빨강, 갑충로 파랑')
+  await expect(askRow(page, '뱅커')).toHaveAccessibleName('다음이 뱅커면 대안로 빨강, 소로 파랑, 갑충로 빨강')
+
+  // 이름만 맞고 그림의 색이 다를 수 있어 실제로 칠해진 색을 본다.
+  const token = (name: '--banker' | '--player') =>
+    page.evaluate((property) => {
+      const probe = document.body.appendChild(document.createElement('i'))
+      probe.style.color = `var(${property})`
+      const color = getComputedStyle(probe).color
+      probe.remove()
+      return color
+    }, name)
+  const red = await token('--banker')
+  const blue = await token('--player')
+  expect(red).not.toBe(blue)
+  const painted = (shape: Locator) =>
+    shape.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return style.fill === 'none' ? style.stroke : style.fill
+    })
+  const rowColors = async (side: '뱅커' | '플레이어') => {
+    const shapes = askRow(page, side).locator('.ask-mark > *')
+    return [await painted(shapes.nth(0)), await painted(shapes.nth(1)), await painted(shapes.nth(2))]
+  }
+  expect(await rowColors('플레이어')).toEqual([blue, red, blue])
+  expect(await rowColors('뱅커')).toEqual([red, blue, red])
+
+  const derived = ['대안로', '소로', '갑충로'] as const
+  const before = await Promise.all(derived.map((name) => marks(page, name).count()))
+  await askRow(page, '플레이어').click()
+  const predicted: (string | null)[] = []
+  for (const name of derived) predicted.push(await road(page, name).locator('[data-preview]').getAttribute('transform'))
+
+  await record(page, 'P')
+  await roundCount(page, 13)
+  for (const [index, name] of derived.entries()) {
+    const color = (['blue', 'red', 'blue'] as const)[index]!
+    await expect(marks(page, name)).toHaveCount(before[index]! + 1)
+    const added = marks(page, name).last()
+    await expect(added).toHaveAttribute('data-mark', color)
+    await expect(added).toHaveAttribute('transform', predicted[index]!)
+    expect(await painted(added.locator(':scope > *').first())).toBe(color === 'red' ? red : blue)
+  }
+})
+
+test('지난 판 수정: 5번째 판을 바꾸면 다시 계산되고, 되돌리기 한 번이면 수정 전과 같다', async ({ page, context }) => {
+  const original = 'BBPPBPBBPPPBPB'
+  const edited = `${original.slice(0, 4)}P${original.slice(5)}`
+  await openBoard(page)
+  await record(page, original)
+  await saved(page)
+  const before = await boardPicture(page)
+  const storedBefore = (await storedShoes(page))[0]!.rounds
+
+  await button(page, '5판 뱅커 고치기').click()
+  const dialog = page.getByRole('dialog', { name: '5판 고치기' })
+  await dialog.getByRole('radio', { name: '플레이어', exact: true }).check()
+  await dialog.getByRole('button', { name: '저장', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await saved(page)
+  expect(letters((await storedShoes(page))[0])).toBe(edited)
+  const after = await boardPicture(page)
+  expect(after).not.toEqual(before)
+
+  // 고친 순서를 처음부터 넣은 화면과 같아야 모두 다시 계산한 것이다.
+  const fresh = await context.browser()!.newContext({ baseURL: new URL(page.url()).origin, locale: 'ko-KR', viewport: page.viewportSize() })
+  const other = await fresh.newPage()
+  await openBoard(other)
+  await record(other, edited)
+  expect(after).toEqual(await boardPicture(other))
+  await fresh.close()
+
+  await button(page, '되돌리기').click()
+  await expect.poll(() => boardPicture(page)).toEqual(before)
+  await saved(page)
+  expect((await storedShoes(page))[0]!.rounds).toEqual(storedBefore)
+  await page.reload()
+  await roundCount(page, original.length)
+  expect(await boardPicture(page)).toEqual(before)
+})
+
+test('80판인 슈에서 누른 뒤 100ms 안에 모든 로드와 問路를 갱신한다', async ({ page }, info) => {
+  test.slow()
+  expect(EIGHTY).toHaveLength(80)
+  await openBoard(page)
+  await typeRounds(page, EIGHTY)
+  await roundCount(page, 80)
+  await saved(page)
+  await page.reload()
+  await roundCount(page, 80)
+  await saved(page)
+
+  const measure = async (name: '뱅커' | '플레이어') => {
+    await page.evaluate(() => {
+      const count = () => document.querySelectorAll('.board-roads .road-bigRoad [data-mark]').length
+      const before = count()
+      ;(window as unknown as { measured: Promise<{ ms: number; picture: string }> }).measured = new Promise((resolve) => {
+        document.addEventListener(
+          'click',
+          (event) => {
+            const observer = new MutationObserver(() => {
+              if (count() <= before) return
+              observer.disconnect()
+              // 두 번째 rAF는 새 칸이 든 프레임을 그린 뒤에 실행된다.
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => {
+                  const ms = performance.now() - event.timeStamp
+                  const picture = JSON.stringify([
+                    [...document.querySelectorAll('.board-roads [data-mark]')].map((mark) => mark.getAttribute('data-mark')! + mark.getAttribute('transform')!),
+                    [...document.querySelectorAll('.ask-row')].map((row) => row.getAttribute('aria-label')),
+                  ])
+                  resolve({ ms, picture })
+                }),
+              )
+            })
+            observer.observe(document.querySelector('.board')!, { subtree: true, childList: true, attributes: true })
+          },
+          { capture: true, once: true },
+        )
+      })
+    })
+    await button(page, name).click()
+    const result = await page.evaluate(() => (window as unknown as { measured: Promise<{ ms: number; picture: string }> }).measured)
+    await saved(page)
+    // 잰 시점 뒤에 더 바뀌는 로드가 없어야 "모든 로드와 問路"가 갱신된 것이다.
+    const settled = await page.evaluate(() =>
+      JSON.stringify([
+        [...document.querySelectorAll('.board-roads [data-mark]')].map((mark) => mark.getAttribute('data-mark')! + mark.getAttribute('transform')!),
+        [...document.querySelectorAll('.ask-row')].map((row) => row.getAttribute('aria-label')),
+      ]),
+    )
+    expect(result.picture).toBe(settled)
+    return result.ms
+  }
+  const samples = async () => {
+    const times: number[] = []
+    for (let index = 0; index < 10; index++) times.push(await measure(index % 3 ? '뱅커' : '플레이어'))
+    const sorted = times.toSorted((a, b) => a - b)
+    return { median: (sorted[4]! + sorted[5]!) / 2, max: sorted.at(-1)! }
+  }
+  const describe = ({ median, max }: { median: number; max: number }) => `중앙값 ${median.toFixed(1)}ms, 최댓값 ${max.toFixed(1)}ms`
+
+  const normal = await samples()
+  console.log(`[${info.project.name}] 80판부터 10회: ${describe(normal)}`)
+  expect(normal.max).toBeLessThan(100)
+
+  // 새 칸은 좌우로 넘친 대로에서도 보이는 자리에 있어야 한다.
+  const cell = (await marks(page, '대로').last().boundingBox())!
+  const view = (await road(page, '대로').locator('[data-scroller]').boundingBox())!
+  expect(cell.x).toBeGreaterThanOrEqual(view.x - 0.5)
+  expect(cell.x + cell.width).toBeLessThanOrEqual(view.x + view.width + 0.5)
+  await expectNoHorizontalOverflow(page)
+
+  // 참고값: 느린 기기를 흉내 낸 4배 CPU 제한. 판정에는 쓰지 않는다.
+  const session = await page.context().newCDPSession(page)
+  await session.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  console.log(`[${info.project.name}] CPU 4배 제한, 90판부터 10회(참고): ${describe(await samples())}`)
+})
+
+test.describe('저장 실패를 숨기지 않음', () => {
+  type Quota = Window & { quotaFull?: boolean }
+  const setQuota = (page: Page, full: boolean) => page.evaluate((value) => void ((window as Quota).quotaFull = value), full)
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const prototype = IDBObjectStore.prototype as unknown as Record<string, (...args: unknown[]) => unknown>
+      for (const name of ['put', 'add', 'delete', 'clear']) {
+        const original = prototype[name]!
+        prototype[name] = function (this: IDBObjectStore, ...args: unknown[]) {
+          if ((window as Quota).quotaFull) throw new DOMException('quota', 'QuotaExceededError')
+          return original.apply(this, args)
+        }
+      }
+    })
+  })
+
+  test('기록은 남고 "저장됨"은 없으며, 다시 시도와 JSON 내보내기가 동작한다', async ({ page }) => {
+    await openBoard(page)
+    await record(page, 'BP')
+    await saved(page)
+    await setQuota(page, true)
+    await record(page, 'B')
+
+    const alert = page.getByRole('alert')
+    const expectFailed = async () => {
+      await expect(alert).toContainText('기록을 저장하지 못했어요')
+      await roundCount(page, 3)
+      await expect(marks(page, '구슬판')).toHaveCount(3)
+      await expect(page.getByText('저장됨', { exact: true })).toHaveCount(0)
+      await expect(page.getByText('저장 안 됨', { exact: true })).toBeVisible()
+      await expect(alert.getByRole('button', { name: '다시 시도' })).toBeVisible()
+      await expect(alert.getByRole('button', { name: 'JSON 내보내기' })).toBeVisible()
+    }
+    await expectFailed()
+    expect(letters((await storedShoes(page))[0])).toBe('BP')
+    await expectNoHorizontalOverflow(page)
+
+    // 여전히 실패하면 다시 시도해도 "저장됨"이 되지 않는다.
+    await alert.getByRole('button', { name: '다시 시도' }).click()
+    await expectFailed()
+
+    const download = page.waitForEvent('download')
+    await alert.getByRole('button', { name: 'JSON 내보내기' }).click()
+    const file = JSON.parse(await readFile(await (await download).path(), 'utf8')) as { shoes: { rounds: { rounds: { w: string }[] } }[] }
+    expect(file.shoes[0]!.rounds.rounds.map((round) => round.w)).toEqual(['B', 'P', 'B'])
+
+    await setQuota(page, false)
+    await alert.getByRole('button', { name: '다시 시도' }).click()
+    await saved(page)
+    await expect(alert).toBeHidden()
+    expect(letters((await storedShoes(page))[0])).toBe('BPB')
+    await page.reload()
+    await roundCount(page, 3)
+  })
+
+  test('저장 실패 알림이 있는 화면: axe 위반 0건', async ({ page }) => {
+    await openBoard(page)
+    await setQuota(page, true)
+    await record(page, 'B')
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expectAccessible(page)
+  })
+
+  test('첫 판부터 저장할 수 없어도 화면에 남고, 공간이 생기면 저장한다', async ({ page }) => {
+    await openBoard(page)
+    await setQuota(page, true)
+    await record(page, 'PT')
+    await roundCount(page, 2)
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.getByText('저장됨', { exact: true })).toHaveCount(0)
+    expect(await storedShoes(page)).toEqual([])
+
+    await setQuota(page, false)
+    await page.getByRole('button', { name: '다시 시도' }).click()
+    await saved(page)
+    expect(letters((await storedShoes(page))[0])).toBe('PT')
+  })
+})
+
+test.describe('360×740 첫 화면', () => {
+  test.skip(({ viewport }) => viewport?.width !== 360, '휴대폰 폭에서만 확인한다')
+
+  const LOCALES = [
+    { locale: 'ko', radio: '한국어', accept: /시작하기$/ },
+    { locale: 'en', radio: 'English', accept: /Start$/ },
+    { locale: 'zh-Hans', radio: '简体中文', accept: /开始使用$/ },
+  ]
+  for (const { locale, radio, accept } of LOCALES) {
+    test(`로드 5개와 問路 두 줄이 입력 패널에 가려지지 않는다 (${locale})`, async ({ page }) => {
+      expect(page.viewportSize()).toEqual({ width: 360, height: 740 })
+      await page.goto('/')
+      await page.getByRole('radio', { name: radio }).check()
+      await page.getByRole('button', { name: accept }).click()
+      await expect(page.getByRole('dialog')).toBeHidden()
+
+      const expectAllVisible = async () => {
+        await page.evaluate(() => document.fonts.ready.then(() => undefined))
+        expect(await page.evaluate(() => window.scrollY)).toBe(0)
+        const panel = (await page.locator('.input-panel').boundingBox())!
+        expect(panel.y + panel.height).toBeLessThanOrEqual(740.5)
+        const targets = [...(await page.locator('.board-roads .road [data-scroller]').all()), ...(await page.locator('.ask-row').all())]
+        expect(targets).toHaveLength(7)
+        for (const [index, target] of targets.entries()) {
+          const box = (await target.boundingBox())!
+          expect(box.height, `${index}번 높이`).toBeGreaterThan(0)
+          expect(box.y, `${index}번 위`).toBeGreaterThanOrEqual(0)
+          expect(box.y + box.height, `${index}번 아래 (패널 위 ${panel.y})`).toBeLessThanOrEqual(panel.y + 0.5)
+          expect(box.x).toBeGreaterThanOrEqual(0)
+          expect(box.x + box.width).toBeLessThanOrEqual(360.5)
+          // 다른 요소가 덮고 있지 않은지 아랫부분을 눌러 본다.
+          const uncovered = await target.evaluate((element) => {
+            const rect = element.getBoundingClientRect()
+            return element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.bottom - 3))
+          })
+          expect(uncovered, `${index}번이 덮임`).toBe(true)
+        }
+        await expectNoHorizontalOverflow(page)
+      }
+      await expectAllVisible()
+      await typeRounds(page, EIGHTY.slice(0, 40))
+      await expect(page.locator('.board-roads .road-beadPlate [data-mark]')).toHaveCount(40)
+      await expectAllVisible()
+    })
+  }
+})
+
+test('탭 두 개: 기록 권한이 넘어가고 두 탭에서 넣은 판이 모두 남는다', async ({ page: first, context }) => {
+  const banner = (page: Page) => page.getByText('다른 탭에서 기록하고 있어요')
+  const expectReadOnly = async (page: Page) => {
+    await expect(banner(page)).toBeVisible()
+    for (const name of ['뱅커', '플레이어', '타이', '뱅커 페어', '플레이어 페어', '되돌리기', '새 슈']) await expect(button(page, name)).toBeDisabled()
+    await expect(page.getByText('저장됨', { exact: true })).toHaveCount(0)
+  }
+
+  await openBoard(first)
+  await record(first, 'BP')
+  await saved(first)
+  const second = await context.newPage()
+  await second.goto('/')
+  await roundCount(second, 2)
+  await expectReadOnly(second)
+  await second.keyboard.press('b')
+  await record(first, 'B')
+  await roundCount(second, 3)
+
+  await button(second, '여기서 기록하기').click()
+  await expectReadOnly(first)
+  await expect(banner(second)).toBeHidden()
+  await record(second, 'PT')
+  await saved(second)
+  await roundCount(first, 5)
+  await first.keyboard.press('b')
+
+  await button(first, '여기서 기록하기').click()
+  await expectReadOnly(second)
+  await record(first, 'B')
+  await saved(first)
+  await roundCount(second, 6)
+
+  await first.reload()
+  await second.reload()
+  await roundCount(first, 6)
+  await roundCount(second, 6)
+  const shoes = await storedShoes(first)
+  expect(shoes).toHaveLength(1)
+  expect(letters(shoes[0])).toBe('BPBPTB')
+})
+
+const EDIT = '3판 플레이어 고치기'
+
+async function boardWithRounds(page: Page) {
+  await openBoard(page)
+  await record(page, 'BPPTBBPBPPBB')
+  await saved(page)
+}
+
+test('대화상자 first_visit, edit_round, new_shoe를 열고 닫는다', async ({ page }) => {
+  await page.goto('/')
+  const welcome = page.getByRole('dialog', { name: '시작하기 전에' })
+  await expect(welcome).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+  // 확인하기 전에는 Escape를 두 번 눌러도 닫히지 않는다.
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('b')
+  await expect(welcome).toBeVisible()
+  await welcome.getByRole('button', { name: /시작하기$/ }).click()
+  await expect(welcome).toBeHidden()
+  await roundCount(page, 0)
+
+  await record(page, 'BPPTBBPBPPBB')
+  await saved(page)
+  await expectNoHorizontalOverflow(page)
+
+  const bead = button(page, EDIT)
+  const edit = page.getByRole('dialog', { name: '3판 고치기' })
+  await bead.click()
+  await expect(edit).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+  // 대화상자가 열려 있으면 단축키가 동작하지 않는다.
+  await page.keyboard.press('b')
+  await page.keyboard.press('Escape')
+  await expect(edit).toBeHidden()
+  for (const name of ['취소', '닫기']) {
+    await bead.click()
+    await edit.getByRole('button', { name, exact: true }).click()
+    await expect(edit).toBeHidden()
+  }
+  await roundCount(page, 12)
+
+  const newShoe = page.getByRole('dialog', { name: '새 슈를 시작할까요?' })
+  await button(page, '새 슈').click()
+  await expect(newShoe).toBeVisible()
+  await newShoe.getByRole('button', { name: '취소', exact: true }).click()
+  await expect(newShoe).toBeHidden()
+  await roundCount(page, 12)
+  await button(page, '새 슈').click()
+  await newShoe.getByRole('button', { name: '저장하고 새 슈 시작' }).click()
+  await roundCount(page, 0)
+  await page.locator('.toast').getByRole('button', { name: '되돌리기' }).click()
+  await roundCount(page, 12)
+})
+
+for (const [dialog, trigger] of [['edit_round', EDIT], ['new_shoe', '새 슈']] as const) {
+  test(`${dialog}를 Escape로 닫으면 초점이 연 버튼으로 돌아간다`, async ({ page }) => {
+    await boardWithRounds(page)
+    await button(page, trigger).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(button(page, trigger)).toBeFocused()
+  })
+}
+
+test('axe 위반 0건: 첫 방문 안내', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expectAccessible(page)
+})
+
+test('axe 위반 0건: 빈 기록판', async ({ page }) => {
+  await openBoard(page)
+  await expectAccessible(page)
+})
+
+test('axe 위반 0건: 판이 있는 기록판', async ({ page }) => {
+  await boardWithRounds(page)
+  await expectAccessible(page)
+})
+
+test('axe 위반 0건: 판 수정 대화상자', async ({ page }) => {
+  await boardWithRounds(page)
+  await button(page, EDIT).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expectAccessible(page)
+})
+
+test('axe 위반 0건: 새 슈 확인 대화상자', async ({ page }) => {
+  await boardWithRounds(page)
+  await button(page, '새 슈').click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expectAccessible(page)
+})
