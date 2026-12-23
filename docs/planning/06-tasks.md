@@ -1439,12 +1439,13 @@ flowchart TD
 ### [ ] P6-T1.2: 누적 인식 정확도 보고
 - **담당**: test-specialist
 - **의존성**: P3-S1-V, P3-S2-V, P3-S8-V, P3-S5-T1, P4-S2-T2
-- **파일**: `docs/validation/recognition-3000.md`
+- **파일**: `docs/validation/recognition-3000.md`, `scripts/vision-report.ts`, `scripts/lib/visionTotals.ts`
 - **스펙**: 확인용 녹화 전체를 돌려 화면별 오류와 확인 요청 비율을 보고한다. 색 기준을 맞추는 데 쓴 녹화는 세지 않는다
 - **근거**: PRD 7장
 - **완료 조건**:
   - [ ] 누적 3,000판 이상, 자동 기록 오류 0건
   - [ ] 기준에 못 미친 화면은 실험 상태로 두고 정식 지원에서 뺌
+- **진행**: 확인용 녹화를 화면별로 더해 기준과 비교하는 명령과 절차만 만들었다. 녹화가 0개라 아직 센 판이 없다(H-08)
 - **Worktree**: `worktree/phase-6-release`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P6-T1.1, P6-T1.3, P6-T1.4

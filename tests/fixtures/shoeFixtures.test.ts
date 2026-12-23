@@ -96,6 +96,11 @@ const files = readdirSync(ROOT, { withFileTypes: true })
   )
 
 const load = (path: string) => JSON.parse(readFileSync(path, 'utf8')) as Obj
+/** 같은 영상을 두 번 세거나 색 기준을 맞춘 영상을 확인용으로 다시 세면 정확도가 실제보다 높게 나온다. */
+const reusedVideos = (shoes: readonly Obj[]) => {
+  const names = shoes.map((shoe) => (shoe.video as Obj).file)
+  return names.filter((name, i) => names.indexOf(name) !== i)
+}
 const SHOE_01 = join(ROOT, 'evolution-speed-mobile/shoe-01.json')
 
 describe('정답 데이터', () => {
@@ -107,6 +112,12 @@ describe('정답 데이터', () => {
     const data = load(path)
     expect(validate(data)).toEqual([])
     expect(data.profileId).toBe(basename(dirname(path)))
+  })
+
+  it('영상 하나는 정답 파일 하나에만 쓴다', () => {
+    expect(reusedVideos(files.map(load))).toEqual([])
+    const shoe = load(SHOE_01)
+    expect(reusedVideos([shoe, { ...shoe, purpose: 'check' }])).toEqual(['evolution-speed-baccarat.mp4'])
   })
 
   it('shoe-01은 마지막 화면의 판 수와 횟수에 일치한다', () => {
