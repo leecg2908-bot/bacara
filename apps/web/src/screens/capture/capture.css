@@ -1,0 +1,179 @@
+.capture {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.capture-main,
+.capture-side,
+.capture-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.capture-section {
+  gap: var(--space-3);
+}
+
+/* 비어 있을 때도 화면 낭독기가 지켜보게 남겨 두므로, 글이 있을 때만 자리를 차지한다. */
+.capture-top > p:not(:empty) {
+  margin-top: var(--space-3);
+}
+
+.capture-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.capture-steps li {
+  display: grid;
+  border-top: 2px solid var(--line);
+}
+
+.capture-steps li:is([data-done], [aria-current]) {
+  border-color: var(--accent);
+}
+
+.capture-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  align-content: start;
+  gap: var(--space-1) var(--space-2);
+  min-height: var(--touch);
+  padding: var(--space-2) var(--space-1);
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: var(--label);
+  text-align: start;
+}
+
+/* 옆에 들어갈 자리가 모자라면 이름을 번호 아래로 내린다. */
+.capture-step > :last-child {
+  flex: 1 1 4.5em;
+  align-self: center;
+}
+
+[data-done] > .capture-step {
+  color: var(--text);
+}
+
+button.capture-step {
+  cursor: pointer;
+}
+
+[data-done] > .capture-step:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+button.capture-step:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+[aria-current] > .capture-step {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.capture-step-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 1px solid currentcolor;
+  border-radius: 50%;
+}
+
+[aria-current] > .capture-step .capture-step-mark {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.capture-step-mark svg,
+.capture-privacy svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.capture-step-mark svg {
+  color: var(--accent);
+}
+
+.capture-privacy {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.capture-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.capture-actions > .alert {
+  flex-basis: 100%;
+}
+
+.capture-hint,
+.capture-reading,
+.capture-choices {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.capture-choices {
+  justify-items: start;
+}
+
+.capture-choices .button:not(:first-child) {
+  margin-top: var(--space-2);
+}
+
+.capture-field {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.capture-select {
+  /* 이름과 지원 정도가 길면 상자가 여러 줄로 늘어난다. 지원하지 않는 브라우저에서는 두 줄까지 보인다. */
+  appearance: base-select;
+  align-items: center;
+  width: 100%;
+  min-height: 3.25em;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  /* 16px보다 작으면 iOS가 화면을 확대한다. */
+  font-size: 1rem;
+  white-space: normal;
+}
+
+@media (width > 1024px) {
+  .capture {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    align-items: start;
+  }
+
+  .capture-top {
+    grid-column: 1 / -1;
+  }
+}
