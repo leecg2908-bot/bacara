@@ -1,6 +1,8 @@
 {
   "profileId": "evolution-speed-mobile",
+  "purpose": "calibration",
   "video": { "file": "evolution-speed-baccarat.mp4", "width": 592, "height": 1280, "durationSeconds": 863 },
+  "panel": { "x": 0, "y": 905, "width": 592, "height": 170 },
   "finalCounts": { "total": 44, "banker": 17, "player": 26, "tie": 1 },
   "rounds": [
     { "index": 1, "winner": "banker", "playerPair": null, "bankerPair": null, "resultAt": null, "evidence": "initial-road", "verified": false },

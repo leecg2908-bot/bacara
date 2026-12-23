@@ -27,7 +27,8 @@
     "release:check": "node scripts/release-guard.mjs",
     "release:deploy": "node scripts/deploy-pages.mjs",
     "release:smoke": "node scripts/release-smoke.mjs",
-    "gate:p3": "node scripts/check-p0-gate.mjs"
+    "gate:p3": "node scripts/check-p0-gate.mjs",
+    "vision:report": "node scripts/vision-report.ts"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

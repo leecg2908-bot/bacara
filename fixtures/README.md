@@ -7,7 +7,9 @@
 | 필드 | 값 |
 |---|---|
 | `profileId` | 화면 종류. 폴더 이름과 같다 |
+| `purpose` | `calibration`(색과 위치 기준을 맞춘 영상), `check`(기준을 맞출 때 쓰지 않은 확인용 영상). 정확도는 `check`로만 말한다 |
 | `video` | `file`(파일 이름만), `width`, `height`, `durationSeconds` |
+| `panel` | 영상에서 로드 판의 `x`, `y`, `width`, `height`(화소) |
 | `finalCounts` | 마지막 화면의 `total`, `banker`, `player`, `tie` |
 | `rounds[].index` | 1부터 빠짐없이 |
 | `rounds[].winner` | `banker`, `player`, `tie` |

@@ -7,7 +7,9 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../fixtures')
 
 const WINNERS = ['banker', 'player', 'tie']
 const EVIDENCE = ['banner', 'counts', 'initial-road']
-const TOP_KEYS = ['profileId', 'video', 'finalCounts', 'rounds']
+const TOP_KEYS = ['profileId', 'purpose', 'video', 'panel', 'finalCounts', 'rounds']
+const PURPOSES = ['calibration', 'check']
+const PANEL_KEYS = ['x', 'y', 'width', 'height']
 const VIDEO_KEYS = ['file', 'width', 'height', 'durationSeconds']
 const COUNT_KEYS = ['total', 'banker', 'player', 'tie']
 const ROUND_KEYS = ['index', 'winner', 'playerPair', 'bankerPair', 'resultAt', 'evidence', 'verified']
@@ -29,7 +31,15 @@ function keyProblems(value: unknown, allowed: string[], where: string): string[]
 function validate(data: unknown): string[] {
   const problems = keyProblems(data, TOP_KEYS, 'root')
   if (!isObj(data)) return problems
-  const { profileId, video, finalCounts, rounds } = data
+  const { profileId, purpose, video, panel, finalCounts, rounds } = data
+  if (!PURPOSES.includes(purpose as string)) problems.push('purpose 값 오류')
+  problems.push(...keyProblems(panel, PANEL_KEYS, 'panel'))
+  if (isObj(panel) && isObj(video)) {
+    const [x, y, width, height] = PANEL_KEYS.map((key) => Number(panel[key]))
+    if (!(x! >= 0 && y! >= 0 && width! > 0 && height! > 0 && x! + width! <= Number(video.width) && y! + height! <= Number(video.height))) {
+      problems.push('panel: 영상 밖을 가리킴')
+    }
+  }
   problems.push(...keyProblems(video, VIDEO_KEYS, 'video'), ...keyProblems(finalCounts, COUNT_KEYS, 'finalCounts'))
   if (!isObj(video) || !isObj(finalCounts) || !Array.isArray(rounds)) return [...problems, 'root: 형식 오류']
   for (const text of [profileId, video.file]) {
