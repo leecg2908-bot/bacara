@@ -31,7 +31,7 @@ components:
     function: 자동 인식 상태와 판 수. 저장 실패도 여기에 표시
     data_source: { resource: capture_session }
     events:
-      - { on: click:open_board, do: 기록판을 앞으로 가져옴. 확인이 필요한 상태면 확인 요청 패널까지 엶 }
+      - { on: click:open_board, do: 기록판을 앞으로 가져옴. 확인이 필요한 상태면 확인 요청 패널까지 엶. 화면을 맞추는 중이면 화면 연결에 그대로 둠 }
 
   - id: float_ask_road
     type: card
@@ -43,7 +43,7 @@ components:
 
   - id: float_recent
     type: list
-    position: main
+    position: header
     function: 최근 결과 6개를 최신이 오른쪽에 오도록 표시
     data_source: { resource: shoe_stats }
     events:

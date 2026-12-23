@@ -54,6 +54,7 @@ components:
     events:
       - { on: click:reconnect, do: 화면 연결로 이동 }
       - { on: click:review, do: 확인 요청 패널 열기 }
+      - { on: click:stop, do: 자동 인식을 끄고 수동 입력으로 계속. 기록은 그대로 둠 }
 
   - id: main_roads
     type: grid
