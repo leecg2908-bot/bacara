@@ -29,6 +29,13 @@ function open(options: Parameters<typeof fakeServices>[0] = {}) {
 }
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
 
+/** 버튼의 이름. 화면에만 보이는 문자(aria-hidden)는 뺀다. */
+function nameOf(item: HTMLElement) {
+  const copy = item.cloneNode(true) as HTMLElement
+  copy.querySelectorAll('[aria-hidden]').forEach((part) => part.remove())
+  return item.getAttribute('aria-label') ?? copy.textContent
+}
+
 describe('결과 입력', () => {
   it('켜 둔 페어와 함께 한 판을 넣고 페어를 끈다', async () => {
     const { text, user } = open()
@@ -48,10 +55,24 @@ describe('결과 입력', () => {
     expect(text()).toBe('PBBPBBPBBP')
   })
 
+  it('표시 문자를 바꾸면 버튼의 문자만 바뀌고 이름은 그대로다', () => {
+    const letters = () => [...document.querySelectorAll('.result-buttons button')].map((item) => item.textContent)
+    open()
+    expect(letters()).toEqual(['P플레이어', 'T타이', 'B뱅커'])
+    cleanup()
+    open({ settings: { markStyle: 'hanzi' } })
+    expect(letters()).toEqual(['闲플레이어', '和타이', '庄뱅커'])
+    expect(button('플레이어')).toBeTruthy()
+    cleanup()
+    // 이름과 문자가 같으면 한 번만 보인다.
+    open({ settings: { markStyle: 'hanzi', locale: 'zh-Hans' } })
+    expect(letters()).toEqual(['闲', '和', '庄'])
+  })
+
   it('버튼 순서는 플레이어, 타이, 뱅커다', () => {
     open()
     const group = within(screen.getByRole('group', { name: '결과 입력' }))
-    const names = group.getAllByRole('button').map((item) => item.getAttribute('aria-label') ?? item.textContent)
+    const names = group.getAllByRole('button').map(nameOf)
     expect(names.filter((name) => ['플레이어', '타이', '뱅커'].includes(name ?? ''))).toEqual(['플레이어', '타이', '뱅커'])
   })
 
@@ -68,7 +89,7 @@ describe('결과 입력', () => {
   })
 
   it('왼손 배치를 켜면 되돌리기의 위치만 바뀐다', () => {
-    const order = () => within(screen.getByRole('group', { name: '결과 입력' })).getAllByRole('button').map((item) => item.getAttribute('aria-label') ?? item.textContent)
+    const order = () => within(screen.getByRole('group', { name: '결과 입력' })).getAllByRole('button').map(nameOf)
     open()
     expect(order()).toEqual(['뱅커 페어', '플레이어 페어', '되돌리기', '플레이어', '타이', '뱅커'])
     cleanup()

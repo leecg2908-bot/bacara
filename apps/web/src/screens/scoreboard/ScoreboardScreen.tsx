@@ -40,11 +40,11 @@ export function ScoreboardScreen() {
     <AppShell title={t.board.title} variant="board" records status={<BoardStatus />}>
       <div className="board">
         <section className="board-roads" aria-label={t.board.roads}>
-          <RoadBoard kind="bigRoad" roads={roads} rounds={rounds} />
-          <RoadBoard kind="beadPlate" roads={roads} rounds={rounds} onSelectRound={(index) => setEditingId(rounds[index]?.id ?? null)} />
+          <RoadBoard kind="bigRoad" roads={roads} rounds={rounds} headingLevel={2} />
+          <RoadBoard kind="beadPlate" roads={roads} rounds={rounds} headingLevel={2} onSelectRound={(index) => setEditingId(rounds[index]?.id ?? null)} />
           <div className="board-derived">
             {DERIVED.map((road) => (
-              <RoadBoard key={road} kind={road} roads={roads} rounds={rounds} preview={previews[road]} />
+              <RoadBoard key={road} kind={road} roads={roads} rounds={rounds} headingLevel={2} preview={previews[road]} />
             ))}
           </div>
           {rounds.length === 0 && <p className="board-empty">{t.board.empty}</p>}

@@ -5,6 +5,10 @@
 }
 
 .result-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   min-height: 64px;
   padding: 0 var(--space-1);
   border: 0;
@@ -15,6 +19,10 @@
   /* 빠르게 두 번 누를 때 화면이 확대되지 않게 한다. */
   touch-action: manipulation;
   user-select: none;
+}
+
+.result-letter + span {
+  font: var(--label);
 }
 
 .result-player {

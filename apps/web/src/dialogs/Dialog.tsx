@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react'
+import { useId, useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { useI18n } from '../i18n/useI18n.ts'
 import './dialog.css'
@@ -15,7 +15,8 @@ export function Dialog({ title, onClose, children }: DialogProps) {
   const { t } = useI18n()
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
-  useEffect(() => {
+  // 화면에서 빠지기 전에 닫아야 브라우저가 열기 전의 자리로 초점을 돌려준다.
+  useLayoutEffect(() => {
     const dialog = ref.current
     dialog?.showModal()
     return () => dialog?.close()

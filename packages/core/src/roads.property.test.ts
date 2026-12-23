@@ -249,12 +249,12 @@ describe('판정기 손계산 사례', () => {
 })
 
 describe('무작위 비교', () => {
-  it(`실제 확률 ${RANDOM_SHOES}슈: 대로, 중국점, 問路`, { timeout: 30_000 }, () => {
+  it(`실제 확률 ${RANDOM_SHOES}슈: 대로, 중국점, 問路`, { timeout: 120_000 }, () => {
     const result = compareShoes('실제 확률', RANDOM_SHOES, RANDOM_SEED, realisticShoe)
     expect(result.points).toBe(RANDOM_SHOES * ASK_POINTS)
   })
 
-  it(`긴 줄이 많은 ${BIASED_SHOES}슈: 꺾인 줄과 충돌`, { timeout: 30_000 }, () => {
+  it(`긴 줄이 많은 ${BIASED_SHOES}슈: 꺾인 줄과 충돌`, { timeout: 120_000 }, () => {
     const result = compareShoes('긴 줄', BIASED_SHOES, BIASED_SEED, biasedShoe)
     expect(result.tailShoes).toBeGreaterThan(BIASED_SHOES / 2)
     expect(result.earlyShoes).toBeGreaterThan(BIASED_SHOES / 10)

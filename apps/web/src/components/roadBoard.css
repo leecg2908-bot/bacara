@@ -11,7 +11,7 @@
   min-height: 18px;
 }
 
-.road-header h3 {
+.road-header :is(h2, h3) {
   color: var(--text-muted);
   font: var(--label);
 }

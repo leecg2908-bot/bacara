@@ -20,11 +20,15 @@ export interface RoadBoardProps {
   selectLabel?: 'edit' | 'goTo'
   /** 강조할 판 위치 (구슬판) */
   highlight?: readonly number[]
+  /** 화면의 제목 순서에 맞춘다. */
+  headingLevel?: 2 | 3
+  /** 한 화면에 같은 로드가 두 번 나오면 하나만 영역으로 알린다. */
+  region?: boolean
 }
 
 const ROWS = 6
 
-export const RoadBoard = memo(function RoadBoard({ kind, roads, rounds, preview, onSelectRound, selectLabel = 'edit', highlight }: RoadBoardProps) {
+export const RoadBoard = memo(function RoadBoard({ kind, roads, rounds, preview, onSelectRound, selectLabel = 'edit', highlight, headingLevel = 3, region = true }: RoadBoardProps) {
   const i18n = useI18n()
   const { t } = i18n
   const { markStyle } = useSettings()
@@ -34,11 +38,12 @@ export const RoadBoard = memo(function RoadBoard({ kind, roads, rounds, preview,
   const { scroller, following, onScroll, goToLatest } = useLatestColumn(columns)
   const titleId = useId()
   const lastIndex = cells.length - 1
+  const Heading = headingLevel === 2 ? 'h2' : 'h3'
 
   return (
-    <section className={`road road-${kind}`} aria-labelledby={titleId}>
+    <section className={`road road-${kind}`} aria-labelledby={region ? titleId : undefined}>
       <header className="road-header">
-        <h3 id={titleId}>{t.common.road[kind]}</h3>
+        <Heading id={titleId}>{t.common.road[kind]}</Heading>
         {!following && (
           <button type="button" className="road-latest" onClick={goToLatest}>
             {t.common.road_board.latest}

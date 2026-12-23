@@ -86,7 +86,7 @@ function AskExample() {
       <AskRoadRows ask={ask} onPreview={setWinner} />
       <div className="about-ask-boards">
         {DERIVED.map((road) => (
-          <RoadBoard key={road} kind={road} roads={roads} rounds={rounds} preview={preview(road)} />
+          <RoadBoard key={road} kind={road} roads={roads} rounds={rounds} preview={preview(road)} region={false} />
         ))}
       </div>
     </article>
