@@ -22,7 +22,7 @@ data_requirements:
   - resource: shoe_stats
     needs: [roundCount, bankerCount, playerCount, tieCount, bankerPairCount, playerPairCount]
   - resource: capture_session
-    needs: [state, holdReason, lostReason, diff]
+    needs: [state, holdReason, lostReason, diff, candidates]
   - resource: device_status
     needs: [saveState, isWriter, canCapture, canFloat, platform]
   - resource: settings
@@ -111,10 +111,10 @@ components:
     type: drawer
     position: overlay
     phase: P3
-    function: 화면에서 읽은 결과와 내 기록을 나란히 놓고 다른 판을 강조 (03-user-flow.md 6장)
+    function: 화면에서 읽은 결과와 내 기록을 나란히 놓고 다른 판을 강조. 순서 후보가 둘 이상이면 목록으로 보여 줌 (03-user-flow.md 6장)
     data_source: { resource: capture_session }
     events:
-      - { on: click:use_screen, do: 다른 판을 화면 값으로 바꾸고 자동 기록 계속 }
+      - { on: click:use_screen, do: 다른 판을 화면 값으로 바꾸고 자동 기록 계속. 후보가 여럿이면 먼저 하나를 고름 }
       - { on: click:keep_mine, do: 내 기록 유지. 다음 갱신에서도 다르면 영역 다시 맞추기를 권함 }
       - { on: click:edit, do: 고른 판의 M-02 판 수정 열기 }
       - { on: click:new_shoe, do: 현재 슈를 닫고 새 슈로 계속 }

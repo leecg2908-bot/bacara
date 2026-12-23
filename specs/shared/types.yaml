@@ -6,7 +6,7 @@ types:
   RoadColor: { enum: [red, blue], note: 뱅커와 플레이어를 뜻하지 않는다. 모양이 규칙적인지를 나타낸다 }
   RoundSource: { enum: [manual, auto, confirmed] }
   CaptureState: { enum: [idle, calibrating, syncing, tracking, hold, lost] }
-  ReadTarget: { enum: [bead_plate, big_road] }
+  ReadTarget: { enum: [big_road, bead_plate] }   # 첫 출시는 big_road만 (D-02)
 
   Round:
     fields: { id: string, winner: Winner, playerPair: boolean, bankerPair: boolean, source: RoundSource, recordedAt: number }

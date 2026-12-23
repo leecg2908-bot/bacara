@@ -21,8 +21,8 @@
 
 자동 개발을 시작하기 전에 끝내야 한다.
 
-1. **Node 24 설치.** 현재 이 PC는 v22.23.1이다.
-2. **프로젝트 전용 에이전트 정의.** `.claude/agents/`에 `frontend-specialist`, `backend-specialist`, `test-specialist`를 만든다. 지금 전역에 있는 같은 이름의 에이전트는 Next.js, Remotion, 네온 그린 테마용이라 그대로 쓰면 다른 스택으로 만든다.
+1. **Node 24 사용.** 이 PC에는 v24.18.0이 설치돼 있지만 v22.23.1이 먼저 실행된다. 명령 앞에 `export PATH="$(brew --prefix node@24)/bin:$PATH"`를 실행한다.
+2. **프로젝트 전용 에이전트 정의.** `.claude/agents/`에 만들어 두었다. 전역에 같은 이름의 Next.js용 에이전트가 있으므로, 새 세션을 이 저장소에서 열어 프로젝트용이 쓰이는지 `/agents`로 확인한다.
 3. **`/project-bootstrap`은 쓰지 않는다.** Cloudflare Pages Functions, D1, IndexedDB를 지원하지 않고 FastAPI나 Express, Tailwind, Zustand를 설치한다. P0-T0.1~T0.5가 이 역할을 대신한다.
 4. **비공개 원격 저장소.** 단계가 끝날 때마다 올릴 곳이 필요하다. 없으면 병합까지만 한다.
 
@@ -32,8 +32,8 @@
 
 | ID | 할 일 | 필요한 시점 |
 |---|---|---|
-| H-01 | 자동 인식을 대로 판독으로 바꿀지 결정 (PRD D-02) | P3 전 |
-| H-02 | PC와 안드로이드에서 최근 라이브 화면 녹화. 각각 색 기준용과 확인용으로 나눔 | P3 전 |
+| H-01 | 자동 인식을 대로 판독으로 바꿀지 결정 (PRD D-02) | **완료.** 2026-12-23 승인 |
+| H-02 | PC와 안드로이드에서 최근 라이브 화면 녹화. 각각 색 기준용과 확인용으로 나눔. **7판 이상 이어진 줄, 연속 타이, 대로가 화면 끝까지 차서 밀리는 장면**이 들어 있어야 함 | P3 전 |
 | H-03 | P0-T1.3 페이지로 실제 라이브 화면을 30분 공유해 검게 나오는지 확인. 안드로이드는 휴대폰 기본 화면 녹화로 먼저 확인 | P3 전 |
 | H-04 | JDK 설치와 안드로이드 기기 준비. 현재 이 PC에는 JDK가 없음 | P4 전 |
 | H-05 | Cloudflare 계정과 D1 생성, 로그인 메일 발송 서비스 선택 | P5 배포 전 |
@@ -139,11 +139,12 @@ flowchart TD
 - **담당**: backend-specialist
 - **의존성**: P0-T1.1
 - **파일**: `scripts/p0/read-video.ts`, `docs/validation/p0-result.md`
-- **스펙**: 영상 파일에서 대로와 구슬판을 읽어 정답과 비교하는 개발용 스크립트를 만들고 결과를 보고서로 남긴다. 보고서 맨 앞에 `d02`, `pc_capture`, `android_capture`, `recent_footage` 값을 `pending`으로 둔다. 이 값은 사람이 확인한 뒤에만 바꾼다
+- **스펙**: 영상 파일에서 대로와 구슬판을 읽어 정답과 비교하는 개발용 스크립트를 만들고 결과를 보고서로 남긴다. 보고서 맨 앞에 판정 값 네 개를 둔다. `d02`는 2026-12-23에 사용자가 승인했으므로 `approved`, 나머지 `pc_capture`, `android_capture`, `recent_footage`는 `pending`이다. 이 값은 사람이 확인한 뒤에만 바꾼다
 - **근거**: TRD 6.6의 3번, G-01
 - **완료 조건**:
   - [ ] 구슬판과 대로의 결과를 따로 보고
   - [ ] 색 기준을 맞춘 영상과 확인용 영상이 같다는 한계를 적음
+  - [ ] 영상에 나오지 않아 확인하지 못한 모양(꺾인 줄, 화면 밀림, 연속 타이)을 적음
 - **병렬**: 없음
 
 ### [ ] P0-T1.3: PC 캡처 시험 페이지
@@ -693,23 +694,22 @@ flowchart TD
 
 - **목표**: PC 화면을 읽어 자동으로 기록한다
 - **통과 조건**: US-04~07 시나리오 통과. 확인용 녹화에서 자동 기록 오류 0건
-- **주의**: P3-R1 태스크는 대로 판독이 승인된 경우를 기준으로 썼다. 구슬판 판독을 유지하기로 하면 P3-T0.2에서 먼저 고친다. 그 경우 샘플 영상과 같은 화면은 지원할 수 없다.
+- **주의**: 대로를 읽고 집계와 중국점으로 검산한다 (PRD D-02). 샘플 영상에 나오지 않은 모양은 P3-T0.2에서 새 녹화로 먼저 확인한다.
 
 ```mermaid
 flowchart TD
   P0-T1.2["P0-T1.2 시험 판독기와 결과 보고서"] --> P3-T0.1["P3-T0.1 P3 시작 조건 확인"]
   P0-T1.3["P0-T1.3 PC 캡처 시험 페이지"] --> P3-T0.1
-  P3-T0.1 --> P3-T0.2["P3-T0.2 인식 설계 문서 개정"]
+  P3-T0.1 --> P3-T0.2["P3-T0.2 새 녹화로 인식 설계 확인"]
   P3-T0.2 --> P3-R1-T1["P3-R1-T1 화면 프로필과 칸 판독"]
   P3-R1-T1 --> P3-R1-T2["P3-R1-T2 대로에서 판 순서 복원"]
   P1-R1-T1["P1-R1-T1 로드 엔진 이식과 좌표 수정"] --> P3-R1-T2
-  P3-R1-T2 --> P3-R1-T3["P3-R1-T3 집계와 問路로 검산"]
+  P3-R1-T2 --> P3-R1-T3["P3-R1-T3 집계와 중국점으로 검산"]
   P1-R2-T1["P1-R2-T1 問路 계산"] --> P3-R1-T3
   P1-R4-T1["P1-R4-T1 집계 계산"] --> P3-R1-T3
-  P3-R1-T2 --> P3-R1-T4["P3-R1-T4 안정화와 대조"]
+  P3-R1-T3 --> P3-R1-T4["P3-R1-T4 안정화와 대조"]
   P1-R3-T1["P1-R3-T1 슈 기록 명령과 되돌리기"] --> P3-R1-T4
-  P3-R1-T3 --> P3-R1-T5["P3-R1-T5 인식 회귀 시험"]
-  P3-R1-T4 --> P3-R1-T5
+  P3-R1-T4 --> P3-R1-T5["P3-R1-T5 인식 회귀 시험"]
   P3-R1-T4 --> P3-R2-T1["P3-R2-T1 PC 화면 공유와 자동 인식 상태"]
   P2-R3-T1["P2-R3-T1 저장 상태와 기록 권한"] --> P3-R2-T1
   P3-T0.2 --> P3-R3-T1["P3-R3-T1 화면 영역 저장"]
@@ -749,15 +749,16 @@ flowchart TD
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: 없음
 
-### [ ] P3-T0.2: 인식 설계 문서 개정
+### [ ] P3-T0.2: 새 녹화로 인식 설계 확인
 - **담당**: backend-specialist
 - **의존성**: P3-T0.1
-- **파일**: `docs/planning/01-prd.md`, `docs/planning/02-trd.md`, `specs/screens/index.yaml`
-- **스펙**: 승인된 방식에 맞게 PRD D-02와 TRD 6장을 고친다. 대로 판독이면 대로에서 판 순서를 복원하는 규칙, 타이와 페어, 대로가 밀리는 경우, 메뉴에 가려 판 수가 줄어든 것처럼 읽히는 경우를 정한다
-- **근거**: G-01, G-06
+- **파일**: `docs/planning/02-trd.md`, `specs/screens/index.yaml`
+- **스펙**: TRD 6.3에서 가설로 남긴 항목을 새 녹화로 확인하고 문서를 고친다. 꺾인 줄의 배치, 화면이 밀리는 단위, 연속 타이와 첫 결과 전 타이의 표시, 타이 판의 페어 표시를 확인한다
+- **근거**: TRD 6.3, G-01, G-06
 - **완료 조건**:
-  - [ ] 아래 P3-R1 태스크가 개정된 규칙과 맞는지 확인하고 다르면 태스크를 고침
-  - [ ] 첫 줄 이전의 타이처럼 대로만으로 순서를 정할 수 없는 경우의 처리를 적음
+  - [ ] 가설마다 확인한 녹화와 결과를 적음. 녹화에 나오지 않은 항목은 가설로 남김
+  - [ ] 꺾인 줄을 확인하지 못한 화면은 `tailRule: unverified`로 두고 정식 지원으로 올리지 않음
+  - [ ] 규칙이 바뀌면 아래 P3-R1 태스크도 고침
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: 해당 없음 (문서 또는 뼈대)
 - **병렬**: 없음
@@ -781,48 +782,51 @@ flowchart TD
 - **담당**: backend-specialist
 - **의존성**: P3-R1-T1, P1-R1-T1
 - **파일**: `packages/vision/src/decodeBigRoad.test.ts` → `packages/vision/src/decodeBigRoad.ts`
-- **스펙**: 읽은 대로를 판 목록으로 되돌린다. 꺾인 꼬리와 타이 표시를 처리하고, 하나로 정할 수 없으면 추측하지 않고 불확실로 돌려준다
-- **근거**: P3-T0.2에서 개정한 TRD 6장
+- **스펙**: 처음 연결할 때 쓸 순서 복원 함수를 만든다. 읽은 대로에 맞는 순서를 **모두** 구하고, 꺾인 줄과 타이 표시를 처리한다. 후보를 추려 하나로 만드는 일은 P3-R1-T3이 한다
+- **근거**: TRD 6.3의 처음 연결
 - **완료 조건**:
-  - [ ] 무작위 6,000슈를 `buildBigRoad`로 그린 뒤 되돌리면 뱅커와 플레이어 순서가 일치
+  - [ ] 무작위 6,000슈를 `buildBigRoad`로 그린 뒤 되돌리면 원래 순서가 항상 후보에 있음
+  - [ ] `B×8 P×1 B×5`와 `B×7 P×1 B×6`은 그림이 같으므로 후보 2개를 돌려줌
+  - [ ] 왼쪽 열이 밀려난 화면은 복원하지 않고 실패로 돌려줌
   - [ ] 샘플 영상 정답과 일치
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P3-R4-T1, P3-S5-T1
 
-### [ ] P3-R1-T3: 집계와 問路로 검산
+### [ ] P3-R1-T3: 집계와 중국점으로 검산
 - **담당**: backend-specialist
 - **의존성**: P3-R1-T2, P1-R2-T1, P1-R4-T1
 - **파일**: `packages/vision/src/crossCheck.test.ts` → `packages/vision/src/crossCheck.ts`
-- **스펙**: 화면의 판 수, B/P/T 횟수, 問路 표시를 읽어 복원한 기록과 비교한다. 하나라도 다르면 확인 요청으로 보낸다
-- **근거**: P3-T0.2에서 개정한 TRD 6장
+- **스펙**: 화면의 판 수, B/P/T 횟수, 중국점 3개를 읽어 후보와 비교한다. 問路가 보이면 마지막에 함께 확인한다. 후보가 하나로 정해지지 않으면 남은 후보를 모두 돌려준다
+- **근거**: TRD 6.2, 6.3
 - **완료 조건**:
   - [ ] 복원한 기록에서 임의의 한 판을 바꾸면 검산이 잡아내는 비율을 보고
+  - [ ] 무작위 6,000슈에서 중국점 3개를 함께 보면 처음 연결의 후보가 하나로 정해짐
   - [ ] 검산 표시가 없는 화면에서는 "검산 못 함"으로 구분
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
-- **병렬**: P3-R1-T4
+- **병렬**: 없음
 
 ### [ ] P3-R1-T4: 안정화와 대조
 - **담당**: backend-specialist
-- **의존성**: P3-R1-T2, P1-R3-T1
+- **의존성**: P3-R1-T3, P1-R3-T1
 - **파일**: `packages/vision/src/reconcile.test.ts` → `packages/vision/src/reconcile.ts`
-- **스펙**: 연속 프레임 확인과 대조 규칙표를 구현한다. 결과는 유지, 추가, 대기, 확인 요청 중 하나다. 자동 기록한 판은 다음 화면에서 다시 읽어 확인한다
-- **근거**: TRD 6.3 (개정본)
+- **스펙**: 연속 프레임 확인과 대조 규칙표를 구현한다. 그림을 거꾸로 풀지 않고, 기록 뒤에 0~3판을 붙인 후보를 그려 화면과 비교한다. 결과는 유지, 추가, 대기, 확인 요청 중 하나다. 자동 기록한 판은 다음 화면에서 다시 읽어 확인한다
+- **근거**: TRD 6.3
 - **완료 조건**:
   - [ ] 규칙표의 모든 행에 테스트가 있음
   - [ ] 판 수가 줄어든 화면에서는 기록을 바꾸지 않음
   - [ ] 무작위 누락 시험에서 칸 오류율 0%일 때 잘못 기록된 판 0
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
-- **병렬**: P3-R1-T3
+- **병렬**: 없음
 
 ### [ ] P3-R1-T5: 인식 회귀 시험
 - **담당**: test-specialist
-- **의존성**: P3-R1-T3, P3-R1-T4
+- **의존성**: P3-R1-T4
 - **파일**: `packages/vision/src/regression.test.ts`, `scripts/vision-report.ts`
 - **스펙**: 영상 파일로 전체 인식 과정을 돌려 정답과 비교하는 명령을 만든다. 화질 저하, 크기 변경, 알림 겹침을 넣어 다시 시험한다
-- **근거**: TRD 6.6의 5번, 11장
+- **근거**: TRD 6.6의 6번, 11장
 - **완료 조건**:
   - [ ] 오류율과 확인 요청 비율을 화면별로 출력
   - [ ] 색 기준을 맞춘 영상과 확인용 영상을 나눔
@@ -835,7 +839,7 @@ flowchart TD
 - **담당**: frontend-specialist
 - **의존성**: P3-R1-T4, P2-R3-T1
 - **리소스**: `capture_session` (runtime)
-- **필드**: state, holdReason, lostReason, profileId, preview, isBlack, board, minConfidence, diff, relation, lastSeenAt
+- **필드**: state, holdReason, lostReason, profileId, preview, isBlack, board, candidates, minConfidence, diff, relation, lastSeenAt
 - **파일**: `apps/web/src/capture/captureSession.test.ts` → `apps/web/src/capture/`
 - **스펙**: `getDisplayMedia`로 `FrameSource`를 만들고 Worker에서 인식한다. 상태 6개의 전환을 구현하고, 앞 프레임을 처리하는 중이면 새 프레임은 버린다
 - **근거**: TRD 6.4, 사용자 플로우 5장, 코딩 규칙 6장
@@ -853,7 +857,7 @@ flowchart TD
 - **리소스**: `calibrations` (local)
 - **필드**: id, profileId, region, sourceSize, savedAt
 - **파일**: `apps/web/src/storage/calibrationStore.test.ts` → `apps/web/src/storage/calibrationStore.ts`
-- **스펙**: 맞춘 영역을 화면 크기에 대한 비율로 저장한다. 대로와 검산 줄처럼 영역이 여러 개일 수 있다
+- **스펙**: 맞춘 로드 판 영역을 화면 크기에 대한 비율로 저장한다. 영역은 하나이고, 그 안의 대로와 집계 위치는 화면 프로필이 정한다
 - **근거**: DB 설계 6장, G-01
 - **완료 조건**:
   - [ ] 창 크기가 바뀌어도 같은 위치를 가리킴
@@ -905,9 +909,10 @@ flowchart TD
   - [ ] 방향키 1px, Shift+방향키 10px 이동
   - [ ] 손잡이 44×44px 이상
   - [ ] 확인 전에는 기록이 바뀌지 않음
+  - [ ] 순서 후보가 둘 이상이면 고르기 전에는 시작할 수 없음
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
-- **데모**: `/demo/capture` (맞추는 중, 낮은 신뢰도, 현재 슈와 다름)
+- **데모**: `/demo/capture` (맞추는 중, 낮은 신뢰도, 순서 후보 2개, 현재 슈와 다름)
 - **병렬**: P3-S1-T2, P3-S8-T1
 
 ### [ ] P3-S2-T3: 화면 연결 통합 테스트
@@ -933,7 +938,7 @@ flowchart TD
 - **화면**: S-02 화면 연결 (`/capture`)
 - **파일**: `tests/integration/capture.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `capture_session`.[state, profileId, preview, isBlack, board, minConfidence, relation] 존재
+  - [ ] Field Coverage: `capture_session`.[state, profileId, preview, isBlack, board, candidates, minConfidence, relation] 존재
   - [ ] Field Coverage: `screen_profiles`.[id, name, status, readTarget, columns, enabled] 존재
   - [ ] Field Coverage: `calibrations`.[id, profileId, region, sourceSize] 존재
   - [ ] Field Coverage: `device_status`.[canCapture, platform] 존재
@@ -980,7 +985,7 @@ flowchart TD
 - **화면**: S-01 기록판 (`/`)
 - **파일**: `tests/integration/scoreboard.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `capture_session`.[state, holdReason, lostReason, diff] 존재
+  - [ ] Field Coverage: `capture_session`.[state, holdReason, lostReason, diff, candidates] 존재
   - [ ] Navigation: `action_bar` → `/capture` 이동
   - [ ] Navigation: `capture_status` → `/capture` 이동
   - [ ] Navigation: `action_bar` → 떠 있는 창 이동
@@ -1092,7 +1097,7 @@ flowchart TD
 - **담당**: frontend-specialist
 - **의존성**: P4-T0.1
 - **리소스**: `capture_session` (runtime)
-- **필드**: state, holdReason, lostReason, profileId, preview, isBlack, board, minConfidence, diff, relation, lastSeenAt
+- **필드**: state, holdReason, lostReason, profileId, preview, isBlack, board, candidates, minConfidence, diff, relation, lastSeenAt
 - **파일**: `apps/android/app/src/test/` → `apps/android/app/src/main/`
 - **스펙**: Kotlin 플러그인으로 `MediaProjection` 캡처를 `FrameSource`에 연결한다. 포그라운드 서비스, 종료 처리, 크기 변경을 포함한다. 로드 계산과 기록 판단은 플러그인에 넣지 않는다
 - **근거**: TRD 6.5, 코딩 규칙 2장

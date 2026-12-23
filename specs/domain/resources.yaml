@@ -97,12 +97,13 @@ resources:
     operations: [selectScreen, setRegion, confirmBoard, resolveHold, reconnect, stop]
     fields:
       state: { type: string, description: "idle | calibrating | syncing | tracking | hold | lost" }
-      holdReason: { type: string, required: false, description: "mismatch | gap-too-large | low-confidence" }
+      holdReason: { type: string, required: false, description: "mismatch | ambiguous | gap-too-large | low-confidence" }
       lostReason: { type: string, required: false, description: "user | system | error" }
       profileId: { type: "ref:screen_profiles", required: false }
       preview: { type: object, required: false, description: 미리보기 영상. 화면을 벗어나면 해제 }
       isBlack: { type: boolean, description: 캡처가 검게 나오는지 }
-      board: { type: object, required: false, description: 읽은 판 목록과 칸별 신뢰도 (BoardSnapshot) }
+      board: { type: object, required: false, description: "읽은 칸과 칸별 신뢰도, 집계, 중국점 (BoardSnapshot)" }
+      candidates: { type: array, description: 화면에 맞는 판 순서 후보. 둘 이상이면 사용자가 고른다 }
       minConfidence: { type: number, required: false }
       diff: { type: array, description: 화면과 기록이 다른 판의 위치와 두 값 }
       relation: { type: string, required: false, description: "continues | differs. 현재 슈와 이어지는지" }
@@ -118,7 +119,7 @@ resources:
       id: { type: string }
       name: { type: string }
       status: { type: string, description: "supported | experimental" }
-      readTarget: { type: string, description: "bead_plate | big_road. 읽을 로드 (제안, index.yaml G-01)" }
+      readTarget: { type: string, description: "big_road | bead_plate. 첫 출시는 big_road만 (PRD D-02)" }
       columns: { type: number }
       enabled: { type: boolean }
 
@@ -131,7 +132,7 @@ resources:
     fields:
       id: { type: uuid }
       profileId: { type: "ref:screen_profiles" }
-      region: { type: object, description: 화면 크기에 대한 비율로 저장한 사각형 }
+      region: { type: object, description: "로드 판 전체를 담는 사각형. 화면 크기에 대한 비율. 안쪽 위치는 화면 프로필이 정한다" }
       sourceSize: { type: object, description: 맞출 당시의 화면 크기 }
       savedAt: { type: number }
 

@@ -32,7 +32,7 @@ type CaptureState =
   | { kind: 'calibrating'; profileId: string }
   | { kind: 'syncing'; snapshot: BoardSnapshot }
   | { kind: 'tracking'; lastSeenAt: number }
-  | { kind: 'hold'; reason: 'mismatch' | 'gap-too-large' | 'low-confidence' }
+  | { kind: 'hold'; reason: 'mismatch' | 'ambiguous' | 'gap-too-large' | 'low-confidence' }
   | { kind: 'lost'; reason: 'user' | 'system' | 'error' }
 ```
 
