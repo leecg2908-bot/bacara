@@ -7,11 +7,13 @@ interface DialogProps {
   title: string
   /** 주지 않으면 닫을 수 없는 대화상자다. */
   onClose?: () => void
+  /** 앱과 함께 열리면 서서히 나타내지 않는다. 그만큼 첫 화면이 늦게 보인다. */
+  isInstant?: boolean
   children: ReactNode
 }
 
 /** 브라우저의 dialog를 써서 초점 가두기와 돌려주기를 맡긴다. 화면에 있는 동안 열려 있다. */
-export function Dialog({ title, onClose, children }: DialogProps) {
+export function Dialog({ title, onClose, isInstant = false, children }: DialogProps) {
   const { t } = useI18n()
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
@@ -25,7 +27,7 @@ export function Dialog({ title, onClose, children }: DialogProps) {
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className={isInstant ? 'dialog dialog-instant' : 'dialog'}
       aria-labelledby={id}
       onCancel={(event) => {
         event.preventDefault()

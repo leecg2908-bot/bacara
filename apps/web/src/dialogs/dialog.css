@@ -11,6 +11,10 @@
   animation: dialog-in 200ms ease-out;
 }
 
+.dialog-instant {
+  animation: none;
+}
+
 .dialog::backdrop {
   background: var(--bg);
   opacity: 0.7;

@@ -14,7 +14,7 @@ export function FirstVisitDialog() {
   // 저장에 실패해도 화면의 값은 바뀐다. 다음에 열 때 한 번 더 묻는 것으로 충분하다.
   const update = (patch: Parameters<typeof settings.update>[0]) => void settings.update(patch).catch(() => {})
   return (
-    <Dialog title={t.board.welcome.title}>
+    <Dialog title={t.board.welcome.title} isInstant>
       <fieldset className="choices">
         <legend>{t.board.welcome.language}</legend>
         {(Object.keys(LOCALE_NAMES) as Locale[]).map((item) => (
