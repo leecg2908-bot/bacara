@@ -5,13 +5,15 @@
 *.webm
 /captures/
 
-# 비밀 값
+# 비밀 값과 앱 서명 키
 .env
 .env.*
 .dev.vars
 .dev.vars.*
 !.env.example
 !.dev.vars.example
+*.jks
+*.keystore
 
 # 의존성과 빌드 결과
 node_modules/
@@ -22,6 +24,13 @@ coverage/
 playwright-report/
 test-results/
 .vitest/
+
+# 안드로이드: 빌드 결과, 웹을 복사한 파일, 이 컴퓨터의 SDK 위치
+/apps/android/.gradle/
+/apps/android/.kotlin/
+/apps/android/**/build/
+/apps/android/app/src/main/assets/
+/apps/android/local.properties
 
 # 작업 폴더와 개인 설정
 /worktree/

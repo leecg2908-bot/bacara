@@ -1,0 +1,49 @@
+package com.example.scoreboard
+
+import java.io.File
+import java.util.Properties
+import javax.xml.parsers.DocumentBuilderFactory
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.w3c.dom.Element
+
+/** 앱에 실제로 들어가는 매니페스트를 본다. 라이브러리가 더한 권한과 구성 요소도 들어 있다. */
+class ManifestTest {
+    private val config = Properties().apply { load(checkNotNull(ManifestTest::class.java.getResourceAsStream("/com/android/tools/test_config.properties"))) }
+    private val manifest = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(config.getProperty("android_merged_manifest"))).documentElement
+
+    private fun all(tag: String) = manifest.getElementsByTagName(tag).let { found -> List(found.length) { found.item(it) as Element } }
+    private fun Element.android(name: String) = getAttribute("android:$name")
+
+    @Test
+    fun `필요한 권한만 쓴다`() {
+        assertEquals(emptyList<Element>(), all("permission"))
+        assertEquals(
+            setOf("INTERNET", "VIBRATE", "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PROJECTION", "SYSTEM_ALERT_WINDOW"),
+            all("uses-permission").map { it.android("name").removePrefix("android.permission.") }.toSet(),
+        )
+    }
+
+    @Test
+    fun `서비스는 화면 캡처 하나뿐이고 접근성 서비스가 없다`() {
+        val service = all("service").single()
+        assertEquals("com.example.scoreboard.CaptureService", service.android("name"))
+        assertEquals("mediaProjection", service.android("foregroundServiceType"))
+        assertEquals("false", service.android("exported"))
+        assertEquals("", service.android("permission"))
+    }
+
+    @Test
+    fun `밖에서 열 수 있는 것은 앱 화면 하나뿐이다`() {
+        val parts = listOf("activity", "activity-alias", "service", "receiver", "provider").flatMap(::all)
+        assertEquals(listOf("com.example.scoreboard.MainActivity"), parts.filter { it.android("exported") == "true" }.map { it.android("name") })
+        assertEquals(emptyList<Element>(), all("receiver") + all("provider"))
+    }
+
+    @Test
+    fun `기록을 클라우드 백업에 보내지 않고 암호화하지 않은 통신을 막는다`() {
+        val app = all("application").single()
+        assertEquals("false", app.android("allowBackup"))
+        assertEquals("false", app.android("usesCleartextTraffic"))
+    }
+}
