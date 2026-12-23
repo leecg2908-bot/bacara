@@ -1,0 +1,45 @@
+/* 값의 근거는 docs/planning/05-design-system.md 2~4장이다. 컴포넌트는 이 변수만 쓴다. */
+:root {
+  color-scheme: dark;
+
+  --bg: #0e1413;
+  --surface: #18211f;
+  --text: #f2f5f4;
+  --text-muted: #a3b0ac;
+  --line: #5f6f6a;
+  --accent: #7fd1b9;
+  --warn: #f2b84b;
+  --danger: #ff8a85;
+  --grid: #f2f4f3;
+  --grid-line: #cbd2cf;
+  --banker: #c9343a;
+  --player: #2468c4;
+  --tie: #0f7a58;
+  /* 채운 색 위에 올리는 글자 */
+  --on-result: #ffffff;
+  --on-accent: #0e1413;
+
+  --font: 'Pretendard Variable', system-ui, sans-serif;
+
+  --title: 700 1.25rem/1.4 var(--font);
+  --heading: 600 1rem/1.5 var(--font);
+  --body: 400 0.9375rem/1.4667 var(--font);
+  --label: 500 0.8125rem/1.3846 var(--font);
+  --action: 700 1.125rem/1.3333 var(--font);
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --shadow-floating: 0 8px 24px rgb(0 0 0 / 45%);
+  --touch: 44px;
+}
+
+:root:lang(zh-Hans) {
+  --font: 'Noto Sans SC Variable', 'Pretendard Variable', system-ui, sans-serif;
+}

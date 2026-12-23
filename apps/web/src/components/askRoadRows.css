@@ -1,0 +1,70 @@
+.ask-rows {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.ask-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--touch);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: none;
+  text-align: start;
+}
+
+button.ask-row {
+  cursor: pointer;
+}
+
+.ask-row[data-active],
+.ask-row[aria-pressed='true'] {
+  border-color: var(--accent);
+}
+
+.ask-lead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ask-lead svg {
+  flex: none;
+  width: 10px;
+  height: 10px;
+}
+
+.ask-marks {
+  display: flex;
+  gap: var(--space-1);
+  padding: 5px;
+  border-radius: var(--space-1);
+  background: var(--grid);
+}
+
+.ask-mark {
+  width: 24px;
+  height: 24px;
+}
+
+.ask-none {
+  stroke: var(--line);
+  stroke-width: 0.12;
+}
+
+.ask-compact {
+  gap: var(--space-1);
+}
+
+.ask-compact .ask-row {
+  min-height: 34px;
+  padding-block: 2px;
+}
+
+.ask-compact .ask-mark {
+  width: 20px;
+  height: 20px;
+}

@@ -1,0 +1,22 @@
+import type { Locale } from '@scoreboard/core'
+import { about } from './messages/about.ts'
+import { board } from './messages/board.ts'
+import { common } from './messages/common.ts'
+import { settings } from './messages/settings.ts'
+import { shoes } from './messages/shoes.ts'
+
+const build = (locale: Locale) => ({
+  common: common[locale],
+  board: board[locale],
+  shoes: shoes[locale],
+  settings: settings[locale],
+  about: about[locale],
+})
+
+export type Dictionary = ReturnType<typeof build>
+
+export const dictionaries: Record<Locale, Dictionary> = { ko: build('ko'), en: build('en'), 'zh-Hans': build('zh-Hans') }
+
+export function formatMessage(text: string, values: Record<string, string | number>): string {
+  return text.replace(/\{(\w+)\}/g, (placeholder, name: string) => String(values[name] ?? placeholder))
+}

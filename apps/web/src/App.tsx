@@ -1,8 +1,91 @@
-// 빈 앱. 화면과 번역 파일은 P2-S0에서 만든다.
+import { lazy, Suspense, useEffect, useRef } from 'react'
+import type { ReactNode } from 'react'
+import { ErrorBoundary } from './app/ErrorBoundary.tsx'
+import { useI18n } from './i18n/useI18n.ts'
+import { AppShell } from './layout/AppShell.tsx'
+import { ToastProvider } from './layout/Toast.tsx'
+import { Link, matchRoute, useLocation } from './router.tsx'
+import type { AboutDocument } from './screens/about/AboutScreen.tsx'
+import { ScoreboardScreen } from './screens/scoreboard/ScoreboardScreen.tsx'
+
+// 첫 화면인 기록판만 바로 싣고 나머지는 열 때 불러온다.
+const ShoeListScreen = lazy(() => import('./screens/shoes/ShoeListScreen.tsx').then((module) => ({ default: module.ShoeListScreen })))
+const ShoeDetailScreen = lazy(() => import('./screens/shoes/ShoeDetailScreen.tsx').then((module) => ({ default: module.ShoeDetailScreen })))
+const SettingsScreen = lazy(() => import('./screens/settings/SettingsScreen.tsx').then((module) => ({ default: module.SettingsScreen })))
+const AboutScreen = lazy(() => import('./screens/about/AboutScreen.tsx').then((module) => ({ default: module.AboutScreen })))
+// 개발 서버에만 있다. 운영 빌드에서는 조건이 false로 바뀌어 통째로 빠진다.
+const DemoScreen = import.meta.env.DEV ? lazy(() => import('./demo/DemoScreen.tsx').then((module) => ({ default: module.DemoScreen }))) : null
+
+const ABOUT_ROUTES: Record<string, AboutDocument> = { '/about': 'guide', '/terms': 'terms', '/privacy': 'privacy' }
+
+function screenFor(pathname: string): ReactNode {
+  if (matchRoute('/', pathname)) return <ScoreboardScreen />
+  if (matchRoute('/shoes', pathname)) return <ShoeListScreen />
+  const detail = matchRoute('/shoes/:shoeId', pathname)
+  if (detail?.shoeId) return <ShoeDetailScreen key={detail.shoeId} shoeId={detail.shoeId} />
+  if (matchRoute('/settings', pathname)) return <SettingsScreen />
+  for (const [route, document] of Object.entries(ABOUT_ROUTES)) {
+    if (matchRoute(route, pathname)) return <AboutScreen document={document} />
+  }
+  if (DemoScreen && pathname.startsWith('/demo')) return <DemoScreen />
+  return <NotFound />
+}
+
 export function App() {
+  const { pathname } = useLocation()
   return (
-    <main>
-      <h1>바카라 스코어보드</h1>
-    </main>
+    <ToastProvider>
+      <FocusOnNavigate pathname={pathname} />
+      <ErrorBoundary key={pathname} fallback={<LoadError />}>
+        <Suspense fallback={<Loading />}>{screenFor(pathname)}</Suspense>
+      </ErrorBoundary>
+    </ToastProvider>
+  )
+}
+
+/** 화면을 옮기면 맨 위로 올리고 본문에 초점을 둔다. 화면 낭독기가 바뀐 것을 알 수 있다. */
+function FocusOnNavigate({ pathname }: { pathname: string }) {
+  const previous = useRef(pathname)
+  useEffect(() => {
+    if (previous.current === pathname) return
+    previous.current = pathname
+    window.scrollTo(0, 0)
+    document.getElementById('content')?.focus({ preventScroll: true })
+  }, [pathname])
+  return null
+}
+
+function Loading() {
+  const { t } = useI18n()
+  return (
+    <AppShell title={t.common.loading}>
+      <p className="muted">{t.common.loading}</p>
+    </AppShell>
+  )
+}
+
+function LoadError() {
+  const { t } = useI18n()
+  return (
+    <AppShell title={t.common.loadError}>
+      <p>
+        <button type="button" className="button button-primary" onClick={() => window.location.reload()}>
+          {t.common.reload}
+        </button>
+      </p>
+    </AppShell>
+  )
+}
+
+function NotFound() {
+  const { t } = useI18n()
+  return (
+    <AppShell title={t.common.notFound.title}>
+      <p>
+        <Link to="/" className="button button-primary">
+          {t.common.notFound.back}
+        </Link>
+      </p>
+    </AppShell>
   )
 }
