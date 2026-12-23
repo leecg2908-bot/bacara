@@ -1,0 +1,160 @@
+.shoe-list {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 880px;
+  margin-inline: auto;
+}
+
+.date-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+}
+
+.date-filter label {
+  display: grid;
+  flex: 1 1 140px;
+  max-width: 200px;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font: var(--label);
+}
+
+.date-filter input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--touch);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text);
+  font: var(--body);
+}
+
+.shoe-empty {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.shoe-error {
+  color: var(--danger);
+}
+
+/* 보이는 줄만 그리므로 줄마다 자리를 직접 정한다. 높이는 ShoeRows.tsx의 ROW_REM이다. */
+.shoe-rows {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shoe-row {
+  position: absolute;
+  inset-inline: 0;
+  padding-bottom: var(--space-2);
+}
+
+.shoe-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'info delete'
+    'road road';
+  align-content: space-between;
+  column-gap: var(--space-2);
+  height: 100%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.shoe-info {
+  grid-area: info;
+  min-width: 0;
+}
+
+.shoe-link {
+  display: block;
+  overflow: hidden;
+  color: var(--text);
+  font: var(--heading);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shoe-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-panel);
+}
+
+.shoe-link:focus-visible {
+  outline: none;
+}
+
+.shoe-link:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.shoe-meta,
+.shoe-counts {
+  display: flex;
+  gap: var(--space-2);
+  overflow: hidden;
+  font: var(--label);
+  white-space: nowrap;
+}
+
+.shoe-badge {
+  color: var(--accent);
+}
+
+.shoe-badge-warn {
+  color: var(--warn);
+}
+
+.shoe-delete {
+  position: relative;
+  grid-area: delete;
+  align-self: start;
+  padding: 0 var(--space-3);
+}
+
+.mini-road {
+  grid-area: road;
+  width: 100%;
+  height: 48px;
+}
+
+.mini-road-grid {
+  fill: var(--grid);
+}
+
+@media (width >= 768px) {
+  .shoe-card {
+    grid-template-columns: minmax(0, 1fr) 336px auto;
+    grid-template-areas: 'info road delete';
+    align-content: center;
+    align-items: center;
+    column-gap: var(--space-4);
+  }
+
+  .mini-road {
+    height: 72px;
+  }
+
+  .shoe-delete {
+    align-self: center;
+  }
+}

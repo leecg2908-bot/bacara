@@ -1,0 +1,205 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ServicesContext } from '../../app/ServicesContext.ts'
+import { TOAST_MS, ToastProvider } from '../../layout/Toast.tsx'
+import { fakeServices, shoeOf } from '../../testing/fakeServices.ts'
+import { ShoeListScreen } from './ShoeListScreen.tsx'
+
+beforeEach(() => window.history.replaceState(null, '', '/shoes'))
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+/** 기기 시간대의 날짜 */
+const at = (day: number, hour = 12) => new Date(2026, 11, day, hour, 30).getTime()
+const three = () => [
+  shoeOf('BPPT', { id: id(1), title: '첫째', startedAt: at(20, 23), status: 'closed' }),
+  shoeOf('BB', { id: id(2), title: '둘째', startedAt: at(21, 0), status: 'closed', conflictOf: id(9) }),
+  shoeOf('P', { id: id(3), title: '셋째', startedAt: at(22) }),
+]
+
+function show(options: Parameters<typeof fakeServices>[0] = { shoes: three() }, fake = fakeServices(options)) {
+  const view = render(
+    <ServicesContext value={fake.services}>
+      <ToastProvider>
+        <ShoeListScreen />
+      </ToastProvider>
+    </ServicesContext>,
+  )
+  return { ...fake, ...view }
+}
+const rows = () => within(screen.getByRole('list', { name: '저장된 슈' })).getAllByRole('listitem')
+const names = () => rows().map((row) => within(row).getByRole('link').textContent)
+const loaded = () => screen.findByRole('list', { name: '저장된 슈' })
+
+describe('목록', () => {
+  it('최근에 시작한 순서로 이름, 판 수, 횟수, 작은 대로, 사본 표시를 보여 준다', async () => {
+    show()
+    expect(screen.getByText('불러오는 중')).toBeTruthy()
+    await loaded()
+    expect(names()).toEqual(['셋째', '둘째', '첫째'])
+    const first = rows()[2]!
+    expect(first.textContent).toContain('4판')
+    expect(first.textContent).toMatch(/뱅커\s*1.*플레이어\s*2.*타이\s*1/)
+    expect(first.querySelectorAll('svg [data-mark]')).toHaveLength(3)
+    expect(within(first).getByRole('link').getAttribute('href')).toBe(`/shoes/${id(1)}`)
+    expect(rows()[1]!.textContent).toContain('충돌로 만든 사본')
+    expect(rows()[0]!.textContent).not.toContain('충돌로 만든 사본')
+    expect(rows()[0]!.textContent).toContain('기록 중')
+  })
+
+  it('저장된 슈가 없으면 안내와 기록 시작 버튼을 보여 준다', async () => {
+    show({ shoes: [] })
+    expect(await screen.findByText('저장된 슈가 없어요')).toBeTruthy()
+    expect(screen.getByRole('link', { name: '기록 시작' }).getAttribute('href')).toBe('/')
+    expect(screen.queryByLabelText('시작일')).toBeNull()
+  })
+
+  it('저장소가 바뀌면 다시 읽는다', async () => {
+    const { services } = show()
+    await loaded()
+    await act(() => services.shoes.rename(id(3), '새 이름'))
+    expect(names()[0]).toBe('새 이름')
+  })
+
+  it('불러오지 못하면 알리고 다시 시도한다', async () => {
+    const fake = fakeServices({ shoes: three() })
+    const list = vi.spyOn(fake.services.shoes, 'list').mockRejectedValueOnce(new Error('broken'))
+    show({}, fake)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('슈 기록을 불러오지 못했어요')
+    expect(screen.queryByText('저장된 슈가 없어요')).toBeNull()
+    await userEvent.click(within(alert).getByRole('button', { name: '다시 시도' }))
+    await loaded()
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('날짜 필터', () => {
+  it('하루를 고르면 그날 시작한 슈만 보이고 URL에 남는다', async () => {
+    const { unmount } = show()
+    await loaded()
+    fireEvent.change(screen.getByLabelText('시작일'), { target: { value: '2026-12-21' } })
+    fireEvent.change(screen.getByLabelText('종료일'), { target: { value: '2026-12-21' } })
+    expect(window.location.search).toBe('?from=2026-12-21&to=2026-12-21')
+    expect(names()).toEqual(['둘째'])
+    // 새로고침
+    unmount()
+    show()
+    await loaded()
+    expect(names()).toEqual(['둘째'])
+    expect((screen.getByLabelText('시작일') as HTMLInputElement).value).toBe('2026-12-21')
+  })
+
+  it('잘못된 값은 무시한다', async () => {
+    window.history.replaceState(null, '', '/shoes?from=2026-02-31&to=abc')
+    show()
+    await loaded()
+    expect(names()).toHaveLength(3)
+    expect((screen.getByLabelText('시작일') as HTMLInputElement).value).toBe('')
+  })
+
+  it('결과가 없으면 저장된 슈가 없을 때와 다르게 안내하고 해제할 수 있다', async () => {
+    window.history.replaceState(null, '', '/shoes?from=2027-01-01')
+    show()
+    expect(await screen.findByText('이 기간에 시작한 슈가 없어요')).toBeTruthy()
+    expect(screen.queryByText('저장된 슈가 없어요')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '필터 해제' }))
+    expect(window.location.search).toBe('')
+    expect(names()).toHaveLength(3)
+    expect(document.activeElement).toBe(screen.getByLabelText('시작일'))
+  })
+})
+
+describe('슈 300개', () => {
+  const many = () => Array.from({ length: 300 }, (_, i) => shoeOf('BP', { id: id(i + 1), title: `슈 ${i + 1}`, startedAt: at(1) - i * 60_000, status: 'closed' }))
+
+  it('보이는 줄만 그리고 스크롤하면 그 자리의 줄을 그린다', async () => {
+    show({ shoes: many() })
+    const list = await loaded()
+    expect(rows().length).toBeLessThan(20)
+    expect(rows()[0]!.getAttribute('aria-setsize')).toBe('300')
+    expect(names()[0]).toBe('슈 1')
+
+    const rowHeight = parseFloat(list.style.height) / 300
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({ top: -200 * rowHeight } as DOMRect)
+    act(() => void window.dispatchEvent(new Event('scroll')))
+    expect(rows().length).toBeLessThan(20)
+    expect(names()).toContain('슈 201')
+    expect(names()).not.toContain('슈 1')
+  })
+
+  it('초점이 있는 줄은 화면 밖으로 나가도 남긴다', async () => {
+    show({ shoes: many() })
+    const list = await loaded()
+    const link = screen.getByRole('link', { name: '슈 2' })
+    act(() => link.focus())
+    const rowHeight = parseFloat(list.style.height) / 300
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({ top: -200 * rowHeight } as DOMRect)
+    act(() => void window.dispatchEvent(new Event('scroll')))
+    expect(document.activeElement).toBe(link)
+    expect(names()).toContain('슈 3')
+  })
+})
+
+describe('삭제', () => {
+  const remove = (name: string) => userEvent.click(screen.getByRole('button', { name: `${name} 삭제` }))
+
+  it('바로 사라지고 되돌리면 판 기록까지 복원한다', async () => {
+    const { currentShoes } = show()
+    await loaded()
+    const before = currentShoes().find((shoe) => shoe.id === id(2))!.rounds
+    await remove('둘째')
+    expect(names()).toEqual(['셋째', '첫째'])
+    await userEvent.click(screen.getByRole('button', { name: '되돌리기' }))
+    await waitFor(() => expect(names()).toEqual(['셋째', '둘째', '첫째']))
+    expect(currentShoes().find((shoe) => shoe.id === id(2))!.rounds).toEqual(before)
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: '둘째' })))
+  })
+
+  it('알림이 끝난 뒤에만 완전히 지운다', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const fake = fakeServices({ shoes: three() })
+    const purge = vi.spyOn(fake.services.shoes, 'purge')
+    show({}, fake)
+    await loaded()
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: '둘째 삭제' }))
+    expect(purge).not.toHaveBeenCalled()
+    act(() => void (document.activeElement as HTMLElement).blur())
+    await act(() => vi.advanceTimersByTimeAsync(TOAST_MS + 100))
+    expect(purge).toHaveBeenCalledWith(id(2))
+  })
+
+  it('초점이 다음 줄, 이전 줄, 기록 시작 순으로 옮겨 간다', async () => {
+    show()
+    await loaded()
+    await remove('둘째')
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '첫째' }))
+    await remove('첫째')
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '셋째' }))
+    await remove('셋째')
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '기록 시작' }))
+  })
+
+  it('지우지 못하면 줄을 남기고 알린다', async () => {
+    const fake = fakeServices({ shoes: three() })
+    vi.spyOn(fake.services.shoes, 'hide').mockRejectedValueOnce(new Error('broken'))
+    show({}, fake)
+    await loaded()
+    await remove('둘째')
+    expect((await screen.findByRole('alert')).textContent).toContain('처리하지 못했어요')
+    expect(names()).toEqual(['셋째', '둘째', '첫째'])
+    expect(screen.queryByRole('button', { name: '되돌리기' })).toBeNull()
+  })
+
+  it('기록 권한이 없으면 삭제할 수 없다', async () => {
+    show({ shoes: three(), device: { isWriter: false } })
+    await loaded()
+    expect((screen.getByRole('button', { name: '둘째 삭제' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
