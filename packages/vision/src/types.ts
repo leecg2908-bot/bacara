@@ -1,5 +1,5 @@
 // 화면 인식 타입 계약. 규칙은 docs/planning/02-trd.md 6장.
-import type { AskRoadResult, DerivedRoadName, RoadColor, Round, Winner } from '@scoreboard/core'
+import type { AskRoadResult, DerivedRoadName, MainWinner, RoadColor, Round, Winner } from '@scoreboard/core'
 
 /** 브라우저의 ImageData와 모양이 같다. 이 패키지는 DOM 타입을 쓸 수 없어 따로 정의한다. */
 export interface FrameImage {
@@ -31,6 +31,7 @@ export type PanelPart = 'main' | 'counts' | DerivedRoadName | 'askRoad'
 export type PairPosition = 'top-left' | 'bottom-right'
 export type ReadTarget = 'big_road' | 'bead_plate'
 
+/** 색상 h(0~360)에서 tolerance도 안이고 채도와 밝기가 s, v(0~1) 이상이면 그 색이다. */
 export interface ColorRange {
   h: number
   s: number
@@ -38,19 +39,35 @@ export interface ColorRange {
   tolerance: number
 }
 
+/** 숫자 견본. 밝기 0~9를 왼쪽 위부터 적은 문자열이며 크기는 readCounts의 GLYPH와 같다. */
+export interface DigitTemplate {
+  digit: number
+  glyph: string
+}
+
 export interface ScreenProfile {
   id: string
   name: string
   version: number
   readTarget: ReadTarget
-  /** 한 번에 보이는 열 수 */
+  /** 읽기 전에 로드 판을 이 크기로 맞춘다. 창 크기가 달라도 같은 기준으로 읽기 위해서다. */
+  panelSize: { width: number; height: number }
+  /** 한 번에 보이는 대로의 열 수 */
   columns: number
+  /** 한 번에 보이는 중국점의 열 수 */
+  derivedColumns: number
   scrollUnit: 'column'
   /** 꺾인 줄의 배치. 실제 화면으로 확인하지 못했으면 unverified이며 정식 지원으로 올릴 수 없다. */
   tailRule: 'straight' | 'unverified'
   /** 로드 판 안에서의 위치 */
   parts: Partial<Record<PanelPart, Region>>
-  palette: Record<Winner | 'empty', ColorRange>
+  /** empty는 바탕의 밝기. tolerance보다 더 다르면 무언가에 가려진 것으로 본다. */
+  palette: Record<Winner, ColorRange> & { empty: { v: number; tolerance: number } }
+  /** counts 영역 안에서 숫자가 놓이는 가로 범위 */
+  countAreas: Record<keyof BoardCounts, readonly [from: number, to: number]>
+  digits: readonly DigitTemplate[]
+  /** askRoad 영역 안에서 표시의 가로 가운데 */
+  askMarks: Record<MainWinner, Record<DerivedRoadName, number>> | null
   /** 화면마다 페어 점의 위치가 다르다. 표시하지 않는 화면은 null. */
   pairMarks: { banker: PairPosition; player: PairPosition } | null
   status: 'supported' | 'experimental'
