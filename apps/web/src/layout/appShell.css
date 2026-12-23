@@ -142,8 +142,9 @@
 }
 
 @media (width < 768px) {
-  .shell-page {
-    --bottom-bar: 56px;
+  /* 알림은 화면 바깥에 그려지므로 html에 두어야 알림도 아래 탭을 피한다. */
+  html:has(.shell-page) {
+    --bottom-bar: calc(56px + env(safe-area-inset-bottom));
   }
 
   .shell-main {

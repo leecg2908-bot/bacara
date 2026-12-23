@@ -193,15 +193,15 @@
   border-radius: 50%;
 }
 
-.result-banker {
+.result-dot.result-banker {
   background: var(--banker);
 }
 
-.result-player {
+.result-dot.result-player {
   background: var(--player);
 }
 
-.result-tie {
+.result-dot.result-tie {
   background: var(--tie);
 }
 

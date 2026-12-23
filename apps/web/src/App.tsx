@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { CaptureAlerts } from './app/CaptureAlerts.tsx'
 import { ErrorBoundary } from './app/ErrorBoundary.tsx'
 import { features } from './features.ts'
@@ -40,28 +40,33 @@ function screenFor(pathname: string): ReactNode {
 
 export function App() {
   const { pathname } = useLocation()
+  const shownRef = useRef(pathname)
   return (
     <ToastProvider>
       <FloatingProvider>
         <CaptureAlerts />
-        <FocusOnNavigate pathname={pathname} />
         <ErrorBoundary key={pathname} fallback={<LoadError />}>
-          <Suspense fallback={<Loading />}>{screenFor(pathname)}</Suspense>
+          <Suspense fallback={<Loading />}>
+            <FocusOnNavigate pathname={pathname} shownRef={shownRef} />
+            {screenFor(pathname)}
+          </Suspense>
         </ErrorBoundary>
       </FloatingProvider>
     </ToastProvider>
   )
 }
 
-/** 화면을 옮기면 맨 위로 올리고 본문에 초점을 둔다. 화면 낭독기가 바뀐 것을 알 수 있다. */
-function FocusOnNavigate({ pathname }: { pathname: string }) {
-  const previous = useRef(pathname)
+/**
+ * 화면을 옮기면 맨 위로 올리고 본문에 초점을 둔다. 화면 낭독기가 바뀐 것을 알 수 있다.
+ * 화면과 같은 Suspense 안에 두어, 처음 여는 화면은 다 불러온 뒤에 옮긴다.
+ */
+function FocusOnNavigate({ pathname, shownRef }: { pathname: string; shownRef: RefObject<string> }) {
   useEffect(() => {
-    if (previous.current === pathname) return
-    previous.current = pathname
+    if (shownRef.current === pathname) return
+    shownRef.current = pathname
     window.scrollTo(0, 0)
     document.getElementById('content')?.focus({ preventScroll: true })
-  }, [pathname])
+  }, [pathname, shownRef])
   return null
 }
 

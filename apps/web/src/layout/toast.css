@@ -20,3 +20,8 @@
   box-shadow: var(--shadow-floating);
   pointer-events: auto;
 }
+
+/* 문구가 길어도 버튼의 글자는 한 줄로 둔다. */
+.toast .button {
+  flex: none;
+}
