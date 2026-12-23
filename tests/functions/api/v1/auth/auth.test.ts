@@ -1,0 +1,354 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { onRequest as requestCode } from '../../../../../functions/api/v1/auth/code.ts'
+import { onRequest as logout } from '../../../../../functions/api/v1/auth/logout.ts'
+import { onRequest as verify } from '../../../../../functions/api/v1/auth/verify.ts'
+import { generateCode } from '../../../../../functions/api/v1/_lib/crypto.ts'
+import type { Database } from '../../../../../functions/api/v1/_lib/db.ts'
+import { createEmailSender } from '../../../../../functions/api/v1/_lib/email.ts'
+import { call, migrate, openDatabase, reset, rows, SECRET, useUp, type TestEnv } from '../_lib/helpers.ts'
+import { signIn } from '../_lib/signIn.ts'
+
+let db: Database
+let close: () => Promise<void>
+let env: TestEnv
+let mail: Array<{ to: string; code: string; expiresAt: number }>
+const MAILBOX = 'http://127.0.0.1:8025/messages'
+const EMAIL = 'user@example.com'
+const NOW = Date.UTC(2026, 11, 23)
+
+beforeAll(async () => {
+  ;({ db, close } = await openDatabase())
+  await migrate(db)
+})
+afterAll(() => close())
+beforeEach(async () => {
+  await reset(db)
+  env = { DB: db, AUTH_SECRET: SECRET, DEV_MAILBOX_URL: MAILBOX }
+  mail = []
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW)
+  const real = globalThis.fetch
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    if (String(input) !== MAILBOX) return real(input, init)
+    mail.push(JSON.parse(String(init?.body)))
+    return new Response(null, { status: 204 })
+  })
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const send = (email = EMAIL, options = {}) => call(requestCode, env, { method: 'POST', body: { email }, ...options })
+const check = (code: string, email = EMAIL, options = {}) =>
+  call(verify, env, { method: 'POST', body: { email, code }, ...options })
+async function issue(email = EMAIL) {
+  expect((await send(email)).status).toBe(200)
+  return mail.at(-1)!.code
+}
+const wrong = (code: string) => (code === '000000' ? '000001' : '000000')
+const cookieOf = (response: Response) => response.headers.get('set-cookie')!.split(';')[0]!
+const errorOf = async (response: Response) => ((await response.json()) as { error: Record<string, unknown> }).error
+
+describe('POST /api/v1/auth/code', () => {
+  it('6자리 코드를 보내고 만료 시각을 돌려준다. 코드 원문은 DB와 로그, 응답에 없다', async () => {
+    const logs = [vi.spyOn(console, 'log'), vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')]
+    const response = await send(' User@Example.com ')
+    const [message] = mail
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    const text = await response.text()
+    expect(JSON.parse(text)).toEqual({ expiresAt: NOW + 600_000 })
+    expect(message).toEqual({ to: EMAIL, code: expect.stringMatching(/^\d{6}$/), expiresAt: NOW + 600_000 })
+    const dump = JSON.stringify([await rows(db, 'SELECT * FROM login_codes'), await rows(db, 'SELECT * FROM rate_limits')])
+    expect(dump).not.toContain(message!.code)
+    expect(dump).not.toContain(EMAIL)
+    expect(dump).not.toContain('203.0.113.1')
+    expect(text).not.toContain(message!.code)
+    expect(logs.flatMap((spy) => spy.mock.calls)).toEqual([])
+  })
+
+  it('가입한 이메일과 가입하지 않은 이메일의 응답이 같다', async () => {
+    await signIn(db, 'member@example.com')
+    const shape = async (response: Response) => [response.status, [...response.headers], await response.text()]
+
+    expect(await shape(await send('member@example.com'))).toEqual(await shape(await send('stranger@example.com')))
+    expect(await rows(db, 'SELECT email FROM users')).toHaveLength(1)
+  })
+
+  it('새 코드를 보내면 이전 코드는 쓸 수 없다', async () => {
+    const first = await issue()
+    let second = await issue()
+    while (second === first) second = await issue()
+
+    expect((await check(first)).status).toBe(400)
+    expect((await check(second)).status).toBe(200)
+  })
+
+  it.each([{}, { email: 'a' }, { email: 'a@b' }, { email: 'é@example.com' }, { email: 1 }, { email: EMAIL, extra: 1 }, [EMAIL]])(
+    '잘못된 본문 %j는 400',
+    async (body) => {
+      const response = await call(requestCode, env, { method: 'POST', body })
+      expect(response.status).toBe(400)
+      expect((await errorOf(response)).code).toBe('INVALID_REQUEST')
+    },
+  )
+
+  it('메일 발송기나 비밀값이 없으면 503이고 아무것도 저장하지 않는다', async () => {
+    for (const [override, code] of [
+      [{ DEV_MAILBOX_URL: undefined }, 'EMAIL_UNAVAILABLE'],
+      [{ DEV_MAILBOX_URL: 'https://mail.example.com/' }, 'EMAIL_UNAVAILABLE'],
+      [{ AUTH_SECRET: undefined }, 'NOT_CONFIGURED'],
+      [{ AUTH_SECRET: 'short' }, 'NOT_CONFIGURED'],
+    ] as const) {
+      const response = await call(requestCode, { ...env, ...override }, { method: 'POST', body: { email: EMAIL } })
+      expect(response.status).toBe(503)
+      expect((await errorOf(response)).code).toBe(code)
+    }
+    expect(await rows(db, 'SELECT * FROM login_codes')).toEqual([])
+    expect(mail).toEqual([])
+  })
+
+  it('발송에 실패하면 503이고 코드를 남기지 않으며 내부 내용을 알리지 않는다', async () => {
+    vi.mocked(globalThis.fetch).mockRejectedValue(new Error('secret-internal-detail'))
+    const response = await send()
+
+    expect(response.status).toBe(503)
+    expect(await response.text()).not.toContain('secret-internal-detail')
+    expect(await rows(db, 'SELECT * FROM login_codes')).toEqual([])
+  })
+
+  it('이메일마다 1시간에 5번. 동시에 보내도 넘지 않고 Retry-After를 준다', async () => {
+    const responses = await Promise.all(Array.from({ length: 12 }, (_, i) => send(EMAIL, { ip: `198.51.100.${i}` })))
+
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(5)
+    const blocked = responses.filter((r) => r.status === 429)
+    expect(blocked).toHaveLength(7)
+    expect(blocked[0]!.headers.get('retry-after')).toBe('3600')
+    expect((await errorOf(blocked[0]!)).code).toBe('RATE_LIMITED')
+    expect(mail).toHaveLength(5)
+
+    vi.setSystemTime(NOW + 3_600_000)
+    expect((await send()).status).toBe(200)
+  })
+
+  it('IP마다 1시간에 20번. 막힌 IP는 다른 사람의 이메일 한도를 쓰지 않는다', async () => {
+    await useUp(db, 'ip:203.0.113.1', 'code-request', 17)
+    const responses = await Promise.all(Array.from({ length: 6 }, (_, i) => send(`u${i}@example.com`)))
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(3)
+
+    for (let i = 0; i < 6; i++) expect((await send(EMAIL)).status).toBe(429)
+    expect((await send(EMAIL, { ip: '198.51.100.9' })).status).toBe(200)
+  })
+})
+
+describe('POST /api/v1/auth/verify', () => {
+  it('맞는 코드면 사용자와 30일 세션을 만들고 안전한 쿠키를 준다', async () => {
+    const response = await check(await issue())
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ email: EMAIL, locale: 'ko', plan: 'free' })
+    const attributes = response.headers.get('set-cookie')!.split('; ')
+    expect(attributes[0]).toMatch(/^__Host-session=[A-Za-z0-9_-]{43}$/)
+    expect(attributes.slice(1).sort()).toEqual(['HttpOnly', 'Max-Age=2592000', 'Path=/', 'SameSite=Lax', 'Secure'])
+    const [session] = await rows(db, 'SELECT * FROM sessions')
+    expect(session).toMatchObject({ client: 'web', expires_at: NOW + 2_592_000_000 })
+    expect(JSON.stringify(session)).not.toContain(attributes[0]!.split('=')[1])
+  })
+
+  it('로그인할 때마다 새 세션이고, 보낸 이전 세션은 없앤다', async () => {
+    const first = cookieOf(await check(await issue()))
+    const other = cookieOf(await check(await issue()))
+    const third = cookieOf(await check(await issue(), EMAIL, { cookie: first }))
+
+    expect(new Set([first, other, third]).size).toBe(3)
+    expect(await rows(db, 'SELECT * FROM sessions')).toHaveLength(2)
+    expect(await rows(db, 'SELECT * FROM users')).toHaveLength(1)
+  })
+
+  it('틀릴 때마다 남은 횟수를 알리고 5회 뒤에는 맞는 코드도 거절한다', async () => {
+    const code = await issue()
+    for (const remaining of [4, 3, 2, 1, 0]) {
+      const response = await check(wrong(code))
+      expect(response.status).toBe(400)
+      expect(await errorOf(response)).toMatchObject({ code: 'INVALID_CODE', attemptsRemaining: remaining })
+    }
+    const response = await check(code)
+    expect(response.status).toBe(400)
+    expect(await errorOf(response)).toMatchObject({ code: 'CODE_UNAVAILABLE', attemptsRemaining: 0 })
+    expect(await rows(db, 'SELECT * FROM sessions')).toEqual([])
+  })
+
+  it('틀린 코드를 동시에 보내도 5번까지만 비교한다', async () => {
+    const code = await issue()
+    const responses = await Promise.all(Array.from({ length: 9 }, () => check(wrong(code))))
+    const errors = await Promise.all(responses.map(errorOf))
+
+    expect(errors.filter((e) => e.code === 'INVALID_CODE')).toHaveLength(5)
+    expect(errors.filter((e) => e.code === 'CODE_UNAVAILABLE')).toHaveLength(4)
+    expect(await rows(db, 'SELECT attempts FROM login_codes')).toEqual([{ attempts: 5 }])
+    expect((await check(code)).status).toBe(400)
+  })
+
+  it('같은 코드를 동시에 보내도 세션은 하나만 생긴다', async () => {
+    const code = await issue()
+    const responses = await Promise.all(Array.from({ length: 5 }, () => check(code)))
+
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1)
+    expect(await rows(db, 'SELECT * FROM sessions')).toHaveLength(1)
+  })
+
+  it('10분이 지난 코드, 요청하지 않은 이메일은 쓸 수 없다', async () => {
+    const code = await issue()
+    expect((await errorOf(await check(code, 'other@example.com'))).code).toBe('CODE_UNAVAILABLE')
+    vi.setSystemTime(NOW + 600_000)
+    expect((await errorOf(await check(code))).code).toBe('CODE_UNAVAILABLE')
+  })
+
+  it('이메일마다 15분에 10번으로 제한한다', async () => {
+    const responses = await Promise.all(Array.from({ length: 14 }, (_, i) => check('000000', EMAIL, { ip: `198.51.100.${i}` })))
+    const blocked = responses.filter((r) => r.status === 429)
+
+    expect(blocked).toHaveLength(4)
+    expect(blocked[0]!.headers.get('retry-after')).toBe('900')
+  })
+
+  it('IP마다 15분에 30번으로 제한한다', async () => {
+    await useUp(db, 'ip:203.0.113.1', 'code-verify', 28)
+    const responses = await Promise.all(Array.from({ length: 5 }, (_, i) => check('000000', `u${i}@example.com`)))
+    expect(responses.filter((r) => r.status === 429)).toHaveLength(3)
+  })
+
+  it.each([{ email: EMAIL }, { email: EMAIL, code: 123456 }, { email: EMAIL, code: '12345' }, { email: EMAIL, code: '123456 ' }])(
+    '잘못된 본문 %j는 400이고 시도 횟수를 쓰지 않는다',
+    async (body) => {
+      await issue()
+      const response = await call(verify, env, { method: 'POST', body })
+      expect((await errorOf(response)).code).toBe('INVALID_REQUEST')
+      expect(await rows(db, 'SELECT attempts FROM login_codes')).toEqual([{ attempts: 0 }])
+    },
+  )
+})
+
+describe('POST /api/v1/auth/logout', () => {
+  const out = (cookie: string | undefined, body: unknown = {}) => call(logout, env, { method: 'POST', body, cookie })
+
+  it('현재 세션만 지우고 쿠키를 만료시킨다', async () => {
+    const first = await signIn(db, EMAIL)
+    await signIn(db, EMAIL)
+    const response = await out(first.cookie)
+
+    expect(response.status).toBe(204)
+    expect(response.headers.get('set-cookie')).toContain('__Host-session=; ')
+    expect(response.headers.get('set-cookie')).toContain('Max-Age=0')
+    expect(await rows(db, 'SELECT * FROM sessions')).toHaveLength(1)
+    expect((await out(first.cookie)).status).toBe(401)
+  })
+
+  it('all이면 내 모든 기기의 세션만 지운다', async () => {
+    const mine = await signIn(db, EMAIL)
+    await signIn(db, EMAIL)
+    const other = await signIn(db, 'other@example.com')
+
+    expect((await out(mine.cookie, { all: true })).status).toBe(204)
+    expect(await rows(db, 'SELECT user_id FROM sessions')).toEqual([{ user_id: other.userId }])
+  })
+
+  it('세션이 없거나 만료됐으면 401', async () => {
+    const mine = await signIn(db, EMAIL)
+    expect((await out(undefined)).status).toBe(401)
+    expect((await out('__Host-session=nonsense')).status).toBe(401)
+    vi.setSystemTime(NOW + 2_592_000_000)
+    expect((await out(mine.cookie)).status).toBe(401)
+  })
+})
+
+describe('공통 요청 검사', () => {
+  const routes = [
+    ['code', requestCode],
+    ['verify', verify],
+    ['logout', logout],
+  ] as const
+
+  it.each(routes)('%s: Origin이 다르거나 없으면 403', async (_, handler) => {
+    for (const origin of ['https://evil.example', 'http://app.example', 'null', null]) {
+      const response = await call(handler, env, { method: 'POST', body: {}, origin })
+      expect(response.status).toBe(403)
+      expect((await errorOf(response)).code).toBe('FORBIDDEN_ORIGIN')
+    }
+  })
+
+  it.each(routes)('%s: POST가 아니면 405', async (_, handler) => {
+    for (const method of ['GET', 'PUT', 'DELETE', 'OPTIONS']) {
+      const response = await call(handler, env, { method })
+      expect(response.status).toBe(405)
+      expect(response.headers.get('allow')).toBe('POST')
+      expect((await errorOf(response)).code).toBe('METHOD_NOT_ALLOWED')
+    }
+  })
+
+  it('JSON이 아니면 415 또는 400, 크면 413', async () => {
+    const post = (options: object) => call(requestCode, env, { method: 'POST', ...options })
+
+    expect((await post({ raw: '{}', headers: { 'content-type': 'text/plain' } })).status).toBe(415)
+    expect((await errorOf(await post({ raw: '{' }))).code).toBe('INVALID_JSON')
+    expect((await post({ raw: JSON.stringify({ email: 'x'.repeat(5000) }) })).status).toBe(413)
+  })
+
+  it('예상하지 못한 오류는 내부 내용 없이 500', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const broken = {
+      ...env,
+      DB: {
+        prepare: () => {
+          throw new Error('SQL secret detail')
+        },
+        batch: db.batch,
+      },
+    }
+    const response = await call(requestCode, broken, { method: 'POST', body: { email: EMAIL } })
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({ error: { code: 'INTERNAL', message: expect.any(String) } })
+    expect(JSON.stringify(log.mock.calls)).not.toContain('secret detail')
+  })
+})
+
+describe('코드 생성과 개발용 발송기', () => {
+  it('치우친 구간의 난수는 버리고 다시 뽑는다', () => {
+    const values = [4_294_000_000, 0xffffffff, 4_293_999_999, 7]
+    vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+      ;(array as Uint32Array)[0] = values.shift()!
+      return array
+    })
+
+    expect(generateCode()).toBe('999999')
+    expect(generateCode()).toBe('000007')
+  })
+
+  it.each(['http://127.0.0.1:1/x', 'http://localhost:8025'])('%s는 허용', (url) => {
+    expect(createEmailSender({ DEV_MAILBOX_URL: url })).not.toBeNull()
+  })
+
+  it.each([
+    undefined,
+    '',
+    'not a url',
+    'https://example.com',
+    'http://127.0.0.1.example.com',
+    'http://localhost.example.com',
+    'http://127.0.0.1@example.com',
+    'ftp://localhost',
+  ])('%s는 거절', (url) => {
+    expect(createEmailSender({ DEV_MAILBOX_URL: url })).toBeNull()
+  })
+
+  it('리디렉션을 따라가지 않고 오류 응답은 실패로 본다', async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 307 }))
+    const sender = createEmailSender({ DEV_MAILBOX_URL: MAILBOX })!
+
+    await expect(sender.send({ to: EMAIL, code: '000000', expiresAt: 1 })).rejects.toThrow()
+    expect(vi.mocked(globalThis.fetch).mock.calls[0]![1]).toMatchObject({ redirect: 'manual' })
+  })
+})
