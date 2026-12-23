@@ -1,0 +1,182 @@
+// 후보로 화면을 다시 그려 읽은 값과 비교한다. 그림을 거꾸로 풀지 않으므로 규칙은 core 한 곳에만 있다.
+import { buildAskRoad, buildBigRoad, buildDerivedRoad } from '@scoreboard/core'
+import type { DerivedRoadName, MainWinner, RoadInput, Winner } from '@scoreboard/core'
+import { decodeBigRoad } from './decodeBigRoad.ts'
+import type { BoardSnapshot, ScreenProfile } from './types.ts'
+
+const DERIVED = { eye: 1, small: 2, cockroach: 3 } as const satisfies Record<DerivedRoadName, 1 | 2 | 3>
+const DERIVED_NAMES = ['eye', 'small', 'cockroach'] as const
+/** 사용자가 눈으로 비교해 고를 수 있는 후보 수 */
+const MAX_TIE_PLACEMENTS = 6
+
+export type CheckStatus =
+  /** 후보가 하나이고 집계나 중국점과도 같음 */
+  | 'verified'
+  /** 후보가 하나이지만 비교할 집계와 중국점이 없음 */
+  | 'unchecked'
+  | 'ambiguous'
+  | 'none'
+
+export interface CheckResult {
+  status: CheckStatus
+  candidates: Winner[][]
+}
+
+export type FirstResult = ({ ok: true } & CheckResult) | { ok: false; reason: 'scrolled' | 'unreadable' | 'too-many-ties' }
+
+/** same: 같음, different: 다름, unknown: 읽지 못했거나 확인하지 못한 규칙이라 판단하지 않음 */
+type Comparison = 'same' | 'different' | 'unknown'
+
+/**
+ * 중국점은 칸이 대로의 절반 크기라 한두 칸은 자주 잘못 읽힌다. 다른 칸이 이보다 많아야 틀린 후보로 본다.
+ * 후보가 둘 이상 남으면 완전히 같은 것만 남겨 가려낸다.
+ */
+const DERIVED_TOLERANCE = 0.15
+
+const toRounds = (winners: readonly Winner[]): RoadInput[] =>
+  winners.map((winner, index) => ({ id: String(index), winner, playerPair: false, bankerPair: false }))
+
+/** 열이 가득 차면 왼쪽부터 한 열씩 사라진다고 보고 보이는 칸만 남긴다. */
+export function visibleCells<T extends { col: number }>(cells: readonly T[], columns: number): { cells: T[]; hidden: number } {
+  const hidden = Math.max(0, ...cells.map((cell) => cell.col + 1 - columns))
+  return { cells: cells.filter((cell) => cell.col >= hidden).map((cell) => ({ ...cell, col: cell.col - hidden })), hidden }
+}
+
+type Mark = { col: number; row: number; mark: string }
+
+/** 서로 다른 칸의 수. 한쪽에만 있는 칸도 센다. */
+function countDifferent(drawn: readonly Mark[], seen: readonly Mark[]): number {
+  const marks = new Map(seen.map((cell) => [`${cell.col}:${cell.row}`, cell.mark]))
+  const found = drawn.filter((cell) => marks.has(`${cell.col}:${cell.row}`))
+  const wrongColor = found.filter((cell) => marks.get(`${cell.col}:${cell.row}`) !== cell.mark).length
+  return wrongColor + (drawn.length - found.length) + (seen.length - found.length)
+}
+
+function compareMain(rounds: readonly RoadInput[], screen: BoardSnapshot, profile: ScreenProfile): Comparison {
+  const mark = (winner: Winner, tie: boolean) => `${winner}${tie ? '+tie' : ''}`
+  const drawn = buildBigRoad(rounds).map((cell) => ({ col: cell.col, row: cell.row, mark: mark(cell.value, cell.tieCount > 0) }))
+  // 첫 결과 전의 타이만 있는 화면은 고리가 없어 칸으로 읽히지 않는다. 집계로만 비교한다.
+  if (rounds.length > 0 && rounds.every((round) => round.winner === 'tie')) return screen.cells.every((cell) => cell.winner === 'tie') ? 'same' : 'different'
+  const seen = screen.cells.map((cell) => ({ col: cell.col, row: cell.row, mark: mark(cell.winner, cell.tieMark) }))
+  return countDifferent(visibleCells(drawn, profile.columns).cells, seen) === 0 ? 'same' : 'different'
+}
+
+function compareCounts(rounds: readonly RoadInput[], { counts }: BoardSnapshot): Comparison {
+  if (!counts) return 'unknown'
+  const count = (winner: Winner) => rounds.filter((round) => round.winner === winner).length
+  const same = counts.total === rounds.length && counts.banker === count('banker') && counts.player === count('player') && counts.tie === count('tie')
+  return same ? 'same' : 'different'
+}
+
+/** tolerance는 다르게 읽혀도 넘어갈 칸의 비율 */
+function compareDerived(rounds: readonly RoadInput[], { derived }: BoardSnapshot, profile: ScreenProfile, tolerance: number): Comparison {
+  if (!derived) return 'unknown'
+  const results = DERIVED_NAMES.map((name): Comparison => {
+    const drawn = visibleCells(buildDerivedRoad(rounds, DERIVED[name]), profile.derivedColumns)
+    const different = countDifferent(
+      drawn.cells.map((cell) => ({ col: cell.col, row: cell.row, mark: cell.value })),
+      derived[name].map((cell) => ({ col: cell.col, row: cell.row, mark: cell.color })),
+    )
+    // 밀리는 방식을 실제 화면에서 확인하지 못했으므로, 밀린 로드가 다르면 틀렸다고 단정하지 않는다.
+    if (different === 0) return 'same'
+    return drawn.hidden > 0 || different <= Math.ceil(drawn.cells.length * tolerance) ? 'unknown' : 'different'
+  })
+  return results.includes('different') ? 'different' : results.includes('unknown') ? 'unknown' : 'same'
+}
+
+function compareAsk(rounds: readonly RoadInput[], { askRoad }: BoardSnapshot): Comparison {
+  if (!askRoad) return 'unknown'
+  const expected = buildAskRoad(rounds)
+  const winners: readonly MainWinner[] = ['banker', 'player']
+  return winners.every((winner) => DERIVED_NAMES.every((name) => askRoad[winner][name] === expected[winner][name])) ? 'same' : 'different'
+}
+
+/** 화면과 다르지 않은 후보만 남긴다. ignoreMain은 검산만으로 무엇을 잡아내는지 잴 때 쓴다. */
+export function checkCandidates(
+  candidates: ReadonlyArray<readonly Winner[]>,
+  screen: BoardSnapshot,
+  profile: ScreenProfile,
+  { ignoreMain = false } = {},
+): CheckResult {
+  let checked = false
+  const left = candidates.filter((candidate) => {
+    const rounds = toRounds(candidate)
+    // 틀린 후보는 대부분 집계에서 갈리므로 싼 비교부터 한다.
+    const counts = compareCounts(rounds, screen)
+    if (counts === 'different') return false
+    if (!ignoreMain && compareMain(rounds, screen, profile) === 'different') return false
+    const derived = compareDerived(rounds, screen, profile, DERIVED_TOLERANCE)
+    if (derived === 'different') return false
+    checked ||= counts === 'same' || derived === 'same'
+    return true
+  })
+  const candidatesLeft = narrow(left, screen, profile)
+  const status: CheckStatus = candidatesLeft.length === 0 ? 'none' : candidatesLeft.length > 1 ? 'ambiguous' : checked ? 'verified' : 'unchecked'
+  return { status, candidates: candidatesLeft.map((candidate) => [...candidate]) }
+}
+
+/**
+ * 둘 이상 남았을 때만 중국점과 問路가 화면과 완전히 같은 후보로 좁힌다. 그런 후보가 없으면
+ * 잘못 읽은 것일 수 있으므로 좁히지 않는다. 후보가 하나일 때 問路의 오독이 기록을 막지 않게 한다.
+ */
+function narrow(candidates: ReadonlyArray<readonly Winner[]>, screen: BoardSnapshot, profile: ScreenProfile) {
+  let left = candidates
+  for (const compare of [
+    (rounds: readonly RoadInput[]) => compareDerived(rounds, screen, profile, 0) !== 'different',
+    (rounds: readonly RoadInput[]) => compareAsk(rounds, screen) !== 'different',
+  ]) {
+    if (left.length < 2) break
+    const same = left.filter((candidate) => compare(toRounds(candidate)))
+    if (same.length > 0) left = same
+  }
+  return left
+}
+
+/** 표시된 칸마다 한 번 이상, 모두 ties번이 되는 모든 배치. 자리 0은 첫 결과 앞이다. */
+function placeTies(sequence: readonly MainWinner[], marked: readonly number[], ties: number): Winner[][] | null {
+  const placements: Array<Map<number, number>> = []
+  const spread = (index: number, left: number, counts: ReadonlyMap<number, number>): void => {
+    const cell = marked[index]
+    if (cell === undefined) {
+      if (left === 0) placements.push(new Map(counts))
+      return
+    }
+    const later = marked.length - index - 1
+    for (let count = later === 0 ? left : 1; count >= 1 && count <= left - later; count += 1) {
+      // 첫 결과 전의 타이도 첫 칸에 표시되므로 첫 칸의 타이는 앞뒤로 나뉠 수 있다.
+      for (let before = 0; before <= (cell === 0 ? count : 0); before += 1) {
+        if (placements.length > MAX_TIE_PLACEMENTS) return
+        spread(index + 1, left - count, new Map([...counts, ...(cell === 0 ? [[0, before] as const] : []), [cell + 1, count - before]]))
+      }
+    }
+  }
+  spread(0, ties, new Map())
+  if (placements.length > MAX_TIE_PLACEMENTS) return null
+  return placements.map((placement) => {
+    const tiesAt = (position: number) => Array.from({ length: placement.get(position) ?? 0 }, (): Winner => 'tie')
+    return [...tiesAt(0), ...sequence.flatMap((winner, index): Winner[] => [winner, ...tiesAt(index + 1)])]
+  })
+}
+
+/** 처음 연결: 대로에서 가능한 순서를 모두 구하고 타이를 넣은 뒤 집계와 중국점으로 거른다. */
+export function firstCandidates(screen: BoardSnapshot, profile: ScreenProfile): FirstResult {
+  const { counts } = screen
+  // 집계가 있는 화면에서 숫자를 못 읽었으면 연속 타이를 알 수 없다. 다시 읽을 때까지 기다린다.
+  if (!counts && profile.parts.counts) return { ok: false, reason: 'unreadable' }
+  const marks = screen.cells.flatMap((cell) => (cell.winner === 'tie' ? [] : [{ col: cell.col, row: cell.row, winner: cell.winner }]))
+  if (marks.length === 0 && counts && counts.tie > 0 && counts.total === counts.tie) {
+    return { ok: true, ...checkCandidates([Array.from({ length: counts.tie }, (): Winner => 'tie')], screen, profile) }
+  }
+  const decoded = decodeBigRoad(marks, { columns: profile.columns, mainCount: counts && counts.total - counts.tie })
+  if (!decoded.ok) return decoded
+
+  const tieCells = new Set(screen.cells.filter((cell) => cell.tieMark).map((cell) => `${cell.col}:${cell.row}`))
+  const candidates: Winner[][] = []
+  for (const sequence of decoded.sequences) {
+    const marked = buildBigRoad(toRounds(sequence)).flatMap((cell, index) => (tieCells.has(`${cell.col}:${cell.row}`) ? [index] : []))
+    const placed = placeTies(sequence, marked, counts?.tie ?? marked.length)
+    if (!placed) return { ok: false, reason: 'too-many-ties' }
+    candidates.push(...placed)
+  }
+  return { ok: true, ...checkCandidates(candidates, screen, profile) }
+}

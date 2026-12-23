@@ -1,0 +1,68 @@
+// 대로 그림에서 판 순서를 되돌린다. 붙일 기록이 없는 처음 연결에만 쓴다 (TRD 6.3).
+import type { MainWinner } from '@scoreboard/core'
+import { ROWS } from './readCells.ts'
+
+export interface BigRoadMark {
+  col: number
+  row: number
+  winner: MainWinner
+}
+
+export type DecodeResult =
+  | { ok: true; sequences: MainWinner[][] }
+  /** scrolled: 왼쪽 열이 사라져 앞부분을 알 수 없음. unreadable: 로드 규칙으로 만들 수 없는 그림 */
+  | { ok: false; reason: 'scrolled' | 'unreadable' }
+
+const keyOf = (col: number, row: number) => `${col}:${row}`
+
+/**
+ * 그림에 맞는 순서를 모두 구한다. 긴 줄이 꺾이면 서로 다른 순서가 같은 그림이 될 수 있다.
+ * mainCount는 집계에서 타이를 뺀 판 수. 집계를 못 읽었으면 null.
+ */
+export function decodeBigRoad(marks: readonly BigRoadMark[], { columns, mainCount }: { columns: number; mainCount: number | null }): DecodeResult {
+  const reachesEnd = marks.some((mark) => mark.col >= columns - 1)
+  if (mainCount === null ? reachesEnd : reachesEnd && mainCount > marks.length) return { ok: false, reason: 'scrolled' }
+  if (mainCount !== null && mainCount !== marks.length) return { ok: false, reason: 'unreadable' }
+  if (marks.length === 0) return { ok: true, sequences: [[]] }
+
+  const board = new Map(marks.map((mark) => [keyOf(mark.col, mark.row), mark.winner]))
+  const used = new Set<string>()
+  const sequences: MainWinner[][] = []
+
+  /** from 열부터 winner의 줄을 놓을 수 있는 모든 길이로 놓아 본다. */
+  const search = (from: number, winner: MainWinner, sequence: MainWinner[]): void => {
+    if (used.size === board.size) {
+      sequences.push([...sequence])
+      return
+    }
+    let start = from
+    while (used.has(keyOf(start, 0))) start += 1
+    // 지나간 열에 설명되지 않은 칸이 남았으면 이 순서는 틀렸다.
+    for (let col = from - 1; col < start; col += 1) {
+      for (let row = 0; row < ROWS; row += 1) if (board.has(keyOf(col, row)) && !used.has(keyOf(col, row))) return
+    }
+    const placed: string[] = []
+    let col = start
+    let row = 0
+    let turned = false
+    while (board.get(keyOf(col, row)) === winner && !used.has(keyOf(col, row))) {
+      used.add(keyOf(col, row))
+      placed.push(keyOf(col, row))
+      sequence.push(winner)
+      search(start + 1, winner === 'banker' ? 'player' : 'banker', sequence)
+      if (!turned && row + 1 < ROWS && !used.has(keyOf(col, row + 1))) {
+        row += 1
+      } else {
+        turned = true
+        do col += 1
+        while (used.has(keyOf(col, row)))
+      }
+    }
+    for (const key of placed) used.delete(key)
+    sequence.length -= placed.length
+  }
+
+  const first = board.get(keyOf(0, 0))
+  if (first) search(0, first, [])
+  return sequences.length > 0 ? { ok: true, sequences } : { ok: false, reason: 'unreadable' }
+}
