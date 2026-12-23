@@ -1,5 +1,6 @@
 // 샘플 영상(592×1280 세로 화면)의 로드 판. 위치와 색 기준은 이 영상 하나에 맞춘 값이다 (docs/validation/p0-result.md).
-import type { Region, ScreenProfile } from '../types.ts'
+import type { Winner } from '@scoreboard/core'
+import type { Anchor, Region, ScreenProfile } from '../types.ts'
 import { evolutionDigits } from './evolutionDigits.ts'
 
 const WIDTH = 592
@@ -21,6 +22,8 @@ const road = (centerX: number, centerY: number, cell: number, columns: number) =
 
 const COUNTS = { x: 0, width: 256 }
 const count = (from: number, to: number) => [(from - COUNTS.x) / COUNTS.width, (to - COUNTS.x) / COUNTS.width] as const
+/** 집계 앞의 P, B, T 동그라미. 샘플 영상의 8장면에서 가운데가 0.05px 안에서 같았다. */
+const anchor = (color: Winner, x: number, y: number, diameter: number): Anchor => ({ color, x: x / WIDTH, y: y / HEIGHT, diameter: diameter / WIDTH })
 const ASK = { x: 365, width: 211 }
 const ask = (center: number) => (center - ASK.x) / ASK.width
 
@@ -42,6 +45,7 @@ export const evolutionSpeedMobile: ScreenProfile = {
     cockroach: road(383.3, 133, SMALL_CELL, DERIVED_COLUMNS),
     askRoad: part(ASK.x, 8, ASK.width, 20),
   },
+  anchors: [anchor('player', 71.7, 18.4, 24.4), anchor('banker', 140.1, 18.5, 25), anchor('tie', 208.8, 18.6, 23.3)],
   palette: {
     banker: { h: 355, s: 0.45, v: 0.2, tolerance: 25 },
     player: { h: 215, s: 0.45, v: 0.2, tolerance: 25 },

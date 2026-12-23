@@ -45,6 +45,7 @@ const profile = {
   scrollUnit: true,
   tailRule: true,
   parts: true,
+  anchors: true,
   palette: true,
   countAreas: true,
   digits: true,

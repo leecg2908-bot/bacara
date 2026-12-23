@@ -137,6 +137,15 @@ export function drawPanel(rounds: readonly RoadInput[], profile: ScreenProfile, 
     }
   }
 
+  if (!hideCounts) {
+    // 글자가 있는 동그라미. 글자 때문에 가운데가 비어도 바깥 모양으로 찾을 수 있어야 한다.
+    for (const { color, x, y, diameter } of profile.anchors) {
+      const [cx, cy, radius] = [x * profile.panelSize.width, y * profile.panelSize.height, (diameter * profile.panelSize.width) / 2]
+      disk(cx, cy, radius, color === 'banker' ? RED : color === 'player' ? BLUE : GREEN)
+      shape(cx, cy, radius, WHITE, (dx, dy) => (Math.abs(dx + 3) <= 1.2 && Math.abs(dy) <= 6) || (Math.abs(dy + 5) <= 1.2 && dx >= -4 && dx <= 4))
+    }
+  }
+
   const askArea = box('askRoad')
   if (askArea && profile.askMarks) {
     const ask = buildAskRoad(rounds)

@@ -16,7 +16,7 @@ export interface Truth {
   profileId: string
   /** calibration: 색과 위치 기준을 맞춘 영상. check: 기준을 맞출 때 쓰지 않은 확인용 영상 */
   purpose: 'calibration' | 'check'
-  video: { file: string; durationSeconds: number }
+  video: { file: string; width: number; height: number; durationSeconds: number }
   panel: PixelArea
   rounds: Array<{ index: number; winner: Winner; playerPair: boolean | null; bankerPair: boolean | null; resultAt: number | null; verified: boolean }>
 }

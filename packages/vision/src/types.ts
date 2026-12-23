@@ -39,6 +39,14 @@ export interface ColorRange {
   tolerance: number
 }
 
+/** 로드 판에 항상 보이는 색 동그라미. 위치는 로드 판에 대한 비율, 지름은 로드 판 너비에 대한 비율이다. */
+export interface Anchor {
+  color: Winner
+  x: number
+  y: number
+  diameter: number
+}
+
 /** 숫자 견본. 밝기 0~9를 왼쪽 위부터 적은 문자열이며 크기는 readCounts의 GLYPH와 같다. */
 export interface DigitTemplate {
   digit: number
@@ -61,6 +69,8 @@ export interface ScreenProfile {
   tailRule: 'straight' | 'unverified'
   /** 로드 판 안에서의 위치 */
   parts: Partial<Record<PanelPart, Region>>
+  /** 화면에서 로드 판을 찾는 기준. 두 개 이상이며 왼쪽부터 적는다. 비어 있으면 사용자가 직접 맞춘다. */
+  anchors: readonly Anchor[]
   /** empty는 바탕의 밝기. tolerance보다 더 다르면 무언가에 가려진 것으로 본다. */
   palette: Record<Winner, ColorRange> & { empty: { v: number; tolerance: number } }
   /** counts 영역 안에서 숫자가 놓이는 가로 범위 */
