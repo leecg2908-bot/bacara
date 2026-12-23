@@ -167,6 +167,8 @@ test('알림이 떠 있을 때 새로고침하면 목록에 다시 나오지 않
   await page.goto('/shoes')
   await page.getByRole('button', { name: '둘째 삭제' }).click()
   await expect(names(page)).toHaveCount(2)
+  // 화면에서는 먼저 빼고, 숨긴 것을 저장한 뒤에 알림을 띄운다.
+  await expect(page.locator('.toast')).toBeVisible()
   await page.reload()
   await expect(names(page)).toHaveText(['셋째', '첫째'])
 

@@ -162,7 +162,7 @@ test('오프라인: 한 번 접속한 뒤 인터넷 없이 /terms를 열면 약�
 
   await page.goto('/terms')
   await expect(h2(page, '이용약관')).toBeVisible()
-  await expect(page.getByText('바카라 게임의 결과를 직접 입력해 기록하고, 로드로 정리해 보여 주는 도구입니다.')).toBeVisible()
+  await expect(page.getByText('바카라 게임의 결과를 직접 입력하거나 사용자가 고른 화면에서 읽어 기록하고, 로드로 정리해 보여 주는 도구입니다.')).toBeVisible()
   await expect(page.getByText('운영자 정보, 문의처, 이용 연령, 책임 범위, 약관 변경 절차, 시행일은 법률 검토 후 정합니다.')).toBeVisible()
   await expect(page.locator('.about-clause')).toHaveCount(5)
 })
