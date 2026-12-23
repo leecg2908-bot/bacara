@@ -1,0 +1,98 @@
+# S-03 슈 기록
+version: "2.0"
+
+screen:
+  id: S-03
+  name: 슈 기록
+  route: /shoes
+  layout: full-width
+  auth: false
+  phase: P2
+
+data_requirements:
+  - resource: shoes
+    needs: [id, title, status, startedAt, updatedAt, deletedAt, conflictOf]
+    filters: { from: "?from", to: "?to" }
+  - resource: shoe_stats
+    needs: [roundCount, bankerCount, playerCount, tieCount]
+  - resource: roads
+    needs: [bigRoad]
+  - resource: sync_status
+    needs: [state, lastSyncedAt, pendingCount]
+
+components:
+  - id: sync_bar
+    type: alert
+    position: header
+    phase: P5
+    function: 동기화 상태. 꺼져 있으면 "동기화 켜기", 실패하면 "기록은 이 기기에 있어요"와 다시 시도
+    data_source: { resource: sync_status }
+    events:
+      - { on: click:enable, do: 계정으로 이동 }
+      - { on: click:retry, do: 다시 동기화 }
+
+  - id: date_filter
+    type: filter-form
+    position: main
+    function: 시작 날짜 범위로 거르기
+    events:
+      - { on: change:range, do: URL의 from과 to를 바꾸고 목록 갱신 }
+      - { on: click:clear, do: 필터 해제 }
+
+  - id: shoe_list
+    type: list
+    position: main
+    function: 최근에 시작한 순서로 표시. 기록이 없으면 "저장된 슈가 없어요"와 기록 시작 버튼
+    data_source: { resource: shoes }
+    events:
+      - { on: click:start_recording, do: 기록판으로 이동 }
+
+  - id: shoe_row
+    type: card
+    position: main
+    function: 이름, 시작 시각, 판 수, B/P/T 횟수, 작은 대로. 충돌로 만든 사본에는 표시를 붙임
+    data_source: { resource: shoes }
+    events:
+      - { on: click:row, do: 슈 상세로 이동 }
+      - { on: click:delete, do: 바로 숨기고 되돌리기 알림 표시 }
+      - { on: click:undo_delete, do: 숨긴 슈를 원래 자리로 복원 }
+
+connections:
+  navigations:
+    - { from: shoe_row, to: "/shoes/:shoeId" }
+    - { from: shoe_list, to: / }
+    - { from: sync_bar, to: /account }
+  shared_components: [main_nav, legal_footer, save_error, undo_toast]
+
+tests:
+  - name: 지난 슈 찾기
+    covers: [US-08]
+    when: 날짜가 다른 슈 3개가 있는 상태에서 하루만 고름
+    then:
+      - 그날 시작한 슈만 표시
+      - 새로고침해도 필터 유지
+
+  - name: 삭제와 되돌리기
+    covers: [US-08]
+    when: 슈를 삭제하고 되돌리기를 누름
+    then:
+      - 삭제 즉시 목록에서 사라짐
+      - 되돌리면 판 기록까지 그대로 복원
+
+  - name: 충돌한 슈
+    covers: [US-09]
+    phase: P5
+    when: 같은 슈를 두 기기에서 고친 뒤 동기화함
+    then:
+      - 두 슈가 모두 목록에 있고 사본에 표시가 붙음
+      - 두 슈의 판 기록이 모두 보존됨
+
+  - name: 기록 없음
+    covers: [US-08]
+    when: 저장된 슈가 없음
+    then:
+      - "\"저장된 슈가 없어요\"와 기록 시작 버튼 표시"
+
+notes:
+  - 삭제는 되돌리기 시간이 끝난 뒤에만 서버로 보낸다. 서버의 저장 쿼리는 삭제된 슈를 되살리지 못한다 (04-database-design.md 5장).
+  - 슈가 많아지면 보이는 줄만 그린다.

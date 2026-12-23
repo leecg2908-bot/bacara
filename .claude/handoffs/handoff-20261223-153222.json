@@ -1,0 +1,32 @@
+{
+  "version": "1.0",
+  "created_at": "2026-12-23T15:32:22",
+  "project_name": "바카라 중국점 스코어보드",
+  "completed_skill": "screen-spec",
+  "next_skill": "tasks-generator",
+  "resume_command": "/tasks-generator",
+  "context_summary": {
+    "features": ["FEAT-1 기록판과 問路", "FEAT-2 수동 입력", "FEAT-3 화면 자동 인식", "FEAT-4 기록 보관과 동기화", "FEAT-5 떠 있는 창"],
+    "screens": ["S-01 기록판", "S-02 화면 연결", "S-03 슈 기록", "S-04 슈 상세", "S-05 설정", "S-06 계정", "S-07 안내와 약관", "S-08 떠 있는 창"],
+    "tech_stack": "React 19 + TypeScript 6 + Vite 8, Capacitor + Kotlin, Cloudflare Pages Functions + D1, IndexedDB",
+    "constraints": {
+      "order": "PRD 9장의 P0~P6 순서를 따른다. P0을 통과하기 전에는 P3와 P4를 시작하지 않는다",
+      "open_decision": "PRD D-02(구슬판 판독)를 대로 판독으로 바꿀지 미정. specs/screens/index.yaml G-01 참고. P1과 P2 태스크는 영향을 받지 않는다",
+      "resources": "storage가 server 또는 synced인 리소스만 서버 태스크로 만든다"
+    }
+  },
+  "output_files": [
+    "specs/domain/resources.yaml",
+    "specs/shared/components.yaml",
+    "specs/shared/types.yaml",
+    "specs/screens/index.yaml",
+    "specs/screens/scoreboard.yaml",
+    "specs/screens/capture.yaml",
+    "specs/screens/shoe-list.yaml",
+    "specs/screens/shoe-detail.yaml",
+    "specs/screens/settings.yaml",
+    "specs/screens/account.yaml",
+    "specs/screens/about.yaml",
+    "specs/screens/floating-window.yaml"
+  ]
+}

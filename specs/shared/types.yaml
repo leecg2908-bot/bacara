@@ -1,0 +1,32 @@
+# 공통 타입. 코드의 기준은 docs/planning/02-trd.md 4~6장이다.
+version: "1.0"
+
+types:
+  Winner: { enum: [banker, player, tie] }
+  RoadColor: { enum: [red, blue], note: 뱅커와 플레이어를 뜻하지 않는다. 모양이 규칙적인지를 나타낸다 }
+  RoundSource: { enum: [manual, auto, confirmed] }
+  CaptureState: { enum: [idle, calibrating, syncing, tracking, hold, lost] }
+  ReadTarget: { enum: [bead_plate, big_road] }
+
+  Round:
+    fields: { id: string, winner: Winner, playerPair: boolean, bankerPair: boolean, source: RoundSource, recordedAt: number }
+  AskRoadOutcome:
+    fields: { eye: "RoadColor?", small: "RoadColor?", cockroach: "RoadColor?" }
+  BoardDiff:
+    fields: { index: number, onScreen: "Round?", inLedger: "Round?" }
+  LedgerCommand:
+    variants: [append, edit, insert, remove, replaceAll, undo]
+    note: 수동 입력, 자동 인식, 확인 요청 해결이 모두 같은 명령을 쓴다
+
+breakpoints:            # 05-design-system.md 4장
+  phone: 768px 미만
+  tablet: 768~1024px
+  desktop: 1024px 초과
+
+capture_state_copy:     # 03-user-flow.md 5장
+  idle: 수동 입력 중
+  calibrating: 로드 위치를 맞춰 주세요
+  syncing: 읽은 결과가 맞는지 확인해 주세요
+  tracking: 자동 기록 중
+  hold: 확인이 필요해요
+  lost: 화면 연결이 끊겼어요

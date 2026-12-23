@@ -1,0 +1,102 @@
+# S-06 계정
+version: "2.0"
+
+screen:
+  id: S-06
+  name: 계정
+  route: /account
+  layout: full-width
+  auth: false               # 비로그인 상태에서는 로그인 화면으로 표시
+  phase: P5
+
+data_requirements:
+  - resource: login
+    needs: [email, code, attemptsRemaining, expiresAt]
+  - resource: account
+    needs: [email, plan]
+    auth_required: true
+  - resource: sync_status
+    needs: [state, lastSyncedAt, pendingCount]
+
+components:
+  - id: email_form
+    type: form
+    position: main
+    function: 비로그인 1단계. 이메일 입력과 로그인하면 기록이 서버에 저장된다는 안내
+    data_source: { resource: login }
+    events:
+      - { on: submit:email, do: 로그인 코드 요청. 가입 여부와 관계없이 같은 안내 표시 }
+
+  - id: code_form
+    type: form
+    position: main
+    function: 비로그인 2단계. 6자리 코드 입력과 남은 시도 횟수
+    data_source: { resource: login }
+    events:
+      - { on: submit:code, do: 코드 확인 후 기기 기록 업로드 시작 }
+      - { on: click:resend, do: 새 코드 요청 }
+      - { on: click:change_email, do: 1단계로 돌아가기 }
+
+  - id: account_info
+    type: detail
+    position: main
+    function: 이메일, 동기화 상태, 마지막 동기화 시각
+    data_source: { resource: account }
+    events:
+      - { on: click:sync_now, do: 바로 동기화 }
+
+  - id: session_actions
+    type: section
+    position: main
+    function: 로그아웃과 모든 기기에서 로그아웃
+    data_source: { resource: account }
+    events:
+      - { on: click:logout, do: 현재 기기만 로그아웃. 기기 기록은 유지 }
+      - { on: click:logout_all, do: 확인 후 모든 기기에서 로그아웃 }
+
+  - id: delete_account
+    type: modal
+    position: overlay
+    function: 서버 기록이 삭제된다는 안내와 확인. 기기 기록을 함께 지울지는 따로 물음
+    data_source: { resource: account }
+    events:
+      - { on: click:confirm, do: 계정과 서버 기록 삭제 후 로그아웃 }
+      - { on: click:cancel, do: 그대로 닫음 }
+
+connections:
+  navigations:
+    - { from: account_info, to: /shoes }
+    - { from: main_nav, to: /settings }
+  shared_components: [main_nav, legal_footer]
+  external: [이메일 발송 서비스 (미정)]
+
+tests:
+  - name: 로그인하면 기기 기록이 올라감
+    covers: [US-09]
+    when: 기기에 슈 3개가 있는 상태에서 올바른 코드를 입력함
+    then:
+      - 슈 3개가 서버에 저장되고 다른 기기에서 로그인하면 같은 슈가 보임
+
+  - name: 코드 5회 실패
+    covers: [US-09]
+    when: 틀린 코드를 5번 입력함
+    then:
+      - 실패할 때마다 남은 횟수 표시
+      - 5번째 이후에는 올바른 코드도 거절하고 새 코드를 요구
+
+  - name: 로그아웃해도 기록 유지
+    covers: [US-09]
+    when: 로그아웃함
+    then:
+      - 슈 기록에 기기의 슈가 그대로 있음
+
+  - name: 계정 삭제
+    covers: [US-09]
+    when: 계정을 삭제하고 기기 기록은 남기기로 선택함
+    then:
+      - 서버의 세션, 슈, 이용 권한이 삭제됨
+      - 기기 기록은 남고 로그인 화면으로 돌아감
+
+notes:
+  - 첫 출시에는 결제가 없으므로 이용 권한(plan)은 화면에 표시하지 않고 값만 읽는다.
+  - 로그인이 만료되면 "다시 로그인해 주세요"로 안내하고 기록은 계속할 수 있게 한다.

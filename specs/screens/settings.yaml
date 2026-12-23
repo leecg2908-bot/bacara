@@ -1,0 +1,106 @@
+# S-05 설정
+version: "2.0"
+
+screen:
+  id: S-05
+  name: 설정
+  route: /settings
+  layout: full-width
+  auth: false
+  phase: P2
+
+data_requirements:
+  - resource: settings
+    needs: [locale, markStyle, haptics, leftHanded, shortcutsEnabled, holdSound]
+  - resource: calibrations
+    needs: [id, profileId, sourceSize, savedAt]
+  - resource: screen_profiles
+    needs: [id, name]
+  - resource: shoes
+    needs: [id]
+  - resource: device_status
+    needs: [platform]
+
+components:
+  - id: language_section
+    type: form
+    position: main
+    function: "언어(한국어, English, 简体中文)와 표시 문자(B/P/T 또는 庄/闲/和)"
+    data_source: { resource: settings }
+    events:
+      - { on: change:locale, do: 새로고침 없이 모든 문구 변경. 중국어를 고르면 중국어 글꼴 불러오기 }
+      - { on: change:mark_style, do: 구슬판과 입력 버튼의 문자 변경 }
+
+  - id: input_section
+    type: form
+    position: main
+    function: 진동, 왼손 배치, 키보드 단축키. 기기에 없는 기능은 숨김
+    data_source: { resource: settings }
+    events:
+      - { on: change:toggle, do: 바로 저장하고 적용 }
+
+  - id: capture_section
+    type: list
+    position: main
+    phase: P3
+    function: 확인 요청 소리와 저장된 화면 영역 목록
+    data_source: { resource: calibrations }
+    events:
+      - { on: change:hold_sound, do: 확인이 필요할 때 소리 켜기 또는 끄기 }
+      - { on: click:remove, do: 저장된 영역 삭제. 다음 연결 때 다시 맞춤 }
+
+  - id: data_section
+    type: section
+    position: main
+    function: 전체 내보내기와 기기 기록 삭제
+    data_source: { resource: shoes }
+    events:
+      - { on: click:export_all, do: 모든 슈를 JSON 파일 하나로 저장 }
+      - { on: click:clear_device, do: 삭제할 슈 수를 보여 주고 확인받은 뒤 기기 기록 삭제. 되돌릴 수 없음을 알림 }
+
+  - id: link_list
+    type: navigation
+    position: main
+    function: 계정, 안내, 약관, 개인정보처리방침으로 이동
+    events:
+      - { on: click:link, do: 해당 화면으로 이동 }
+
+connections:
+  navigations:
+    - { from: main_nav, to: / }
+    - { from: link_list, to: /account }
+    - { from: link_list, to: /about }
+    - { from: link_list, to: /terms }
+    - { from: link_list, to: /privacy }
+  shared_components: [main_nav, legal_footer]
+
+tests:
+  - name: 언어 바꾸기
+    covers: [COMMON]
+    when: 한국어에서 简体中文으로 바꿈
+    then:
+      - 버튼, 안내, aria-label이 모두 중국어로 바뀜
+      - 다시 열어도 중국어 유지
+
+  - name: 표시 문자는 언어와 별개
+    covers: [COMMON]
+    when: 한국어를 쓰면서 표시 문자를 庄/闲/和로 바꿈
+    then:
+      - 구슬판과 입력 버튼만 바뀌고 안내 문구는 한국어 유지
+
+  - name: 전체 내보내기
+    covers: [US-08]
+    when: 슈 3개가 있는 상태에서 전체 내보내기를 누름
+    then:
+      - JSON 파일 하나에 슈 3개와 모든 판이 들어 있음
+
+  - name: 기기 기록 삭제
+    covers: [COMMON]
+    when: 기기 기록 삭제를 누르고 확인함
+    then:
+      - 기기의 슈가 모두 사라지고 언어와 설정은 유지
+      - 로그인 상태라면 서버 기록은 남는다고 안내
+
+notes:
+  - 단축키와 확인 요청 소리는 05-design-system.md에 있으나 06-screens.md의 설정 목록에는 빠져 있어 추가했다.
+  - 로그인 상태에서 기기 기록을 지운 뒤 다시 동기화하면 서버 기록이 내려온다. 삭제 전에 알린다.

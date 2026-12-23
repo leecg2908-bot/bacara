@@ -1,0 +1,94 @@
+# 두 화면 이상에서 쓰는 컴포넌트와 공통 대화상자
+version: "1.0"
+
+components:
+  main_nav:
+    type: navigation
+    function: 기록판, 슈 기록, 설정으로 이동
+    used_in: [scoreboard, shoe-list, shoe-detail, settings, account, about]
+    rules:
+      - PC는 위쪽, 휴대폰은 아래쪽
+      - 휴대폰 기록판에서는 입력 패널이 아래를 차지하므로 위쪽 메뉴 버튼으로 바꾼다
+
+  legal_footer:
+    type: text
+    function: "\"기록 도구입니다. 다음 결과를 예측하지 않습니다.\" 고지와 약관 링크"
+    used_in: [scoreboard, capture, shoe-list, shoe-detail, settings, account, about]
+
+  road_board:
+    type: grid
+    function: 로드 한 개를 6행 격자로 표시
+    props: { kind: "beadPlate | bigRoad | eye | small | cockroach", readOnly: boolean, highlight: "칸 목록" }
+    used_in: [scoreboard, shoe-detail]
+    rules:
+      - 새 판이 추가되면 최신 열로 이동한다. 직접 옮긴 뒤에는 멈추고 "최신으로" 버튼을 보여 준다
+      - 화면 낭독기에 "대로, 42판, 마지막 결과 뱅커 3연속" 같은 요약을 준다
+
+  ask_road_rows:
+    type: card
+    function: "\"다음이 뱅커면\", \"다음이 플레이어면\" 두 줄에 세 로드의 색 표시"
+    props: { compact: boolean }
+    used_in: [scoreboard, shoe-detail, floating-window]
+    rules:
+      - 값이 없으면 빈칸이 아니라 회색 줄로 표시한다
+      - 예측, 추천, 유리라는 말과 퍼센트를 쓰지 않는다
+
+  result_buttons:
+    type: form
+    function: 플레이어, 타이, 뱅커 순서의 결과 버튼과 되돌리기
+    props: { pairs: boolean }
+    used_in: [scoreboard, floating-window]
+    rules:
+      - 높이는 휴대폰 64px, PC 48px 이상
+      - 연속으로 눌러도 입력을 버리지 않는다
+
+  capture_status:
+    type: alert
+    function: 자동 인식 상태를 색, 아이콘, 문구로 함께 표시
+    used_in: [scoreboard, floating-window]
+
+  save_error:
+    type: alert
+    function: "\"기록을 저장하지 못했어요\"와 다시 시도, JSON 내보내기"
+    used_in: [scoreboard, shoe-list, shoe-detail]
+
+  undo_toast:
+    type: toast
+    function: 새 슈 자동 시작, 슈 삭제처럼 되돌릴 수 있는 일을 알림
+    used_in: [scoreboard, shoe-list, shoe-detail]
+
+dialogs:
+  first_visit:
+    ref: M-01
+    type: modal
+    function: 도구의 성격, 예측하지 않는다는 고지, 연령 확인, 언어 선택
+    opens_on: [scoreboard]
+    data: { settings: [locale, onboardingAcceptedAt] }
+    events:
+      - { on: change:language, do: 대화상자 문구를 바로 바꿈 }
+      - { on: click:accept, do: 확인 시각을 저장하고 기록판 표시 }
+    rules: [확인하기 전에는 닫을 수 없음, 연령 기준은 법률 검토 후 확정]
+
+  edit_round:
+    ref: M-02
+    type: modal
+    function: 고른 판의 결과와 페어 수정, 삭제, 앞에 판 추가
+    opens_on: [scoreboard]
+    data: { rounds: [id, winner, playerPair, bankerPair, source] }
+    events:
+      - { on: click:prev_next, do: 앞뒤 판으로 이동 (휴대폰에서 칸을 누르기 어려울 때 사용) }
+      - { on: click:save, do: "edit 명령. 이후 로드를 모두 다시 계산" }
+      - { on: click:delete, do: remove 명령 }
+      - { on: click:insert_before, do: insert 명령 }
+    rules: [모든 변경은 되돌리기로 취소 가능]
+
+  new_shoe:
+    ref: M-03
+    type: modal
+    function: 현재 슈를 닫고 저장한다는 확인
+    opens_on: [scoreboard]
+    data: { shoes: [title], shoe_stats: [roundCount] }
+    events:
+      - { on: click:confirm, do: 현재 슈를 닫고 새 슈를 만듦 }
+      - { on: click:cancel, do: 그대로 닫음 }
+    rules: [기록이 0판이면 묻지 않고 현재 슈를 그대로 사용]

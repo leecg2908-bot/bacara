@@ -1,0 +1,112 @@
+# S-04 슈 상세
+version: "2.0"
+
+screen:
+  id: S-04
+  name: 슈 상세
+  route: "/shoes/:shoeId"
+  layout: main-sidebar
+  auth: false
+  phase: P2
+
+data_requirements:
+  - resource: shoes
+    needs: [id, title, status, startedAt, updatedAt, conflictOf]
+    filters: { id: ":shoeId" }
+  - resource: rounds
+    needs: [id, winner, playerPair, bankerPair, source, recordedAt]
+  - resource: roads
+    needs: [beadPlate, bigRoad, eye, small, cockroach]
+  - resource: ask_road
+    needs: [banker, player, previewCells]
+  - resource: shoe_stats
+    needs: [roundCount, bankerCount, playerCount, tieCount, bankerPairCount, playerPairCount]
+
+components:
+  - id: shoe_header
+    type: section
+    position: header
+    function: 이름, 시작 시각, 횟수, 충돌 사본 표시와 이름 변경
+    data_source: { resource: shoes }
+    events:
+      - { on: submit:title, do: "이름 저장. 최대 60자" }
+
+  - id: replay_roads
+    type: grid
+    position: main
+    function: 고른 시점까지의 로드 5개를 읽기 전용으로 표시
+    data_source: { resource: roads }
+    events:
+      - { on: click:bead, do: 슬라이더를 그 판으로 이동 }
+
+  - id: replay_slider
+    type: slider
+    position: main
+    function: 0판부터 마지막 판까지 시점 선택
+    data_source: { resource: rounds }
+    events:
+      - { on: "change:position, key:arrow", do: 그 시점의 로드와 問路 표시. 저장된 기록은 바뀌지 않음 }
+
+  - id: replay_ask_road
+    type: card
+    position: sidebar
+    function: 고른 시점의 問路 표시
+    data_source: { resource: ask_road }
+    events:
+      - { on: "hover:row, focus:row, click:row", do: 세 로드의 예상 칸 점멸 }
+
+  - id: round_table
+    type: table
+    position: sidebar
+    function: 순서, 결과, 페어, 입력 방식(수동, 자동, 확인됨), 시각
+    data_source: { resource: rounds }
+    events:
+      - { on: click:row, do: 슬라이더를 그 판으로 이동 }
+
+  - id: shoe_actions
+    type: section
+    position: sidebar
+    function: 이어서 기록, CSV 내보내기, JSON 내보내기, 삭제
+    data_source: { resource: shoes }
+    events:
+      - { on: click:resume, do: 이 슈를 현재 슈로 열고 기록판으로 이동. 기록 중인 다른 슈는 닫고 저장 }
+      - { on: click:export, do: 고른 형식의 파일 저장 }
+      - { on: click:delete, do: 숨기고 슈 기록으로 이동한 뒤 되돌리기 알림 표시 }
+
+connections:
+  navigations:
+    - { from: shoe_actions, to: / }
+    - { from: shoe_actions, to: /shoes }
+  shared_components: [main_nav, legal_footer, road_board, ask_road_rows, save_error, undo_toast]
+
+tests:
+  - name: 지난 시점 되짚기
+    covers: [US-08]
+    when: 43판짜리 슈에서 슬라이더를 12판으로 옮김
+    then:
+      - 12판까지의 로드와 그때의 問路 표시
+      - 슬라이더를 끝으로 옮기면 43판 모두 표시
+
+  - name: 내보내기
+    covers: [US-08]
+    when: "이름이 =1+1인 슈를 CSV와 JSON으로 내보냄"
+    then:
+      - 판 수, 순서, 결과, 페어가 화면과 같음
+      - "CSV의 이름은 '=1+1로 저장되어 수식으로 실행되지 않음"
+
+  - name: 이어서 기록
+    covers: [US-08]
+    when: 다른 슈를 기록하는 중에 닫힌 슈에서 이어서 기록을 누름
+    then:
+      - 기록 중이던 슈는 닫힌 상태로 저장됨
+      - 고른 슈가 기록판에 열리고 다음 입력이 마지막 판 뒤에 붙음
+
+  - name: 없는 슈
+    covers: [US-08]
+    when: 존재하지 않는 shoeId로 접속함
+    then:
+      - 찾을 수 없다는 안내와 슈 기록으로 가는 버튼 표시
+
+notes:
+  - 이 화면에서는 판을 고치지 않는다. 고치려면 이어서 기록을 누른다.
+  - 기록 중인 다른 슈를 닫는 동작은 기획서에 없어 정한 것이다 (index.yaml G-05).

@@ -1,0 +1,202 @@
+# 도메인 리소스 정의
+# 근거: docs/planning/02-trd.md 5~7장, 04-database-design.md
+#
+# 이 앱은 기기 저장이 기본이고 서버는 로그인했을 때만 쓴다. 그래서 표준 스키마에 두 항목을 더했다.
+#   storage: local    IndexedDB에 저장. 서버 API 없음
+#            synced   IndexedDB에 저장하고, 로그인하면 서버와 맞춤
+#            server   서버에만 있음
+#            derived  저장하지 않고 판 기록에서 계산
+#            runtime  실행 중에만 있음. 저장 금지
+#   operations: 서버를 거치지 않는 기기 안 동작
+# /tasks-generator는 storage가 server 또는 synced인 리소스만 서버 태스크로 만든다.
+version: "1.0"
+
+resources:
+  shoes:
+    name: 슈
+    storage: synced
+    auth_required: false        # 기기 기록은 로그인 없이 사용. 서버 API만 로그인 필요
+    endpoints:
+      - { method: GET, path: /api/v1/shoes, query_params: [cursor], auth: true }
+      - { method: PUT, path: "/api/v1/shoes/:id", auth: true }
+      - { method: DELETE, path: "/api/v1/shoes/:id", auth: true }
+    operations: [create, close, reopen, rename, hide, restore, purge, exportCsv, exportJson]
+    fields:
+      id: { type: uuid }
+      title: { type: string, description: 최대 60자 }
+      status: { type: string, description: "active | closed" }
+      rounds: { type: "ref:rounds[]", description: 최대 200판 }
+      startedAt: { type: number, description: UTC 밀리초 }
+      updatedAt: { type: number, description: UTC 밀리초. 서버 저장분은 서버 시각 }
+      revision: { type: number, description: 동시 수정 감지 }
+      schemaVersion: { type: number }
+      deletedAt: { type: number, required: false, description: 숨김 표시 }
+      conflictOf: { type: uuid, required: false, description: "충돌로 만든 사본의 원본 ID. 기기에만 저장 (제안, index.yaml G-02)" }
+
+  rounds:
+    name: 판
+    description: shoes.rounds 안에 저장한다. 모든 변경은 LedgerCommand로만 한다
+    storage: synced
+    embedded_in: shoes
+    auth_required: false
+    endpoints: []
+    operations: [append, edit, insert, remove, replaceAll, undo]
+    fields:
+      id: { type: string }
+      winner: { type: string, description: "banker | player | tie" }
+      playerPair: { type: boolean }
+      bankerPair: { type: boolean }
+      source: { type: string, description: "manual | auto | confirmed" }
+      recordedAt: { type: number, description: UTC 밀리초 }
+
+  roads:
+    name: 로드 5개
+    storage: derived
+    derived_from: rounds
+    auth_required: false
+    endpoints: []
+    fields:
+      beadPlate: { type: array }
+      bigRoad: { type: array }
+      eye: { type: array, description: 대안로 }
+      small: { type: array, description: 소로 }
+      cockroach: { type: array, description: 갑충로 }
+
+  ask_road:
+    name: 問路
+    storage: derived
+    derived_from: rounds
+    auth_required: false
+    endpoints: []
+    fields:
+      banker: { type: object, description: "{ eye, small, cockroach } 각각 red | blue | null" }
+      player: { type: object, description: "{ eye, small, cockroach } 각각 red | blue | null" }
+      previewCells: { type: object, description: 가상 판을 넣었을 때 세 로드의 마지막 칸 위치 }
+
+  shoe_stats:
+    name: 집계
+    storage: derived
+    derived_from: rounds
+    auth_required: false
+    endpoints: []
+    fields:
+      roundCount: { type: number }
+      bankerCount: { type: number }
+      playerCount: { type: number }
+      tieCount: { type: number }
+      bankerPairCount: { type: number }
+      playerPairCount: { type: number }
+      recentRounds: { type: "ref:rounds[]", description: 최근 6판 }
+
+  capture_session:
+    name: 자동 인식 세션
+    description: 화면 이미지는 처리 직후 버린다. 파일, 로그, 오류 보고에 남기지 않는다
+    storage: runtime
+    auth_required: false
+    endpoints: []
+    operations: [selectScreen, setRegion, confirmBoard, resolveHold, reconnect, stop]
+    fields:
+      state: { type: string, description: "idle | calibrating | syncing | tracking | hold | lost" }
+      holdReason: { type: string, required: false, description: "mismatch | gap-too-large | low-confidence" }
+      lostReason: { type: string, required: false, description: "user | system | error" }
+      profileId: { type: "ref:screen_profiles", required: false }
+      preview: { type: object, required: false, description: 미리보기 영상. 화면을 벗어나면 해제 }
+      isBlack: { type: boolean, description: 캡처가 검게 나오는지 }
+      board: { type: object, required: false, description: 읽은 판 목록과 칸별 신뢰도 (BoardSnapshot) }
+      minConfidence: { type: number, required: false }
+      diff: { type: array, description: 화면과 기록이 다른 판의 위치와 두 값 }
+      relation: { type: string, required: false, description: "continues | differs. 현재 슈와 이어지는지" }
+      lastSeenAt: { type: number, required: false }
+
+  screen_profiles:
+    name: 화면 프로필
+    description: 앱에 포함해 배포한다. 원격으로 끄는 방법은 미정 (index.yaml G-03)
+    storage: local
+    auth_required: false
+    endpoints: []
+    fields:
+      id: { type: string }
+      name: { type: string }
+      status: { type: string, description: "supported | experimental" }
+      readTarget: { type: string, description: "bead_plate | big_road. 읽을 로드 (제안, index.yaml G-01)" }
+      columns: { type: number }
+      enabled: { type: boolean }
+
+  calibrations:
+    name: 저장된 화면 영역
+    storage: local
+    auth_required: false
+    endpoints: []
+    operations: [save, remove]
+    fields:
+      id: { type: uuid }
+      profileId: { type: "ref:screen_profiles" }
+      region: { type: object, description: 화면 크기에 대한 비율로 저장한 사각형 }
+      sourceSize: { type: object, description: 맞출 당시의 화면 크기 }
+      savedAt: { type: number }
+
+  settings:
+    name: 설정
+    storage: local
+    auth_required: false
+    endpoints: []
+    operations: [update, exportAll, clearDevice]
+    fields:
+      locale: { type: string, description: "ko | en | zh-Hans" }
+      markStyle: { type: string, description: "latin(B/P/T) | hanzi(庄/闲/和)" }
+      haptics: { type: boolean }
+      leftHanded: { type: boolean }
+      shortcutsEnabled: { type: boolean }
+      holdSound: { type: boolean, description: 기본 꺼짐 }
+      onboardingAcceptedAt: { type: number, required: false }
+
+  device_status:
+    name: 기기 상태
+    storage: runtime
+    auth_required: false
+    endpoints: []
+    operations: [claimWriter, retrySave]
+    fields:
+      saveState: { type: string, description: "saving | saved | failed" }
+      isWriter: { type: boolean, description: 이 탭이 기록 권한을 가졌는지 (Web Locks) }
+      isOnline: { type: boolean }
+      canCapture: { type: boolean }
+      canFloat: { type: boolean }
+      platform: { type: string, description: "desktop-web | mobile-web | android" }
+
+  sync_status:
+    name: 동기화 상태
+    storage: runtime
+    auth_required: false
+    endpoints: []
+    operations: [syncNow]
+    fields:
+      state: { type: string, description: "off | idle | syncing | failed" }
+      lastSyncedAt: { type: number, required: false }
+      pendingCount: { type: number }
+
+  login:
+    name: 로그인
+    storage: server
+    auth_required: false
+    endpoints:
+      - { method: POST, path: /api/v1/auth/code }
+      - { method: POST, path: /api/v1/auth/verify }
+      - { method: POST, path: /api/v1/auth/logout, auth: true }
+    fields:
+      email: { type: string }
+      code: { type: string, description: 6자리. 10분 유효 }
+      attemptsRemaining: { type: number, description: 5회 실패하면 폐기 }
+      expiresAt: { type: number }
+
+  account:
+    name: 계정
+    storage: server
+    auth_required: true
+    endpoints:
+      - { method: GET, path: /api/v1/me, auth: true }
+      - { method: DELETE, path: /api/v1/me, auth: true }
+    fields:
+      email: { type: string }
+      locale: { type: string }
+      plan: { type: string, description: "free | pro. 첫 출시는 모두 free" }

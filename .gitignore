@@ -1,0 +1,29 @@
+# 영상과 화면 캡처: 잔액, 베팅 내역, 다른 이용자의 닉네임이 보일 수 있다
+*.mp4
+*.mov
+*.mkv
+*.webm
+/captures/
+
+# 비밀 값
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+!.env.example
+!.dev.vars.example
+
+# 의존성과 빌드 결과
+node_modules/
+dist/
+coverage/
+.wrangler/
+*.tsbuildinfo
+playwright-report/
+test-results/
+
+# 작업 폴더와 개인 설정
+/worktree/
+/.claude/worktrees/
+/.claude/settings.local.json
+.DS_Store

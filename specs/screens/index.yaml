@@ -1,0 +1,68 @@
+# 화면 목록. /tasks-generator는 이 파일부터 읽는다.
+version: "2.0"
+generated_at: "2026-12-23"
+source: docs/planning/06-screens.md
+
+screens:
+  - { id: S-01, file: scoreboard.yaml, name: 기록판, route: /, phase: P2, features: [FEAT-1, FEAT-2, FEAT-3] }
+  - { id: S-02, file: capture.yaml, name: 화면 연결, route: /capture, phase: P3, features: [FEAT-3] }
+  - { id: S-03, file: shoe-list.yaml, name: 슈 기록, route: /shoes, phase: P2, features: [FEAT-4] }
+  - { id: S-04, file: shoe-detail.yaml, name: 슈 상세, route: "/shoes/:shoeId", phase: P2, features: [FEAT-1, FEAT-4] }
+  - { id: S-05, file: settings.yaml, name: 설정, route: /settings, phase: P2, features: [COMMON] }
+  - { id: S-06, file: account.yaml, name: 계정, route: /account, phase: P5, features: [FEAT-4] }
+  - { id: S-07, file: about.yaml, name: 안내와 약관, route: /about, phase: P2, features: [COMMON] }
+  - { id: S-08, file: floating-window.yaml, name: 떠 있는 창, route: null, phase: P3, features: [FEAT-1, FEAT-2, FEAT-3, FEAT-5] }
+
+# 컴포넌트의 phase가 화면의 phase보다 우선한다. 나중 단계의 화면으로 가는 버튼과 링크는
+# 그 단계가 배포될 때까지 숨긴다. 비활성 상태로 보여 주지 않는다.
+phase_rule: hide-until-target-phase
+
+dialogs:                    # specs/shared/components.yaml
+  - { id: M-01, key: first_visit, phase: P2 }
+  - { id: M-02, key: edit_round, phase: P2 }
+  - { id: M-03, key: new_shoe, phase: P2 }
+
+# 명세를 쓰면서 기획 문서에서 찾은 빈틈. 명세에는 "임시 처리"대로 적었다.
+gaps:
+  - id: G-01
+    title: 샘플 화면에서는 구슬판으로 자동 기록을 할 수 없음
+    blocks: P3
+    evidence: "evolution-speed-baccarat.mp4의 구슬판 자리는 1열(6칸)뿐이고, 30초 간격으로 확인한 결과 다른 창에 가려진 장면을 빼면 끝까지 첫 6판만 보여 준다. 대로, 판 수, B/P/T 횟수, 問路는 최신 상태로 보인다. 사이트에서 구슬판을 넓게 보는 설정이 있는지는 확인하지 못했다."
+    alternative_tested: "같은 영상에서 대로를 읽은 시험은 새로 나온 승패 33판이 모두 결과 배너와 일치했다. 색 기준을 같은 영상에서 맞췄으므로 가능성만 확인한 것이다. iPhone 녹화이고 화면 속 날짜가 2022년이라 PC와 안드로이드의 최근 화면으로 다시 확인해야 한다."
+    conflicts_with: [01-prd.md D-02, 02-trd.md 6.1, 02-trd.md 6.3]
+    interim: 읽을 로드를 화면 프로필의 readTarget으로 정한다. 화면 명세는 어느 쪽이든 그대로 쓸 수 있다
+    decision_needed: D-02를 "대로 우선, 집계와 問路로 검산"으로 바꿀지
+    if_approved:
+      - 02-trd.md 6.2와 6.3의 칸 나누기, 대조 규칙, 밀림, 타이 처리를 다시 설계
+      - calibrations.region이 대로와 함께 집계와 問路 줄까지 담도록 변경
+      - 메뉴에 가려 판 수가 줄어든 것처럼 읽힐 때 무시하는 규칙 추가
+
+  - id: G-02
+    title: 충돌로 만든 사본을 구분할 값이 없음
+    blocks: P5
+    evidence: S-03은 충돌 표시를 요구하지만 Shoe 타입과 DB에 해당 값이 없다
+    interim: 기기에만 저장하는 conflictOf를 추가
+
+  - id: G-03
+    title: 화면 프로필을 원격으로 끄는 API가 없음
+    blocks: P3
+    evidence: 02-trd.md 11장은 서버 설정으로 끌 수 있어야 한다고 하지만 7장 API 목록에 없다
+    interim: 앱에 포함한 enabled 값만 사용
+
+  - id: G-04
+    title: 확인 요청을 처리하는 화면 요소가 06-screens.md에 없음
+    blocks: P3
+    evidence: 03-user-flow.md 6장에는 네 가지 선택이 있으나 화면 목록에는 표시 위치가 없다
+    interim: S-01의 hold_panel로 추가
+
+  - id: G-05
+    title: 이어서 기록할 때 기록 중인 다른 슈의 처리가 없음
+    blocks: P2
+    evidence: 현재 슈는 하나인데 S-04에서 닫힌 슈를 다시 열 수 있다
+    interim: 기록 중인 슈를 닫고 저장한 뒤 고른 슈를 연다
+
+  - id: G-06
+    title: 페어 점의 위치가 화면마다 다름
+    blocks: P3
+    evidence: "05-design-system.md는 뱅커 페어를 왼쪽 위, 플레이어 페어를 오른쪽 아래에 둔다. 샘플 화면은 왼쪽 위가 파랑, 오른쪽 아래가 빨강으로 반대다."
+    interim: 우리 표시는 디자인 시스템을 따른다. 판독 위치는 화면 프로필에 넣어야 한다

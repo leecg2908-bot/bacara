@@ -1,0 +1,198 @@
+# 04. 데이터베이스 설계
+
+## 1. 저장 위치
+
+| 데이터 | 기기 (IndexedDB) | 서버 (D1) |
+|---|---|---|
+| 슈와 판 기록 | 항상 | 로그인한 경우 |
+| 설정, 화면 영역 | 항상 | 저장하지 않음 |
+| 화면 영상과 이미지 | **저장하지 않음** | **저장하지 않음** |
+| 계정, 세션 | 앱 토큰만 | 저장 |
+
+## 2. ERD
+
+```mermaid
+erDiagram
+    USERS ||--o{ SESSIONS : has
+    USERS ||--o{ SHOES : owns
+    USERS ||--o| ENTITLEMENTS : has
+    USERS {
+        text id PK
+        text email UK
+        text locale
+    }
+    SESSIONS {
+        text token_hash PK
+        text user_id FK
+        text client
+        int expires_at
+    }
+    SHOES {
+        text user_id PK
+        text id PK
+        text rounds_json
+        int round_count
+        int revision
+        int deleted_at
+    }
+    ENTITLEMENTS {
+        text user_id PK
+        text plan
+        int valid_until
+    }
+    LOGIN_CODES {
+        text id PK
+        text email_hash
+        text code_hash
+        int attempts
+    }
+    RATE_LIMITS {
+        text subject_hash PK
+        text bucket PK
+        int request_count
+    }
+```
+
+## 3. 서버 스키마
+
+기준 저장소의 리더보드 테이블은 쓰지 않는다. 새 D1에 `0001_initial.sql`부터 시작한다. 아래 SQL은 SQLite에서 생성, 충돌 감지, 계정 삭제 연동을 확인했다. D1에서는 아직 실행하지 않았다.
+
+```sql
+CREATE TABLE users (
+  id TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36),
+  email TEXT NOT NULL UNIQUE CHECK (email = lower(trim(email)) AND length(email) BETWEEN 3 AND 254),
+  locale TEXT NOT NULL DEFAULT 'ko' CHECK (locale IN ('ko', 'en', 'zh-Hans')),
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE login_codes (
+  id TEXT PRIMARY KEY NOT NULL,
+  email_hash TEXT NOT NULL CHECK (length(email_hash) = 64),
+  code_hash TEXT NOT NULL CHECK (length(code_hash) = 64),
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
+  expires_at INTEGER NOT NULL,
+  consumed_at INTEGER,
+  created_at INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+CREATE INDEX idx_login_codes_email ON login_codes (email_hash, created_at DESC);
+
+CREATE TABLE sessions (
+  token_hash TEXT PRIMARY KEY NOT NULL CHECK (length(token_hash) = 64),
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  client TEXT NOT NULL CHECK (client IN ('web', 'android')),
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+CREATE INDEX idx_sessions_user ON sessions (user_id);
+
+CREATE TABLE shoes (
+  user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  id TEXT NOT NULL CHECK (length(id) = 36),
+  title TEXT NOT NULL DEFAULT '' CHECK (length(title) <= 60),
+  status TEXT NOT NULL CHECK (status IN ('active', 'closed')),
+  rounds_json TEXT NOT NULL CHECK (json_valid(rounds_json) AND length(rounds_json) <= 65536),
+  round_count INTEGER NOT NULL CHECK (round_count BETWEEN 0 AND 200),
+  schema_version INTEGER NOT NULL DEFAULT 1,
+  revision INTEGER NOT NULL CHECK (revision >= 1),
+  started_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  PRIMARY KEY (user_id, id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX idx_shoes_sync ON shoes (user_id, updated_at, id);
+
+CREATE TABLE entitlements (
+  user_id TEXT PRIMARY KEY NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  plan TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'pro')),
+  valid_until INTEGER,
+  updated_at INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE rate_limits (
+  subject_hash TEXT NOT NULL CHECK (length(subject_hash) = 64),
+  bucket TEXT NOT NULL CHECK (bucket IN ('code-request', 'code-verify', 'sync-write')),
+  window_started_at INTEGER NOT NULL,
+  request_count INTEGER NOT NULL CHECK (request_count >= 1),
+  PRIMARY KEY (subject_hash, bucket)
+) STRICT, WITHOUT ROWID;
+```
+
+시각은 모두 UTC 기준 밀리초 정수다.
+
+## 4. 판을 한 칸에 저장하는 이유
+
+판 기록은 `shoes.rounds_json` 한 칸에 묶어 저장한다.
+
+- 한 슈는 항상 통째로 읽고 쓰며, 보통 60~85판으로 작다.
+- 한 번의 갱신으로 전체 판과 `revision`이 함께 바뀌어 중간 상태가 생기지 않는다.
+- 판별 서버 통계는 첫 출시에 없다. 필요해지면 별도 집계 테이블을 추가한다.
+
+```json
+{
+  "v": 1,
+  "rounds": [
+    { "id": "01J...", "w": "B", "pp": 0, "bp": 1, "s": "a", "t": 1798006678290 }
+  ]
+}
+```
+
+| 키 | 의미 | 값 |
+|---|---|---|
+| `w` | 결과 | `B`, `P`, `T` |
+| `pp`, `bp` | 플레이어 페어, 뱅커 페어 | `0`, `1` |
+| `s` | 입력 방식 | `m` 수동, `a` 자동, `c` 확인됨 |
+| `t` | 기록 시각 | 밀리초 |
+
+서버는 형식, 허용 값, ID 중복, `round_count` 일치를 검사한 뒤 저장한다.
+
+## 5. 주요 쿼리
+
+**저장:** 변경된 행이 0개면 충돌로 처리한다.
+
+```sql
+UPDATE shoes
+SET title = ?, status = ?, rounds_json = ?, round_count = ?,
+    revision = revision + 1, updated_at = ?
+WHERE user_id = ? AND id = ? AND revision = ? AND deleted_at IS NULL;
+```
+
+**변경분 가져오기:** 시각이 같은 행을 빠뜨리지 않도록 ID까지 비교한다.
+
+```sql
+SELECT id, title, status, rounds_json, round_count, revision,
+       started_at, updated_at, deleted_at
+FROM shoes
+WHERE user_id = ? AND (updated_at, id) > (?, ?)
+ORDER BY updated_at, id
+LIMIT 50;
+```
+
+`updated_at`은 기기 시각이 아니라 서버 시각으로 기록한다. 동시에 처리된 요청이 늦게 저장되는 경우에 대비해, 앱은 마지막 커서보다 5초 앞에서부터 다시 가져오고 `revision`으로 중복을 거른다.
+
+## 6. 기기 저장소
+
+| 저장소 | 키 | 내용 |
+|---|---|---|
+| `shoes` | `id` | 슈 전체. `updatedAt`, `status` 색인 |
+| `settings` | `key` | 언어, 표시 문자, 배치, 안내 확인 여부 |
+| `calibrations` | `id` | 화면 프로필, 비율로 저장한 영역, 창 크기 |
+| `outbox` | `shoeId` | 서버로 보낼 변경. 슈마다 최신 것만 유지 |
+
+`shoes`와 `outbox`는 하나의 트랜잭션으로 기록한다. 그래야 저장된 변경이 동기화에서 빠지지 않는다.
+
+## 7. 보관과 삭제
+
+| 데이터 | 기간 |
+|---|---|
+| 로그인 코드 | 만료 후 24시간 안에 삭제 |
+| 세션 | 30일. 로그아웃 시 즉시 삭제 |
+| 삭제한 슈 | 다른 기기에 알리기 위해 30일 보관 후 완전 삭제 |
+| 계정 삭제 | 연결된 세션, 슈, 이용 권한을 즉시 삭제 |
+| 요청 제한 기록 | 24시간 |
+
+Pages Functions에는 예약 실행이 없으므로 만료 데이터는 관련 요청 때 조금씩 지우거나 별도 예약 Worker로 지운다. P5에서 결정한다. 보관 기간은 법률 검토 후 확정한다.
+
+## 8. 구독 추가 시
+
+`entitlements`가 유일한 권한 기준이다. 결제사를 정하면 `subscriptions`와 결제 알림 중복 방지용 `payment_events`를 추가한다. 첫 출시에서는 모두 `free`이며, 행이 없어도 `free`로 본다.

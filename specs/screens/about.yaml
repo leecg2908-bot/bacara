@@ -1,0 +1,93 @@
+# S-07 안내와 약관. 세 경로가 같은 틀을 쓴다.
+version: "2.0"
+
+screen:
+  id: S-07
+  name: 안내와 약관
+  route: /about
+  extra_routes: [/terms, /privacy]
+  layout: full-width
+  auth: false
+  phase: P2                 # 약관과 개인정보처리방침 본문은 P6에서 법률 검토 후 확정
+
+data_requirements:
+  - resource: settings
+    needs: [locale]
+
+components:
+  - id: doc_tabs
+    type: tabs
+    position: header
+    function: 안내, 이용약관, 개인정보처리방침 전환
+    events:
+      - { on: click:tab, do: 해당 경로로 이동 }
+
+  - id: road_guide
+    type: section
+    position: main
+    function: 로드 5개와 問路 읽는 법. 중국점의 빨강과 파랑이 뱅커와 플레이어가 아니라는 설명 포함
+    data_source: { resource: settings }
+    events:
+      - { on: click:example, do: 예시 로드에서 해당 칸 강조 }
+
+  - id: tool_notice
+    type: alert
+    position: main
+    function: 베팅 기능이 없고 다음 결과를 예측하지 않는다는 고지와 도박 문제 상담 안내
+    data_source: { resource: settings }
+    events:
+      - { on: click:help_line, do: 상담 기관 페이지를 새 창으로 열기 }
+
+  - id: legal_text
+    type: text
+    position: main
+    function: 이용약관 또는 개인정보처리방침 본문과 시행일
+    data_source: { resource: settings }
+    events:
+      - { on: click:toc, do: 해당 조항으로 이동 }
+
+  - id: open_source
+    type: list
+    position: main
+    function: 오픈소스 고지. 기준 저장소의 MIT 원문과 글꼴 라이선스 포함
+    events:
+      - { on: click:item, do: 라이선스 원문 펼치기 }
+
+  - id: back_button
+    type: button
+    position: header
+    function: 이전 화면으로 돌아가기
+    events:
+      - { on: click, do: 이전 화면으로 이동. 바로 접속했으면 기록판으로 이동 }
+
+connections:
+  navigations:
+    - { from: doc_tabs, to: /about }
+    - { from: doc_tabs, to: /terms }
+    - { from: doc_tabs, to: /privacy }
+    - { from: back_button, to: / }
+  shared_components: [main_nav, legal_footer]
+
+tests:
+  - name: 바로 접속
+    covers: [COMMON]
+    when: 주소창에 /privacy를 직접 입력함
+    then:
+      - 개인정보처리방침 표시
+      - 뒤로 버튼을 누르면 기록판으로 이동
+
+  - name: 필수 고지
+    covers: [COMMON]
+    when: 3개 언어로 각각 /about을 엶
+    then:
+      - 예측하지 않는다는 고지, 상담 안내, MIT 원문이 모두 있음
+
+  - name: 오프라인
+    covers: [COMMON]
+    when: 한 번 접속한 뒤 인터넷 없이 /terms를 엶
+    then:
+      - 약관 본문 표시
+
+notes:
+  - 상담 기관은 출시 국가가 정해진 뒤 국가별로 넣는다.
+  - 카지노 링크, 제휴, 도박 광고를 넣지 않는다.
