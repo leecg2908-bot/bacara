@@ -60,7 +60,9 @@ function hasDot(panel: FrameImage, cx: number, cy: number, step: number, positio
   }
   // 고리와 색이 다르면 헷갈릴 것이 없어 고리 위까지 넓게 본다.
   if (color !== ring) return corner(side, side, 2.2) >= 2
-  return corner(side, side, 3.6) + corner(-side, -side, 3.6) - corner(side, -side, 3.6) - corner(-side, side, 3.6) >= 1.7
+  // 반대쪽 모서리에 다른 것이 비쳐 합이 커질 수 있으므로 점이 있을 모서리 자체도 진해야 한다.
+  const own = corner(side, side, 3.6)
+  return own >= 2.1 && own + corner(-side, -side, 3.6) - corner(side, -side, 3.6) - corner(-side, side, 3.6) >= 1.5
 }
 
 export function readCells(panel: FrameImage, profile: ScreenProfile): CellReading {
@@ -92,9 +94,10 @@ export function readCells(panel: FrameImage, profile: ScreenProfile): CellReadin
 
       if (own < MARK_SHARE) {
         // 바탕이 아닌 것이 보이는데 표시도 아니면 가려졌거나 그려지는 중이다.
-        // 첫 결과 전의 타이는 고리 없이 첫 칸에 표시만 나오므로 가려진 것으로 보지 않는다.
-        const loneTie = col === 0 && row === 0 && seen.empty > seen.tie ? seen.tie : 0
-        const background = clamp(((seen.empty + loneTie) / seen.all - EMPTY_SHARE.none) / (EMPTY_SHARE.sure - EMPTY_SHARE.none))
+        // 첫 결과 전의 타이는 고리 없이 첫 칸에 표시와 페어 점만 나오므로 가려진 것으로 보지 않는다.
+        const isLoneTie = col === 0 && row === 0 && seen.tie / seen.all >= TIE_SHARE && seen.empty > seen.tie
+        const clear = isLoneTie ? known : seen.empty / seen.all
+        const background = clamp((clear - EMPTY_SHARE.none) / (EMPTY_SHARE.sure - EMPTY_SHARE.none))
         minConfidence = Math.min(minConfidence, background)
         continue
       }
