@@ -1,0 +1,21 @@
+.bead-strip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--space-1);
+  background: var(--grid);
+}
+
+.bead-strip svg {
+  width: 26px;
+  height: 26px;
+  padding: 2px;
+}
+
+/* 색은 결과를 나타내므로 다른 판은 테두리로 알린다. */
+.bead-strip [data-differs] {
+  outline: 2px solid var(--bg);
+  outline-offset: -2px;
+  border-radius: var(--space-1);
+}

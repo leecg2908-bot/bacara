@@ -1,8 +1,11 @@
 import type { Locale } from '@scoreboard/core'
 import { about } from './messages/about.ts'
 import { account } from './messages/account.ts'
+import { auto } from './messages/auto.ts'
 import { board } from './messages/board.ts'
+import { capture } from './messages/capture.ts'
 import { common } from './messages/common.ts'
+import { floating } from './messages/floating.ts'
 import { settings } from './messages/settings.ts'
 import { shoes } from './messages/shoes.ts'
 
@@ -13,6 +16,9 @@ const build = (locale: Locale) => ({
   settings: settings[locale],
   about: about[locale],
   account: account[locale],
+  auto: auto[locale],
+  capture: capture[locale],
+  floating: floating[locale],
 })
 
 export type Dictionary = ReturnType<typeof build>

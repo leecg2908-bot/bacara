@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
+import { CaptureAlerts } from './app/CaptureAlerts.tsx'
 import { ErrorBoundary } from './app/ErrorBoundary.tsx'
 import { features } from './features.ts'
+import { FloatingProvider } from './floating/FloatingProvider.tsx'
 import { useI18n } from './i18n/useI18n.ts'
 import { AppShell } from './layout/AppShell.tsx'
 import { ToastProvider } from './layout/Toast.tsx'
@@ -12,6 +14,7 @@ import { ScoreboardScreen } from './screens/scoreboard/ScoreboardScreen.tsx'
 // 첫 화면인 기록판만 바로 싣고 나머지는 열 때 불러온다.
 const ShoeListScreen = lazy(() => import('./screens/shoes/ShoeListScreen.tsx').then((module) => ({ default: module.ShoeListScreen })))
 const ShoeDetailScreen = lazy(() => import('./screens/shoes/ShoeDetailScreen.tsx').then((module) => ({ default: module.ShoeDetailScreen })))
+const CaptureScreen = lazy(() => import('./screens/capture/CaptureScreen.tsx').then((module) => ({ default: module.CaptureScreen })))
 const SettingsScreen = lazy(() => import('./screens/settings/SettingsScreen.tsx').then((module) => ({ default: module.SettingsScreen })))
 const AccountScreen = lazy(() => import('./screens/account/AccountScreen.tsx').then((module) => ({ default: module.AccountScreen })))
 const AboutScreen = lazy(() => import('./screens/about/AboutScreen.tsx').then((module) => ({ default: module.AboutScreen })))
@@ -25,6 +28,7 @@ function screenFor(pathname: string): ReactNode {
   if (matchRoute('/shoes', pathname)) return <ShoeListScreen />
   const detail = matchRoute('/shoes/:shoeId', pathname)
   if (detail?.shoeId) return <ShoeDetailScreen key={detail.shoeId} shoeId={detail.shoeId} />
+  if (features.capture && matchRoute('/capture', pathname)) return <CaptureScreen />
   if (matchRoute('/settings', pathname)) return <SettingsScreen />
   if (features.account && matchRoute('/account', pathname)) return <AccountScreen />
   for (const [route, document] of Object.entries(ABOUT_ROUTES)) {
@@ -38,10 +42,13 @@ export function App() {
   const { pathname } = useLocation()
   return (
     <ToastProvider>
-      <FocusOnNavigate pathname={pathname} />
-      <ErrorBoundary key={pathname} fallback={<LoadError />}>
-        <Suspense fallback={<Loading />}>{screenFor(pathname)}</Suspense>
-      </ErrorBoundary>
+      <FloatingProvider>
+        <CaptureAlerts />
+        <FocusOnNavigate pathname={pathname} />
+        <ErrorBoundary key={pathname} fallback={<LoadError />}>
+          <Suspense fallback={<Loading />}>{screenFor(pathname)}</Suspense>
+        </ErrorBoundary>
+      </FloatingProvider>
     </ToastProvider>
   )
 }

@@ -1,5 +1,5 @@
 import { shoesToJson } from '@scoreboard/core'
-import { useDevice, useReadable, useRecorder, useServices } from '../app/ServicesContext.ts'
+import { useCapture, useDevice, useReadable, useRecorder, useServices } from '../app/ServicesContext.ts'
 import { applyAppUpdate, appUpdateReady } from '../appUpdate.ts'
 import { downloadFile, fileName } from '../downloadFile.ts'
 import { useI18n } from '../i18n/useI18n.ts'
@@ -51,11 +51,14 @@ export function WriterBanner() {
   )
 }
 
-/** 저장하지 못한 기록이 있으면 새로고침으로 잃을 수 있어 권하지 않는다. */
+/** 새로고침하면 저장하지 못한 기록을 잃거나 화면 공유가 끊기므로 그때는 권하지 않는다. */
 export function UpdateNotice() {
   const { t } = useI18n()
   const { saveState } = useDevice()
-  if (!useReadable(appUpdateReady) || saveState !== 'saved') return null
+  const { state } = useCapture()
+  const isReady = useReadable(appUpdateReady)
+  const isSharing = state !== 'idle' && state !== 'lost'
+  if (!isReady || saveState !== 'saved' || isSharing) return null
   return (
     <div className="alert">
       <p>{t.common.update.ready}</p>
