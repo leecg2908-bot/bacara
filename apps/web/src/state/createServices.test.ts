@@ -113,6 +113,8 @@ describe('동기화 연결', () => {
     expect(services.recorder.record(B)).toBeNull()
     await until(() => services.device.getSnapshot().saveState === 'saved')
     await services.sync.syncNow()
+    // 올리지 않은 수는 저장된 뒤 따로 센다.
+    await until(() => services.sync.getSnapshot().pendingCount === 1)
     expect(services.sync.getSnapshot()).toEqual({ state: 'off', pendingCount: 1 })
     expect(requests).toEqual([])
 
