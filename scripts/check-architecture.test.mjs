@@ -1,0 +1,115 @@
+import { spawnSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+const script = join(import.meta.dirname, 'check-architecture.mjs')
+let root
+
+function write(path, content) {
+  mkdirSync(dirname(join(root, path)), { recursive: true })
+  writeFileSync(join(root, path), content)
+}
+
+function run(target = root) {
+  const result = spawnSync(process.execPath, [script, target], { encoding: 'utf8' })
+  return { status: result.status, output: result.stdout + result.stderr }
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'architecture-'))
+  write('packages/core/src/index.ts', 'export const ok = 1\n')
+})
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+describe('check-architecture', () => {
+  it('허용된 가져오기와 사용은 통과한다 (functions, apps/android 없음)', () => {
+    write('packages/core/src/a.ts', [
+      "import { ok } from './index.ts'",
+      'export const at = (ms: number): Date => new Date(ms)',
+      'export const max = Math.max(ok, Date.parse("2026-01-01"))',
+      'export const own = (history: number[], input: { fetch: number }) => history.length + input.fetch',
+      "export const text = 'Date.now() fetch() Math.random()' // new Date()",
+    ].join('\n'))
+    write('packages/vision/src/a.ts', "import type { ok } from '@scoreboard/core'\nexport type A = typeof ok\n")
+    write('apps/web/src/a.tsx', [
+      "import { useState } from 'react'",
+      "import '@scoreboard/vision'",
+      "export const load = (lang: string) => import(`./i18n/${lang}.ts`)",
+      'export const A = () => <p>{useState(document.title)[0]}</p>',
+    ].join('\n'))
+    expect(run()).toMatchObject({ status: 0 })
+  })
+
+  it.each([
+    ['정적 import', "import { useState } from 'react'\nexport const a = useState"],
+    ['export from', "export * from 'react'"],
+    ['동적 import', "export const a = () => import('react')"],
+    ['부수효과 import', "import 'react'"],
+    ['import 타입', "export type A = import('react').ReactNode"],
+    ['require', "export const a = require('react')"],
+    ['계산된 경로', 'export const a = (name: string) => import(name)'],
+    ['내장 모듈', "import 'node:fs'"],
+    ['상대 경로로 다른 패키지', "import '../../vision/src/index.ts'"],
+    ['테스트 파일', "import './a.test.ts'"],
+    ['JSX', 'export const a = <p />', 'tsx'],
+    ['Date.now', 'export const a = Date.now()'],
+    ['new Date()', 'export const a = new Date()'],
+    ['Date()', 'export const a = Date()'],
+    ['Date 별칭', 'const D = Date\nexport const a = D.now()'],
+    ['Math.random', 'export const a = Math.random()'],
+    ['Math 구조 분해', 'const { random } = Math\nexport const a = random()'],
+    ["Math['random']", "export const a = Math['random']()"],
+    ['performance.now', 'export const a = performance.now()'],
+    ['fetch', "export const a = () => fetch('/x')"],
+    ['crypto.randomUUID', 'export const a = crypto.randomUUID()'],
+    ['globalThis', 'export const a = globalThis.fetch'],
+    ['DOM', 'export const a = () => document.title'],
+    ['DOM 타입', 'export type A = HTMLCanvasElement'],
+    ['reference 지시문', '/// <reference lib="dom" />\nexport const a = 1'],
+  ])('core 위반: %s', (_, source, extension = 'ts') => {
+    write(`packages/core/src/bad.${extension}`, source)
+    const { status, output } = run()
+    expect(status).toBe(1)
+    expect(output).toContain(`packages/core/src/bad.${extension}:`)
+  })
+
+  it.each([
+    ['packages/vision/src/bad.ts', "import 'react'"],
+    ['packages/vision/src/bad.ts', 'export const a = () => document.title'],
+    ['packages/vision/src/bad.ts', "export const a = () => fetch('/x')"],
+    ['packages/vision/src/bad.ts', "import '../../../apps/web/src/a.ts'"],
+    ['apps/web/src/bad.ts', "import 'wrangler'"],
+    ['apps/web/src/bad.ts', "import '../../../functions/api/v1/health.ts'"],
+    ['apps/web/src/bad.ts', 'export type A = D1Database'],
+    ['apps/android/src/bad.ts', "import '@scoreboard/core'"],
+    ['functions/bad.ts', "import '@scoreboard/vision'"],
+    ['functions/bad.ts', "import 'react'"],
+    ['functions/bad.ts', "import '../packages/vision/src/index.ts'"],
+  ])('%s 위반: %s', (path, source) => {
+    write(path, source)
+    const { status, output } = run()
+    expect(status).toBe(1)
+    expect(output).toContain(`${path}:1`)
+  })
+
+  it('functions는 core와 외부 패키지를 쓸 수 있다', () => {
+    write('functions/a.ts', "import '@scoreboard/core'\nimport 'some-library'\nexport const a = Date.now()\n")
+    expect(run()).toMatchObject({ status: 0 })
+  })
+
+  it('테스트 파일은 검사하지 않는다', () => {
+    write('packages/core/src/a.test.ts', "import 'vitest'\nexport const a = Math.random()\n")
+    expect(run()).toMatchObject({ status: 0 })
+  })
+
+  it('core의 package.json에 의존성을 넣으면 실패한다', () => {
+    write('packages/core/package.json', JSON.stringify({ dependencies: { react: '1' } }))
+    expect(run().status).toBe(1)
+  })
+
+  it('대상 폴더가 틀리면 실패한다', () => {
+    expect(run(join(root, 'nothing')).status).toBe(1)
+  })
+})
