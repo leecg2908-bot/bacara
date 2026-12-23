@@ -35,9 +35,9 @@
 | H-01 | 자동 인식을 대로 판독으로 바꿀지 결정 (PRD D-02) | **완료.** 2026-12-23 승인 |
 | H-02 | PC와 안드로이드에서 최근 라이브 화면 녹화. 각각 색 기준용과 확인용으로 나눔. **7판 이상 이어진 줄, 연속 타이, 대로가 화면 끝까지 차서 밀리는 장면**이 들어 있어야 함 | P3 전 |
 | H-03 | P0-T1.3 페이지로 실제 라이브 화면을 30분 공유해 검게 나오는지 확인. 안드로이드는 휴대폰 기본 화면 녹화로 먼저 확인 | P3 전 |
-| H-04 | JDK 설치와 안드로이드 기기 준비. 현재 이 PC에는 JDK가 없음 | P4 전 |
+| H-04 | 안드로이드 10, 14, 최신 버전의 실제 기기 준비. 이 PC에는 JDK 26과 SDK 34가 있고, 앱을 만들려면 SDK 플랫폼 37과 빌드 도구 37을 더 받아야 함 | P4-T0.1, P4-S2-T2 |
 | H-05 | Cloudflare 계정과 D1 생성, 로그인 메일 발송 서비스 선택 | P5 배포 전 |
-| H-06 | 국가별 법률 검토, 라이브 사이트 약관 확인, Google Play 정책 문의 | 지금 시작, P6 전 완료 |
+| H-06 | 국가별 법률 검토, 라이브 사이트 약관 확인, Google Play 정책 문의. 약관과 개인정보처리방침의 초안은 브라우저와 로그인을 전제로 썼으므로 안드로이드 앱에 맞는 문구도 함께 검토 | 지금 시작, P6 전 완료 |
 | H-07 | 서비스명, 도메인, 출시 국가 결정 | P6 전 |
 | H-08 | 누적 3,000판 분량의 확인용 녹화 | P6 전 |
 | H-09 | 유사 서비스 3개 비교와 사용자 5명 인터뷰 (PRD 10장 미완료 항목) | P2 화면 확정 전 권장 |
@@ -1073,7 +1073,7 @@ flowchart TD
 
 - **목표**: 안드로이드에서 자동 인식과 떠 있는 창을 제공한다
 - **통과 조건**: 실제 기기에서 P3와 같은 기준 통과
-- **주의**: 에이전트 정의에 Kotlin과 Capacitor가 포함돼 있어야 한다. 실제 기기가 필요한 완료 조건은 사람이 함께 확인한다.
+- **주의**: 에이전트 정의에 Kotlin과 Capacitor가 포함돼 있어야 한다. 실제 기기가 필요한 완료 조건은 사람이 함께 확인한다. 지금은 에뮬레이터로만 확인했고, 실제 기기가 필요한 T0.1과 S2-T2는 남겼다.
 
 ```mermaid
 flowchart TD
@@ -1094,55 +1094,65 @@ flowchart TD
 - **스펙**: Capacitor 앱을 만들고, 앱이 뒤로 갔을 때 WebView의 인식 코드가 계속 도는지 실제 기기에서 확인한다. 멈추면 `packages/vision`을 Kotlin으로 옮기는 태스크를 추가하고 사용자에게 알린다
 - **근거**: TRD 1장, 6.5
 - **완료 조건**:
-  - [ ] 최소 버전 안드로이드 10
+  - [x] 최소 버전 안드로이드 10
   - [ ] 10분 동안 뒤에 둔 상태의 처리 장수를 기록
+- **진행**: 에뮬레이터(안드로이드 17)에서 앱을 뒤에 둔 10분 동안 1,205장을 끊김 없이 처리했다. 실제 기기는 아직이다
 - **Worktree**: `worktree/phase-4-android`
 - **TDD**: 해당 없음 (문서 또는 뼈대)
 - **병렬**: 없음
 
-### [ ] P4-R1-T1: 안드로이드 화면 캡처
+### [x] P4-R1-T1: 안드로이드 화면 캡처
 - **담당**: frontend-specialist
 - **의존성**: P4-T0.1
 - **리소스**: `capture_session` (runtime)
-- **필드**: state, holdReason, lostReason, profileId, preview, isBlack, board, candidates, minConfidence, diff, relation, lastSeenAt
-- **파일**: `apps/android/app/src/test/` → `apps/android/app/src/main/`
-- **스펙**: Kotlin 플러그인으로 `MediaProjection` 캡처를 `FrameSource`에 연결한다. 포그라운드 서비스, 종료 처리, 크기 변경을 포함한다. 로드 계산과 기록 판단은 플러그인에 넣지 않는다
+- **필드**: state, holdReason, lostReason, profileId, preview, isBlack, isCovered, board, candidates, minConfidence, diff, relation, lastSeenAt
+- **파일**: `apps/android/app/src/test/` → `apps/android/app/src/main/`, `apps/web/src/capture/`, `apps/web/src/android/`
+- **스펙**: Kotlin 플러그인의 `MediaProjection` 캡처를 웹의 캡처 세션에 연결한다. 포그라운드 서비스, 종료 처리, 크기 변경을 포함한다. 로드 계산과 기록 판단은 플러그인에 넣지 않는다
 - **근거**: TRD 6.5, 코딩 규칙 2장
 - **완료 조건**:
-  - [ ] 화면을 잠그면 연결 끊김으로 바뀜
-  - [ ] 세션마다 동의를 다시 받음
-  - [ ] 접근성 서비스를 쓰지 않음
+  - [x] 화면을 잠그면 연결 끊김으로 바뀜
+  - [x] 세션마다 동의를 다시 받음
+  - [x] 접근성 서비스를 쓰지 않음
+- **진행**: 에뮬레이터에서 확인했다. 실제 기기는 P4-S2-T2에서 본다
 - **Worktree**: `worktree/phase-4-android`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: 없음
 
-### [ ] P4-S2-T1: 안드로이드 연결 흐름
+### [x] P4-S2-T1: 안드로이드 연결 흐름
 - **담당**: frontend-specialist
 - **의존성**: P4-R1-T1, P3-S2-T2
 - **화면**: S-02 화면 연결 (`/capture`)
-- **컴포넌트**: screen_picker
-- **데이터 요구**: device_status
-- **파일**: `apps/web/src/screens/capture/AndroidPermission.test.tsx` → `apps/web/src/screens/capture/`
+- **컴포넌트**: android_permission, screen_picker, go_live, active_panel
+- **데이터 요구**: device_status, capture_session
+- **파일**: `apps/web/src/screens/capture/AndroidPermission.test.tsx` → `apps/web/src/screens/capture/`, `tests/e2e/android.spec.ts`
 - **스펙**: 권한이 필요한 이유, 권한 거절, 잠금 뒤 다시 연결 화면을 추가한다
 - **근거**: 사용자 플로우 4장, `specs/screens/capture.yaml`
+- **시나리오**: `specs/screens/capture.yaml`과 `specs/screens/scoreboard.yaml`의 `tests` 가운데 P4 (When/Then은 명세를 따른다)
+  - [x] 안드로이드에서 권한을 거절 (US-04)
+  - [x] 안드로이드에서 처음 연결 (US-04)
+  - [x] 안드로이드에서 앱을 보는 동안 멈춤 (US-06)
 - **완료 조건**:
-  - [ ] 권한을 거절해도 수동 입력 가능
+  - [x] 권한을 거절해도 수동 입력 가능
 - **Worktree**: `worktree/phase-4-android`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/capture` (권한 설명, 거절, 다시 연결)
 - **병렬**: P4-S8-T1
 
-### [ ] P4-S8-T1: 안드로이드 떠 있는 창
+### [x] P4-S8-T1: 안드로이드 떠 있는 창
 - **담당**: frontend-specialist
 - **의존성**: P4-R1-T1, P3-S8-T1
 - **화면**: S-08 떠 있는 창
-- **컴포넌트**: overlap_warning
+- **컴포넌트**: float_header, float_setup, overlap_warning
 - **데이터 요구**: capture_session
-- **파일**: `apps/android/app/src/test/` → `apps/android/app/src/main/`, `apps/web/src/floating/OverlapWarning.tsx`
+- **파일**: `apps/android/app/src/test/` → `apps/android/app/src/main/`, `apps/web/src/floating/`
 - **스펙**: 다른 앱 위에 창을 띄우고, 읽을 로드를 가리면 옮겨 달라고 안내한다
 - **근거**: TRD 6.5, `specs/screens/floating-window.yaml`
+- **시나리오**: `specs/screens/floating-window.yaml`의 `tests` 가운데 안드로이드 (When/Then은 명세를 따른다)
+  - [x] 로드 판을 가림 (US-07, US-06)
+  - [x] 화면 돌리기 (US-07, US-06)
+  - [x] 창에서 시작하기 (US-04, US-05)
 - **완료 조건**:
-  - [ ] 겹치는 동안 자동 기록을 하지 않음
+  - [x] 겹치는 동안 자동 기록을 하지 않음
 - **Worktree**: `worktree/phase-4-android`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/floating-window` (겹침, 겹치지 않음)
@@ -1156,6 +1166,7 @@ flowchart TD
 - **근거**: TRD 11장
 - **완료 조건**:
   - [ ] 확인용 녹화에서 자동 기록 오류 0건
+- **진행**: 에뮬레이터(안드로이드 10, 14, 17)로 잠금, 회전, 앱 전환을 확인해 적었다. 실제 기기와 확인용 녹화가 없어 남긴다
 - **Worktree**: `worktree/phase-4-android`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: 없음
@@ -1474,7 +1485,7 @@ flowchart TD
 - **근거**: PRD 9장 P6
 - **완료 조건**:
   - [ ] 법률 검토 완료 근거가 있음
-  - [ ] 남은 위험과 되돌리는 방법을 적음
+  - [x] 남은 위험과 되돌리는 방법을 적음
 - **진행**: 문서를 만들었고 지금 판정은 "배포할 수 없음"이다
 - **Worktree**: `worktree/phase-6-release`
 - **TDD**: 해당 없음 (검증 태스크)

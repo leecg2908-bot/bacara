@@ -13,7 +13,7 @@
 | `packages/core` | 없음 | React, DOM, 네트워크, 현재 시각, 난수 |
 | `packages/vision` | `core` | React, DOM, 네트워크 |
 | `apps/web` | `core`, `vision` | D1 직접 접근 |
-| `apps/android` 플러그인 | 안드로이드 API | 로드 계산, 기록 판단 |
+| `apps/android` 플러그인 | 안드로이드 API, Capacitor | 로드 계산, 기록 판단, 화면에 보일 문구(웹에서 넘긴다) |
 | `functions` | `core`의 타입과 검증 | React, `vision` |
 
 `core`에서 시각과 ID가 필요하면 인자로 받는다. 경계는 기준 저장소의 `check-architecture.mjs`를 고쳐 CI에서 검사한다.
@@ -114,6 +114,7 @@ session.set({ ...IDLE, state: 'lost', lostReason: reason, profileId, lastSeenAt 
 **완료 기준**
 - [ ] 인수 조건을 충족하고 관련 테스트가 통과함
 - [ ] `npm run check` 통과
+- [ ] `apps/android`를 바꿨으면 `npm run android:check` 통과 (JDK 21 이상과 안드로이드 SDK 37 필요. CI에서는 돌지 않는다)
 - [ ] 문구가 3개 언어에 모두 있음
 - [ ] 키보드로 사용할 수 있음
 - [ ] 예측이나 베팅을 권하는 표현이 없음
