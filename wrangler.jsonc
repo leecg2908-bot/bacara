@@ -1,0 +1,49 @@
+// Cloudflare Pages와 D1 설정.
+//
+// 실제 Cloudflare 계정과 D1은 아직 없다 (06-tasks.md의 H-05).
+// 아래 database_id는 0으로 채운 가짜 값이며 끝자리로 환경만 구분한다.
+// 로컬 실행(wrangler pages dev)은 가짜 ID로도 동작한다.
+// 배포하기 전에 `wrangler d1 create`로 만든 실제 ID로 preview와 production을 바꾼다.
+// 미리보기와 운영은 서로 다른 D1과 비밀값을 쓴다 (07-coding-convention.md 10장).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "baccarat-scoreboard",
+  "pages_build_output_dir": "./apps/web/dist",
+  "compatibility_date": "2026-12-17",
+  "send_metrics": false,
+
+  // 로컬 개발용. 데이터는 .wrangler/ 아래에만 저장된다.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "baccarat-scoreboard-local",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // Pages는 env 이름으로 preview와 production만 쓴다.
+  // d1_databases는 상속되지 않으므로 환경마다 다시 적는다.
+  "env": {
+    "preview": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "baccarat-scoreboard-preview",
+          "database_id": "00000000-0000-0000-0000-000000000001",
+          "migrations_dir": "migrations"
+        }
+      ]
+    },
+    "production": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "baccarat-scoreboard-production",
+          "database_id": "00000000-0000-0000-0000-000000000002",
+          "migrations_dir": "migrations"
+        }
+      ]
+    }
+  }
+}
