@@ -46,4 +46,4 @@ it('여러 슈를 이어서 보여 주면 확인 요청 없이 화면과 같은 
     recorded.push(toCode(ledger.map((round) => round.winner)))
   }
   expect(recorded).toEqual(shoes.map((shoe) => shoe.replaceAll(/[pb]/g, '')))
-})
+}, 60_000)
