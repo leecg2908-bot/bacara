@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
+import { gateProblems } from './check-p0-gate.mjs'
 
 export const root = resolve(import.meta.dirname, '..')
 export const PRODUCTION_BRANCH = 'main'
@@ -37,6 +38,8 @@ export async function readState() {
     emailSecret: EMAIL_SECRET,
     age: (await load('dialogs/ageRequirement.ts')).AGE_REQUIREMENT,
     legal: (await load('screens/about/legal/index.ts')).LEGAL,
+    features: (await load('features.ts')).features,
+    captureGate: gateProblems(readFileSync(join(root, 'docs/validation/p0-result.md'), 'utf8')),
   }
 }
 
@@ -81,6 +84,7 @@ export function localProblems(target, state) {
     }
     need(state.age.status === 'confirmed', '이용 연령이 임시값입니다. 법률 검토 뒤에 정합니다.')
     need(state.emailSecret, '로그인 코드를 보낼 메일 서비스가 없습니다.')
+    need(!state.features.capture || state.captureGate.length === 0, '실제 화면으로 확인하지 못한 자동 인식이 켜져 있습니다. npm run gate:p3를 통과하거나 apps/web/src/features.ts에서 capture를 끄세요.')
   }
   // 같은 언어의 문서가 통째로 없으면 한 줄로 알린다.
   return problems.filter((problem, index) => {

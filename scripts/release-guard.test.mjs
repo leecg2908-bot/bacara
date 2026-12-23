@@ -22,6 +22,8 @@ const ready = (change = {}) => ({
   emailSecret: 'EMAIL_API_KEY',
   age: { minimum: 21, status: 'confirmed' },
   legal: { ko: { terms: text, privacy: text }, en: { terms: text, privacy: text }, 'zh-Hans': { terms: text, privacy: text } },
+  features: { capture: true },
+  captureGate: [],
   ...change,
 })
 const preview = (change = {}) => ready({ branch: 'worktree-phase-6-release', ...change })
@@ -87,11 +89,18 @@ describe('사전 점검: 이 컴퓨터에서 알 수 있는 것', () => {
     expect(localProblems('preview', preview({ legal: { ko: { terms: draft, privacy: draft } }, age: { minimum: 21, status: 'provisional' }, emailSecret: null }))).toEqual([])
   })
 
+  it('운영: 실제 화면으로 확인하지 못한 자동 인식을 켜 두면 거절한다. 끄거나 미리보기면 막지 않는다', () => {
+    const captureGate = ['pc_capture: pending']
+    expect(localProblems('production', ready({ captureGate }))).toEqual([expect.stringContaining('자동 인식')])
+    expect(localProblems('production', ready({ captureGate, features: { capture: false } }))).toEqual([])
+    expect(localProblems('preview', preview({ captureGate }))).toEqual([])
+  })
+
   it('지금 저장소의 상태: 운영과 미리보기 모두 배포할 수 없다', async () => {
     const state = await readState()
     expect(Object.keys(state.legal)).toEqual(['ko', 'en', 'zh-Hans'])
     const production = localProblems('production', state).join('\n')
-    for (const word of ['연령', '이용약관', '개인정보처리방침', '메일', 'D1']) expect(production).toContain(word)
+    for (const word of ['연령', '이용약관', '개인정보처리방침', '메일', 'D1', '자동 인식']) expect(production).toContain(word)
     expect(localProblems('preview', state).join('\n')).toContain('D1')
   })
 })
