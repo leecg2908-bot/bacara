@@ -1,0 +1,200 @@
+/* 창과 데모 상자에서 똑같이 줄어들도록 화면이 아니라 이 상자의 크기를 기준으로 한다. */
+.floating {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  container-type: size;
+}
+
+.floating-body {
+  display: grid;
+  grid-template: auto 1fr auto / minmax(0, 1fr);
+  gap: var(--space-2);
+  max-width: 480px;
+  min-height: 100%;
+  margin-inline: auto;
+  padding: var(--space-2);
+}
+
+/* 최근 결과는 상태 버튼의 아랫줄에 겹쳐 놓고, 눌러도 버튼이 받게 한다. */
+.float-status,
+.float-recent {
+  --bead: 24px;
+
+  grid-area: 1 / 1;
+}
+
+.float-status {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  row-gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  text-align: start;
+  cursor: pointer;
+}
+
+.float-status[data-tone='danger'] {
+  border-color: var(--danger);
+}
+
+.float-status[data-tone='warn'] {
+  border-color: var(--warn);
+  background: var(--warn);
+}
+
+.float-status[data-tone='warn'],
+.float-status[data-tone='warn'] ~ .float-recent {
+  color: var(--on-accent);
+}
+
+.float-failed {
+  color: var(--danger);
+}
+
+.float-hint {
+  grid-area: 1 / 2;
+  margin-inline-start: var(--space-2);
+  font: var(--label);
+}
+
+.float-arrow {
+  grid-area: 1 / 3;
+  width: 8px;
+  height: 16px;
+  margin-inline-start: var(--space-2);
+}
+
+.float-count {
+  grid-area: 2 / 1;
+}
+
+.float-count,
+.float-recent {
+  font: var(--label);
+  line-height: calc(var(--bead) + 4px);
+}
+
+.float-recent {
+  place-self: end;
+  /* 버튼의 테두리와 안쪽 여백 */
+  margin: calc(var(--space-1) + 1px) calc(var(--space-2) + 1px);
+  pointer-events: none;
+}
+
+.float-beads {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--space-1);
+  background: var(--grid);
+}
+
+.float-beads svg {
+  width: var(--bead);
+  height: var(--bead);
+}
+
+.floating .ask-rows,
+.float-error {
+  grid-area: 2 / 1;
+  align-content: center;
+}
+
+/* 더 기록할 수 없을 때만 問路 자리에 이유를 보인다. */
+.float-error {
+  display: grid;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--warn);
+  font: var(--label);
+  text-wrap: balance;
+}
+
+.float-input {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.float-input .result-buttons {
+  flex: 1;
+}
+
+.float-input .result-button {
+  min-height: 60px;
+}
+
+.float-input .float-undo {
+  flex: none;
+  width: var(--touch);
+  padding: 0;
+}
+
+.float-undo svg {
+  width: 24px;
+  height: 24px;
+}
+
+.float-arrow,
+.float-undo svg {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 260×180에서 스크롤 없이 모두 보이게 맞춘 값이다. 글자는 13px, 버튼은 48px를 지킨다. */
+@container (width < 310px) or (height < 232px) {
+  .floating-body,
+  .float-input,
+  .float-input .result-buttons {
+    gap: var(--space-1);
+  }
+
+  .floating-body {
+    padding: var(--space-1);
+  }
+
+  .float-status,
+  .float-recent {
+    --bead: 20px;
+  }
+
+  .float-status {
+    row-gap: 2px;
+    padding-block: 3px;
+  }
+
+  .float-status,
+  .floating .ask-lead {
+    font: var(--label);
+  }
+
+  .float-hint,
+  .float-arrow {
+    margin-inline-start: var(--space-1);
+  }
+
+  .float-recent {
+    margin-block: var(--space-1);
+  }
+
+  .floating .ask-compact .ask-row {
+    min-height: 30px;
+    padding-block: 0;
+  }
+
+  .floating .ask-marks {
+    padding: 3px;
+  }
+
+  .float-input .result-button {
+    min-height: 48px;
+  }
+}
