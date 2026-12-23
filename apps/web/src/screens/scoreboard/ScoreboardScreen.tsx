@@ -10,6 +10,8 @@ import { AppShell } from '../../layout/AppShell.tsx'
 import { ActionBar } from './ActionBar.tsx'
 import { AskPanel } from './AskPanel.tsx'
 import { BoardStatus } from './BoardStatus.tsx'
+import { CaptureBar } from './CaptureBar.tsx'
+import { HoldPanel } from './HoldPanel.tsx'
 import { InputPanel } from './InputPanel.tsx'
 import { StatsPanel } from './StatsPanel.tsx'
 import './scoreboard.css'
@@ -38,6 +40,7 @@ export function ScoreboardScreen() {
 
   return (
     <AppShell title={t.board.title} variant="board" records status={<BoardStatus />}>
+      <CaptureBar />
       <div className="board">
         <section className="board-roads" aria-label={t.board.roads}>
           <RoadBoard kind="bigRoad" roads={roads} rounds={rounds} headingLevel={2} />
@@ -55,6 +58,7 @@ export function ScoreboardScreen() {
         <ActionBar />
       </div>
       {editingId && <EditRoundDialog rounds={rounds} roundId={editingId} onSelect={setEditingId} onClose={() => setEditingId(null)} />}
+      <HoldPanel onEdit={setEditingId} />
       {onboardingAcceptedAt === undefined && <FirstVisitDialog />}
     </AppShell>
   )

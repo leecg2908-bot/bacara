@@ -80,12 +80,6 @@ describe('기록판 표시', () => {
     expect(banker.disabled).toBe(false)
   })
 
-  it('나중 단계의 버튼은 보이지 않는다', () => {
-    open({ shoes: [shoeOf('BP')] })
-    expect(screen.queryByRole('button', { name: /자동 인식|떠 있는 창/ })).toBeNull()
-    expect(document.querySelector('a[href="/capture"]')).toBeNull()
-  })
-
   it('색의 뜻 도움말을 열고 닫는다', async () => {
     const { user } = open({ shoes: [shoeOf('BP')] })
     await user.click(screen.getByRole('button', { name: '중국점 색의 뜻 보기' }))

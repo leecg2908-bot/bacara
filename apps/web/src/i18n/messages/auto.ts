@@ -119,7 +119,7 @@ export const auto = defineMessages({
       title: 'Choose the right order',
       hint: 'The screen alone does not settle the order of the rounds. Rounds that differ are outlined.',
       option: 'Order {number}',
-      range: 'rounds {from} to {to}',
+      range: 'Rounds {from} to {to}',
       chooseFirst: 'Choose the right order first.',
     },
     error: {

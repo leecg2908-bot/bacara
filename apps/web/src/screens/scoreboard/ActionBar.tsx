@@ -1,15 +1,19 @@
 import { useState } from 'react'
-import { useDevice, useRecorder, useServices } from '../../app/ServicesContext.ts'
+import { useCapture, useDevice, useRecorder, useServices } from '../../app/ServicesContext.ts'
 import { NewShoeDialog } from '../../dialogs/NewShoeDialog.tsx'
+import { features } from '../../features.ts'
+import { useFloating } from '../../floating/FloatingContext.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { useToast } from '../../layout/Toast.tsx'
+import { navigate } from '../../router.tsx'
 
-// 자동 인식 시작과 떠 있는 창 열기는 P3에서 features.ts를 켤 때 추가한다.
 export function ActionBar() {
   const { t } = useI18n()
   const { recorder } = useServices()
   const { shoe, status } = useRecorder()
-  const { isWriter } = useDevice()
+  const { isWriter, canCapture, canFloat } = useDevice()
+  const { state } = useCapture()
+  const floating = useFloating()
   const toast = useToast()
   const [confirming, setConfirming] = useState(false)
 
@@ -27,9 +31,21 @@ export function ActionBar() {
   }
   return (
     <div className="action-bar">
+      {features.capture && canCapture && state === 'idle' && (
+        <button type="button" className="button" disabled={!isWriter} onClick={() => navigate('/capture')}>
+          {t.auto.start}
+        </button>
+      )}
+      {features.floating && canFloat && (
+        // 브라우저는 누른 처리 안에서 바로 열 때만 창을 허락한다.
+        <button type="button" className="button" onClick={() => (floating.isOpen ? floating.close() : floating.open())}>
+          {floating.isOpen ? t.floating.close : t.floating.open}
+        </button>
+      )}
       <button type="button" className="button" disabled={!isWriter || status === 'loading'} onClick={open}>
         {t.board.newShoe.open}
       </button>
+      {features.capture && !canCapture && <p className="muted">{t.auto.unsupported}</p>}
       {confirming && shoe && <NewShoeDialog shoe={shoe} onConfirm={() => void start()} onClose={() => setConfirming(false)} />}
     </div>
   )
