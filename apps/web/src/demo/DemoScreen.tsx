@@ -33,10 +33,12 @@ export function DemoScreen() {
     )
   }
   const names = Object.keys(demo.states)
-  const selected = new URLSearchParams(search).get('state') ?? names[0] ?? ''
+  const query = new URLSearchParams(search)
+  const selected = query.get('state') ?? names[0] ?? ''
   return (
     <div data-demo={demo.path} data-state={selected}>
-      <nav className="demo-states" aria-label="데모 상태">
+      {/* 화면을 찍을 때는 &bare로 아래쪽 상태 목록을 숨긴다. */}
+      <nav hidden={query.has('bare')} className="demo-states" aria-label="데모 상태">
         {names.map((name) => (
           <a key={name} href={`?state=${name}`} aria-current={name === selected ? 'page' : undefined}>
             {name}

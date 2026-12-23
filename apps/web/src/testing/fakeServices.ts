@@ -107,6 +107,7 @@ export function fakeServices(options: FakeOptions = {}) {
     if (!result.ok) return result.error
     ledger = result.state
     patch(shoe.id, { rounds: [...ledger.rounds] })
+    sync()
     return null
   }
   const round = (input: Pick<Round, 'winner' | 'playerPair' | 'bankerPair'>, source: Round['source'] = 'manual'): Round => ({

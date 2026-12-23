@@ -1,0 +1,41 @@
+.result-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.result-button {
+  min-height: 64px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  color: var(--on-result);
+  font: var(--action);
+  cursor: pointer;
+  /* 빠르게 두 번 누를 때 화면이 확대되지 않게 한다. */
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.result-player {
+  background: var(--player);
+}
+
+.result-tie {
+  background: var(--tie);
+}
+
+.result-banker {
+  background: var(--banker);
+}
+
+.result-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.result-button:disabled {
+  border: 1px dashed var(--line);
+  background: none;
+  color: var(--text-muted);
+  cursor: not-allowed;
+}

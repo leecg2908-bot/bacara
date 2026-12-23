@@ -1,0 +1,263 @@
+.board-status {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.board-shoe {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.save-state {
+  color: var(--text-muted);
+  font: var(--label);
+}
+
+.save-failed {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.board {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.board-roads {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.board-derived {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+/* 비어 있는 대로 위에 올린다. */
+.board-empty {
+  position: absolute;
+  inset: 40px var(--space-4) auto;
+  justify-self: center;
+  width: fit-content;
+  margin-inline: auto;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  text-align: center;
+}
+
+.ask-panel header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.ask-panel .icon-button {
+  margin-inline-start: auto;
+  color: var(--text-muted);
+}
+
+.ask-panel .icon-button svg {
+  stroke-width: 1.75;
+}
+
+.input-panel {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.input-options {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: var(--space-2);
+}
+
+.input-options .button {
+  padding: 0 var(--space-2);
+}
+
+.pair-toggle span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.pair-toggle svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.pair-check {
+  display: none;
+  fill: none;
+  stroke: var(--on-result);
+  stroke-width: 0.14;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pair-toggle[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.pair-toggle[aria-pressed='true'] .pair-check {
+  display: inline;
+}
+
+.input-error {
+  color: var(--warn);
+}
+
+.input-hint {
+  font: var(--label);
+}
+
+.stats dl {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.stats dl > div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.stats dt {
+  color: var(--text-muted);
+}
+
+.stats dd {
+  font-weight: 600;
+}
+
+.action-bar {
+  display: flex;
+  gap: var(--space-2);
+}
+
+/* 휴대폰과 태블릿은 입력 패널을 화면 아래에 붙인다. */
+@media (width <= 1024px) {
+  .shell-board {
+    --bottom-bar: 140px;
+  }
+
+  html:has(.shell-board) {
+    scroll-padding-bottom: 140px;
+  }
+
+  .shell-board .shell-main {
+    padding-bottom: 0;
+  }
+
+  .input-panel {
+    order: 1;
+    position: sticky;
+    bottom: 0;
+    z-index: 10;
+    margin-inline: calc(-1 * var(--space-4));
+    padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+  }
+
+  .input-hint {
+    display: none;
+  }
+}
+
+/* 360×740에서 로드 5개와 問路가 입력 패널 위에 모두 들어오게 맞춘 값이다. */
+@media (width < 768px) {
+  .shell-board .shell-header {
+    padding: 2px var(--space-1);
+    gap: var(--space-1);
+  }
+
+  .board-status {
+    padding-inline-end: var(--space-2);
+  }
+
+  .shell-board .shell-main {
+    gap: var(--space-2);
+    padding-top: var(--space-2);
+  }
+
+  .board {
+    gap: var(--space-2);
+  }
+
+  .board-roads {
+    gap: var(--space-1);
+  }
+
+  .ask-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--touch);
+    align-items: center;
+    gap: 0 var(--space-1);
+  }
+
+  .ask-panel header {
+    display: grid;
+    order: 1;
+    justify-items: center;
+  }
+
+  .ask-panel h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .ask-panel header p {
+    display: none;
+  }
+
+  .ask-panel .ask-rows {
+    gap: var(--space-1);
+  }
+
+  .input-panel {
+    margin-inline: calc(-1 * var(--space-3));
+    padding-inline: var(--space-3);
+  }
+}
+
+/* PC는 왼쪽에 로드, 오른쪽에 問路, 입력, 집계 순서로 놓는다. */
+@media (width > 1024px) {
+  .board {
+    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-rows: repeat(3, auto) 1fr;
+    column-gap: var(--space-6);
+    align-items: start;
+  }
+
+  .board-roads {
+    grid-row: 1 / span 4;
+    gap: var(--space-3);
+  }
+
+  .ask-panel,
+  .input-panel,
+  .stats,
+  .action-bar {
+    grid-column: 2;
+  }
+
+  .result-button {
+    min-height: 56px;
+  }
+}
