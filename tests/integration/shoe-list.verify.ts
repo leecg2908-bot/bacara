@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
-// P2-S3-V. 실제 데이터 계층(createServices와 IndexedDB)을 화면에 붙여 연결점을 확인한다.
+// P2-S3-V, P5-S3-V. 실제 데이터 계층(createServices와 IndexedDB)을 화면에 붙여 연결점을 확인한다.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { buildRoads, buildShoeStats } from '@scoreboard/core'
+import { buildRoads, buildShoeStats, decodeSyncShoe, toSyncShoe } from '@scoreboard/core'
 import type { Shoe } from '@scoreboard/core'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IDBFactory } from 'fake-indexeddb'
 import { createElement } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import { App } from '../../apps/web/src/App.tsx'
 import { ServicesContext } from '../../apps/web/src/app/ServicesContext.ts'
@@ -16,6 +16,9 @@ import { createServices } from '../../apps/web/src/state/createServices.ts'
 import { createFakeChannels, createFakeLocks } from '../../apps/web/src/state/testing/fakes.ts'
 import { fakeServices, shoeOf } from '../../apps/web/src/testing/fakeServices.ts'
 import type { Services } from '../../apps/web/src/state/types.ts'
+import { request } from '../functions/api/v1/_lib/connect.ts'
+import { migrate, openDatabase, SECRET } from '../functions/api/v1/_lib/helpers.ts'
+import { signIn } from '../functions/api/v1/_lib/signIn.ts'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const disposers: (() => void)[] = []
@@ -115,13 +118,11 @@ describe('Navigation', () => {
 })
 
 describe('공통 컴포넌트', () => {
-  it('main_nav와 legal_footer를 보여 주고 P5 동기화 줄은 없다', async () => {
+  it('main_nav와 legal_footer를 보여 준다', async () => {
     open(await realServices())
     await rows()
     expect(screen.getAllByRole('navigation', { name: '주 메뉴' }).length).toBeGreaterThan(0)
     expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: '이용약관' })).toBeTruthy()
-    expect(document.body.textContent).not.toContain('동기화')
-    expect(document.querySelector('a[href="/account"]')).toBeNull()
   })
 
   it('save_error: 저장에 실패하면 알린다', async () => {
@@ -137,5 +138,45 @@ describe('공통 컴포넌트', () => {
     await user.click(screen.getByRole('button', { name: '첫째 삭제' }))
     await user.click(await screen.findByRole('button', { name: '되돌리기' }))
     await waitFor(async () => expect((await services.shoes.list()).map((shoe) => shoe.id)).toEqual([id(2), id(1)]))
+  })
+})
+
+describe('동기화 (P5)', () => {
+  const account = { status: 'signed-in', email: 'me@example.com' } as const
+
+  it('sync_status: 상태와 마지막 시각을 보여 준다', async () => {
+    expect(needs('sync_status')).toEqual(['state', 'lastSyncedAt', 'pendingCount'])
+    open(fakeServices({ account, sync: { state: 'idle', pendingCount: 0, lastSyncedAt: new Date(2026, 11, 23, 14, 5).getTime() } }).services)
+    expect(await screen.findByText(/마지막 동기화.*14:05/)).toBeTruthy()
+  })
+
+  it('sync_bar → /account', async () => {
+    const user = open(await realServices())
+    await user.click(await screen.findByRole('link', { name: '동기화 켜기' }))
+    expect(window.location.pathname).toBe('/account')
+    expect(await screen.findByRole('heading', { level: 1, name: '계정' })).toBeTruthy()
+  })
+
+  describe('Endpoint', () => {
+    let database: Awaited<ReturnType<typeof openDatabase>>
+    beforeAll(async () => {
+      database = await openDatabase()
+      await migrate(database.db)
+    })
+    afterAll(() => database.close())
+
+    it('GET, PUT, DELETE: 로그인하지 않으면 401, 하면 정상', async () => {
+      const env = { DB: database.db, AUTH_SECRET: SECRET }
+      const body = toSyncShoe(shoeOf('BPT', { id: id(9) }))
+      const { cookie } = await signIn(database.db, 'me@example.com')
+      const calls = [['PUT', `/shoes/${id(9)}`, { body }], ['GET', '/shoes', {}], ['DELETE', `/shoes/${id(9)}?revision=1`, {}]] as const
+      for (const [method, path, options] of calls) {
+        expect((await request(env, method, path, options)).status, `${method} ${path}`).toBe(401)
+        const response = await request(env, method, path, { ...options, cookie })
+        expect(response.ok, `${method} ${path}`).toBe(true)
+        // 서버가 준 슈를 앱의 검증기가 그대로 읽는다.
+        if (method === 'GET') expect(decodeSyncShoe(((await response.json()) as { shoes: unknown[] }).shoes[0])).toMatchObject({ ok: true, value: { id: id(9), revision: 1 } })
+      }
+    })
   })
 })

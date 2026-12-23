@@ -1,4 +1,5 @@
 // 진짜 로컬 D1(workerd)을 띄운다. 파일마다 메모리 DB 하나, 테스트마다 행을 비운다.
+import './nodeGlobals.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { vi } from 'vitest'

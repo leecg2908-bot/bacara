@@ -266,7 +266,8 @@ for (const [locale, title] of [['ko', '설정'], ['en', 'Settings'], ['zh-Hans',
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
     await expectAccessible(page)
     await noOverflow(page)
-    await expect(page.locator('a[href="/account"]')).toHaveCount(0)
+    await expect(page.locator('a[href="/account"]')).toHaveCount(1)
+    await expect(page.locator('a[href="/capture"]')).toHaveCount(0)
   })
 }
 

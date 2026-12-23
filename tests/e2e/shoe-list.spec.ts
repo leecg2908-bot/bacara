@@ -1,7 +1,8 @@
-// S-03 슈 기록. 시나리오와 기대값은 specs/screens/shoe-list.yaml의 tests를 따른다. '충돌한 슈'(P5)는 제외한다.
+// S-03 슈 기록. 시나리오와 기대값은 specs/screens/shoe-list.yaml의 tests를 따른다.
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { expectAccessible, roundCount, saved, record } from './helpers.ts'
+import { expectAccessible, openBoard, roundCount, saved, record } from './helpers.ts'
+import { newEmail, openDevice, signIn, syncNow, useServer } from './server.ts'
 
 let errors: string[]
 test.beforeEach(({ page }) => {
@@ -262,3 +263,59 @@ for (const [locale, title, listName] of [['ko', '슈 기록', '저장된 슈'], 
     await noOverflow(page)
   })
 }
+
+test.describe('동기화', () => {
+  useServer()
+  // 연결이 끊긴 동안의 요청과 409 응답은 브라우저가 콘솔에 남긴다. 앱의 오류는 그대로 잡는다.
+  test.afterEach(() => void (errors = errors.filter((text) => !text.startsWith('Failed to load resource'))))
+
+  test('충돌한 슈: 두 기기에서 고친 판이 모두 남고 사본에 표시가 붙는다', async ({ page: phone, browser }) => {
+    const email = newEmail()
+    await openBoard(phone)
+    await record(phone, 'BP')
+    await saved(phone)
+    await signIn(phone, email)
+    await syncNow(phone)
+
+    const pc = await openDevice(browser)
+    await signIn(pc, email)
+    await syncNow(pc)
+    await pc.goto('/shoes')
+    await pc.getByRole('list', { name: '저장된 슈' }).getByRole('link').click()
+    await pc.getByRole('button', { name: '이어서 기록' }).click()
+    await record(pc, 'TT')
+    await saved(pc)
+    // 휴대폰이 받기 전에 같은 슈를 고친다.
+    await phone.goto('/account')
+    await syncNow(phone)
+    await phone.context().setOffline(true)
+    await pc.goto('/account')
+    await syncNow(pc)
+    // 오프라인에서 연 기록판에서 이어 기록한다.
+    await phone.goto('/')
+    await record(phone, 'BBB')
+    await saved(phone)
+    await phone.context().setOffline(false)
+    await phone.goto('/account')
+    await syncNow(phone)
+    await pc.reload()
+    await syncNow(pc)
+
+    for (const device of [phone, pc]) {
+      await device.goto('/shoes')
+      const list = device.getByRole('list', { name: '저장된 슈' }).getByRole('listitem')
+      await expect(list).toHaveCount(2)
+      await expect(list.getByText('4판', { exact: true })).toHaveCount(1)
+      await expect(list.getByText('5판', { exact: true })).toHaveCount(1)
+    }
+    // 어느 쪽이 사본인지는 충돌을 처리한 기기에만 표시한다.
+    const copy = phone.getByRole('listitem').filter({ hasText: '충돌로 만든 사본' })
+    await expect(copy).toHaveCount(1)
+    await expect(copy.getByText('5판', { exact: true })).toBeVisible()
+    await expectAccessible(phone)
+    // 휴대폰의 기록판은 기록하던 판을 그대로 이어 간다.
+    await phone.goto('/')
+    await roundCount(phone, 5)
+    await pc.context().close()
+  })
+})

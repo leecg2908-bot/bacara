@@ -7,7 +7,22 @@ export async function openBoard(page: Page) {
   await page.goto('/')
   await page.getByRole('button', { name: /시작하기$/ }).click()
   await expect(page.getByRole('dialog')).toBeHidden()
+  // 저장되기 전에 다른 주소로 옮기면 안내가 다시 뜬다. 시험은 사람보다 훨씬 빨리 옮긴다.
+  await expect.poll(() => page.evaluate(isWelcomeSaved)).toBe(true)
 }
+
+const isWelcomeSaved = () =>
+  new Promise<boolean>((resolve, reject) => {
+    const open = indexedDB.open('baccarat-scoreboard')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const request = open.result.transaction('settings').objectStore('settings').get('onboardingAcceptedAt')
+      request.onsuccess = () => {
+        open.result.close()
+        resolve(request.result !== undefined)
+      }
+    }
+  })
 
 const NAMES = { B: '뱅커', P: '플레이어', T: '타이' } as const
 

@@ -91,10 +91,11 @@ describe('Navigation', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '기록판' })).toBeTruthy()
   })
 
-  it('link_list → /account는 P5 전까지 숨긴다', async () => {
-    await open()
-    expect(document.querySelector('a[href="/account"]')).toBeNull()
-    expect(within(screen.getByRole('navigation', { name: '안내와 계정' })).getAllByRole('link')).toHaveLength(3)
+  it('link_list → /account', async () => {
+    const { user } = await open()
+    await user.click(within(screen.getByRole('navigation', { name: '안내와 계정' })).getByRole('link', { name: '계정' }))
+    expect(window.location.pathname).toBe('/account')
+    expect(await screen.findByRole('heading', { level: 1, name: '계정' })).toBeTruthy()
   })
 
   it.each([
