@@ -55,6 +55,19 @@ describe('대로의 칸 판독', () => {
     }
   })
 
+  it.each([
+    [0.66, 0.75], [0.8, 0.75], [0.8, 0.85],
+  ])('작고 어두워도(%s배, 밝기 %s) 첫 칸의 플레이어에 붙은 타이를 첫 결과 전의 타이로 보지 않는다', (scale, brightness) => {
+    for (const code of ['PTBBPB', 'PbTBBPB']) {
+      const panel = drawPanel(roundsOf(code), profile, { scale, brightness })
+      for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+        const { frame, region } = placeInScreen(panel, { width: panel.width + 2, height: panel.height + 2 }, { x, y })
+        const { cells } = readCells(cropPanel(smearColor(frame), region, profile.panelSize), profile)
+        expect(cells[0], `${code} ${x},${y}`).toMatchObject({ col: 0, row: 0, winner: 'player', tieMark: true })
+      }
+    }
+  })
+
   it.each([0.8, 1.3, 2, 3])('화면 크기가 %s배여도 같게 읽는다', (scale) => {
     expect(plain(read(CODE, { scale }))).toEqual(expected(CODE).sort(byPlace))
   })
@@ -66,13 +79,14 @@ describe('대로의 칸 판독', () => {
     expect(ignorePairs(plain(read(withoutPairs, { scale: 0.6 })))).toEqual(expected(withoutPairs).sort(byPlace))
   })
 
-  // 고리와 색이 같은 점은 고리 조각과 비슷해서 가끔 틀린다. 틀린 페어를 적는 쪽이 놓치는 쪽보다 나쁘다.
-  it('무작위 40슈에서 없는 페어를 보는 칸은 0.3%보다 적고, 있는 페어는 99% 넘게 읽는다', () => {
+  // 고리와 색이 같은 점은 고리 조각과 비슷하다. 색이 번진 화면에서도 갈라야 한다.
+  it('무작위 40슈에서 없는 페어를 지어내지 않고, 있는 페어는 99.5% 넘게 읽는다', () => {
     const random = seeded(3)
     const seen = { none: 0, wrong: 0, pairs: 0, missed: 0 }
     for (let shoe = 0; shoe < 40; shoe += 1) {
       const code = [...toCode(randomShoe(random))].slice(0, 60).map((winner) => winner + (random() < 0.1 ? 'p' : '') + (random() < 0.1 ? 'b' : '')).join('')
-      const cells = new Map(read(code, { scale: [1, 1.25, 1.5, 2][shoe % 4] }).cells.map((cell) => [`${cell.col}:${cell.row}`, cell]))
+      const panel = drawPanel(roundsOf(code), profile, { scale: [0.8, 1, 1.25, 1.5][shoe % 4] })
+      const cells = new Map(readCells(cropPanel(shoe % 8 < 4 ? panel : smearColor(panel), FULL, profile.panelSize), profile).cells.map((cell) => [`${cell.col}:${cell.row}`, cell]))
       for (const { col, row, ...drawn } of expected(code)) {
         for (const pair of ['playerPair', 'bankerPair'] as const) {
           const found = cells.get(`${col}:${row}`)?.[pair] ?? false
@@ -83,8 +97,19 @@ describe('대로의 칸 판독', () => {
       }
     }
     expect(seen.none).toBeGreaterThan(3000)
-    expect(seen.wrong / seen.none).toBeLessThan(0.003)
-    expect(seen.missed / seen.pairs).toBeLessThan(0.01)
+    expect(seen.pairs).toBeGreaterThan(400)
+    expect(seen.wrong).toBe(0)
+    expect(seen.missed / seen.pairs).toBeLessThan(0.005)
+  }, 60_000)
+
+  // 손으로 맞춘 영역은 반 화소쯤 쉽게 어긋난다.
+  it.each([
+    [0, 0], [0.5, 0.5], [1, 0], [0, 1], [1, 1], [-1, -1],
+  ])('영역이 가로 %s, 세로 %s화소 어긋나도 고리 조각을 페어로 보지 않는다', (x, y) => {
+    const code = 'BPPbPBpBPBBPPPBpbBBPPBPBBBPBPP'
+    const { frame, region } = placeInScreen(drawPanel(roundsOf(code), profile), { width: 700, height: 260 }, { x: 40, y: 40 })
+    const shifted = { ...region, x: region.x + x / frame.width, y: region.y + y / frame.height }
+    expect(plain(readCells(cropPanel(frame, shifted, profile.panelSize), profile))).toEqual(expected(code).sort(byPlace))
   })
 
   it('큰 화면에서 정한 영역만 읽는다', () => {

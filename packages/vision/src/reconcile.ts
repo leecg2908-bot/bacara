@@ -2,7 +2,7 @@
 import { buildBigRoad } from '@scoreboard/core'
 import type { Round, Winner } from '@scoreboard/core'
 import { checkCandidates, firstCandidates, visibleCells } from './crossCheck.ts'
-import type { BoardDiff, BoardSnapshot, HoldReason, ScreenProfile } from './types.ts'
+import type { BoardCounts, BoardDiff, BoardSnapshot, HoldReason, ScreenProfile } from './types.ts'
 
 export type ScreenRound = Pick<Round, 'winner' | 'playerPair' | 'bankerPair'>
 
@@ -17,15 +17,19 @@ export interface HoldAction {
 export type ReconcileAction =
   /** 기록과 화면이 같음 */
   | { type: 'keep' }
-  /** 아직 정하지 못했거나 가려져서 기다림 */
-  | { type: 'wait' }
+  /** 아직 정하지 못했거나 가려져서 기다림. isLate는 어긋난 것이 아니라 화면이 기록을 뒤따라오는 중이라는 뜻이다. */
+  | { type: 'wait'; isLate?: true }
   | { type: 'append'; rounds: ScreenRound[] }
   | { type: 'new-shoe' }
   | HoldAction
 
 export interface Reconciler {
   next(screen: BoardSnapshot, ledger: readonly Round[], at: number): ReconcileAction
-  /** 사용자가 확인을 끝냈거나 영역을 바꿨을 때 */
+  /** 기록을 화면에 맞춘 직후에 부른다. 이 판들이 나중에 기록에서 빠지면 사용자가 지운 것으로 본다. */
+  agree(ledger: readonly Round[]): void
+  /** 사용자가 다른 슈로 바꿨을 때. 화면에는 한동안 앞 슈가 남아 있거나 아무것도 없다. */
+  leave(): void
+  /** 사용자가 확인을 끝냈거나 영역을 바꿨을 때. 장면을 처음부터 다시 센다. */
   reset(): void
 }
 
@@ -33,6 +37,8 @@ export interface Reconciler {
 export const MIN_CONFIDENCE = 0.6
 const STABLE_FRAMES = 3
 const HOLD_AFTER_MS = 5000
+/** 실제 영상에서 값이 흔들린 구간은 길어도 4초였다. 헛되이 묻지 않게 넉넉히 기다린다. */
+const SHAKY_AFTER_MS = 10_000
 const NEW_SHOE_AFTER_MS = 5000
 const MAX_MISSED = 3
 /** 사용자가 화면보다 먼저 입력할 수 있는 판 수 */
@@ -82,15 +88,25 @@ export function diffRounds(onScreen: readonly ScreenRound[], ledger: readonly Ro
   })).filter(({ onScreen: seen, inLedger }) => seen?.winner !== inLedger?.winner)
 }
 
+const winnersOf = (ledger: readonly Round[]) => ledger.map((round) => round.winner)
+
 export function createReconciler(profile: ScreenProfile): Reconciler {
   let recent: BoardSnapshot[] = []
   let signature = ''
   let troubleSince: number | null = null
   let emptySince: number | null = null
-  /** 마지막으로 화면과 기록이 같았던 판 수. 사용자가 되돌린 판을 알아내는 데 쓴다. */
-  let agreed = 0
-  /** 방금 자동으로 추가해서 다음 화면으로 다시 확인할 차례 */
-  let rechecking = false
+  /** 화면의 판이 더 많은데 세 장이 이어지지 않는 동안. candidates는 그 사이에 마지막으로 정할 수 있었던 순서 */
+  let shaky: { since: number; candidates: Winner[][] } | null = null
+  /** 화면에 나온 것을 확인한 기록. 여기 있다가 기록에서 빠진 판은 사용자가 지운 것이다. */
+  let seen: readonly Round[] = []
+  /** 방금 자동으로 추가한 뒤의 순서. 다음 화면으로 다시 확인할 차례 */
+  let added: readonly Winner[] | null = null
+  /** 마지막으로 또렷하게 읽은 화면 */
+  let settled = ''
+  /** 사용자가 슈를 바꿨을 때의 화면. 화면에 다른 판이 나올 때까지 기억한다. */
+  let left: string | null = null
+  /** 기록이 따라가지 못한 동안 화면의 집계가 지나온 값. 판 수마다 하나씩 */
+  const passed = new Map<number, BoardCounts>()
 
   function hold(reason: HoldReason, candidates: Winner[][], ledger: readonly Round[]): HoldAction {
     const diffs = candidates.map((candidate) => diffRounds(screenRounds(candidate, recent, profile.columns), ledger))
@@ -105,14 +121,40 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
     return first.ok ? first.candidates : []
   }
 
+  /** 기록에 넣을 판의 순서가 그동안 본 집계와 같은지. 그림이 잘못 읽혀도 판이 하나씩 늘어난 것은 집계로 안다. */
+  function followsCounts(candidate: readonly Winner[], from: number): boolean {
+    return [...passed].every(([total, counts]) => {
+      if (total <= from || total > candidate.length) return true
+      const count = (winner: Winner) => candidate.slice(0, total).filter((one) => one === winner).length
+      return count('banker') === counts.banker && count('player') === counts.player && count('tie') === counts.tie
+    })
+  }
+
+  /** 화면이 지우기 전의 기록과 이어지는지. 남은 기록에서는 순서가 다르게 나와도 그림이 같을 수 있어 그림으로 비교한다. */
+  function showsSeen(screen: BoardSnapshot, total: number): boolean {
+    const all = winnersOf(seen)
+    const options = total < all.length ? [all.slice(0, total)] : extend(all, total - all.length)
+    return checkCandidates(options, screen, profile).candidates.length > 0
+  }
+
   return {
+    agree(ledger) {
+      seen = ledger
+    },
+
+    leave() {
+      this.reset()
+      left = settled
+    },
+
     reset() {
       recent = []
       signature = ''
       troubleSince = null
       emptySince = null
-      agreed = 0
-      rechecking = false
+      shaky = null
+      added = null
+      passed.clear()
     },
 
     next(screen, ledger, at) {
@@ -120,12 +162,36 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
       recent = now === signature ? [...recent, screen].slice(-STABLE_FRAMES) : [screen]
       signature = now
       const { counts } = screen
-      const isEmpty = screen.cells.length === 0 && counts?.total === 0 && screen.minConfidence >= MIN_CONFIDENCE
-      if (!isEmpty) emptySince = null
+      const isClear = screen.minConfidence >= MIN_CONFIDENCE && (counts !== null || !profile.parts.counts)
+      const isEmpty = isClear && screen.cells.length === 0 && counts?.total === 0
+      emptySince = isEmpty ? (emptySince ?? at) : null
+
+      const winners = winnersOf(ledger)
+      const gap = counts ? counts.total - ledger.length : null
+      const extended = isClear ? extend(winners, gap).filter((candidate) => followsCounts(candidate, ledger.length)) : []
+      const { candidates } = checkCandidates(extended, screen, profile)
+      const ids = new Set(ledger.map((round) => round.id))
+      const hasRemoved = seen.some((round) => !ids.has(round.id))
+      // 한 장이라도 기록과 이어지면 기록에 있는 판은 화면에 나온 것이다.
+      if (candidates.length > 0 && !hasRemoved) seen = ledger
+
       if (recent.length < STABLE_FRAMES) {
-        if (isEmpty) emptySince ??= at
-        return { type: 'wait' }
+        // 표시가 계속 깜빡이면 세 장이 이어지지 않아 판이 빠져도 모르고 지나간다.
+        if (gap === null || gap <= 0) {
+          shaky = null
+          return { type: 'wait' }
+        }
+        shaky ??= { since: at, candidates }
+        if (candidates.length > 0) shaky.candidates = candidates
+        if (at - shaky.since < SHAKY_AFTER_MS) return { type: 'wait' }
+        return hold(shaky.candidates.length > 0 ? 'mismatch' : 'low-confidence', shaky.candidates, ledger)
       }
+      shaky = null
+
+      const seenIds = new Set(seen.map((round) => round.id))
+      /** 사용자가 화면보다 먼저 입력한 판 */
+      const isTyped = (round: Round) => round.source === 'manual' && !seenIds.has(round.id)
+      const isFresh = ledger.length <= MAX_AHEAD && ledger.every(isTyped)
 
       // 집계가 있어야 할 화면에서 못 읽었으면 메뉴나 결과 창에 가려진 것으로 본다.
       // 가려진 시간은 문제가 이어진 시간에 넣지 않는다.
@@ -134,32 +200,43 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
         return { type: 'wait' }
       }
       if (screen.minConfidence < MIN_CONFIDENCE) {
-        if (!counts || counts.total <= ledger.length) {
+        if (!counts || counts.total <= ledger.length || (left !== null && isFresh)) {
           troubleSince = null
           return { type: 'wait' }
         }
         troubleSince ??= at
         return at - troubleSince >= HOLD_AFTER_MS ? hold('low-confidence', fromScreen(screen), ledger) : { type: 'wait' }
       }
+      settled = now
+      if (counts && counts.total > ledger.length) passed.set(counts.total, counts)
 
-      if (isEmpty && ledger.length > 0) {
-        emptySince ??= at
-        return at - emptySince >= NEW_SHOE_AFTER_MS ? { type: 'new-shoe' } : { type: 'wait' }
+      // 사용자가 슈를 바꾼 뒤 화면이 그대로면 앞 슈가 남아 있는 것이다. 되돌리거나 다시 연 슈는 빈 화면을 보고 닫지 않는다.
+      const isStale = left !== null && (isEmpty ? ledger.length > 0 : now === left && isFresh)
+      if (isStale || (isEmpty && ledger.length > 0 && isFresh)) {
+        troubleSince = null
+        return { type: 'wait', isLate: true }
+      }
+      if (!isEmpty) left = null
+      if (isEmpty && ledger.some((round) => seenIds.has(round.id))) {
+        return at - (emptySince ?? at) >= NEW_SHOE_AFTER_MS ? { type: 'new-shoe' } : { type: 'wait' }
       }
 
-      const winners = ledger.map((round) => round.winner)
-      const gap = counts ? counts.total - ledger.length : null
-      const { candidates } = checkCandidates(extend(winners, gap), screen, profile)
-      const [only] = candidates
-
       if (candidates.length > 1) return hold('ambiguous', candidates, ledger)
-      if (only) {
-        const missed = only.length - ledger.length
-        if (missed > 0 && only.length <= agreed) return hold('mismatch', [only], ledger)
+      const [only] = candidates
+      const missed = only ? only.length - ledger.length : 0
+      // 지운 판이 화면에 그대로 있으면 다시 넣지 않고 묻는다. 기록과 화면이 모두 새 슈로 바뀌었으면 앞 슈의 판은 잊는다.
+      const isNewShoe = only !== undefined && only.length < seen.length && !ledger.some((round) => seenIds.has(round.id))
+      const isRemoved = only !== undefined && missed > 0 && hasRemoved && !isNewShoe && showsSeen(screen, only.length)
+      if (only && !isRemoved) {
         troubleSince = null
-        agreed = only.length
-        rechecking = missed > 0
-        if (missed === 0) return { type: 'keep' }
+        left = null
+        added = null
+        passed.clear()
+        if (missed === 0) {
+          seen = ledger
+          return { type: 'keep' }
+        }
+        added = only
         const rounds = screenRounds(only, recent, profile.columns).slice(-missed)
         // 추가한 뒤에는 새로 세 장을 읽어 다시 확인한다.
         recent = []
@@ -168,18 +245,19 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
       }
 
       if (gap !== null && gap > MAX_MISSED) return hold('gap-too-large', fromScreen(screen), ledger)
-      if (gap !== null && gap < 0 && gap >= -MAX_AHEAD) {
-        const isPrefix = checkCandidates([winners.slice(0, gap)], screen, profile).candidates.length > 0
-        // 사용자가 먼저 입력했으면 화면이 따라올 때까지 기다린다. 자동으로 넣은 판이 사라졌으면 잘못 읽은 것이다.
-        if (isPrefix && ledger.slice(gap).every((round) => round.source !== 'auto')) {
+      // 사용자가 먼저 입력했으면 화면이 따라올 때까지 기다린다. 화면에 있던 판이 사라졌으면 잘못 읽은 것이다.
+      if (gap !== null && gap < 0 && gap >= -MAX_AHEAD && ledger.slice(gap).every(isTyped)) {
+        if (checkCandidates([winners.slice(0, gap)], screen, profile).candidates.length > 0) {
           troubleSince = null
-          return { type: 'wait' }
+          return { type: 'wait', isLate: true }
         }
       }
+      const request = hold('mismatch', only ? [only] : fromScreen(screen), ledger)
+      if (isRemoved) return request
       troubleSince ??= at
-      const request = hold('mismatch', fromScreen(screen), ledger)
       // 방금 추가한 판의 승패가 어긋나면 기다리지 않는다. 중국점만 다르면 다시 그려지는 중일 수 있어 기다린다.
-      return (rechecking && request.diff.length > 0) || at - troubleSince >= HOLD_AFTER_MS ? request : { type: 'wait' }
+      const isMisread = added?.join() === winners.join() && request.diff.length > 0
+      return isMisread || at - troubleSince >= HOLD_AFTER_MS ? request : { type: 'wait' }
     },
   }
 }

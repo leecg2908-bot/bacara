@@ -69,15 +69,15 @@ function readAsk(panel: FrameImage, profile: ScreenProfile): AskRoadResult | nul
 
 export function readBoard(frame: FrameImage, region: Region, profile: ScreenProfile): BoardSnapshot {
   const cropped = cropPanel(frame, region, profile.panelSize)
-  const reading = readCells(cropped, profile)
   // 신뢰도는 원래 밝기로 정하고, 나머지는 흰 글자가 흰색이 되도록 밝기를 되돌린 뒤 읽는다.
   const panel = withBrightness(cropped, brightnessOf(cropped, profile))
+  const counts = readCounts(panel, profile)
   const eye = readDerived(panel, profile, 'eye')
   const small = readDerived(panel, profile, 'small')
   const cockroach = readDerived(panel, profile, 'cockroach')
   return {
-    ...reading,
-    counts: readCounts(panel, profile),
+    ...readCells(cropped, profile, counts?.tie),
+    counts,
     derived: eye && small && cockroach ? { eye, small, cockroach } : null,
     askRoad: readAsk(panel, profile),
   }

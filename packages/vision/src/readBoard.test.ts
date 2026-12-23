@@ -1,13 +1,17 @@
-import { buildAskRoad, buildRoads } from '@scoreboard/core'
+import { buildAskRoad, buildBigRoad, buildRoads } from '@scoreboard/core'
 import { describe, expect, it } from 'vitest'
 import { firstCandidates } from './crossCheck.ts'
 import { evolutionSpeedMobile as profile } from './profiles/evolutionSpeedMobile.ts'
 import { isBlackFrame, readBoard } from './readBoard.ts'
-import { drawPanel, placeInScreen, roundsOf } from './testing/drawPanel.ts'
+import { readCells } from './readCells.ts'
+import { MIN_CONFIDENCE } from './reconcile.ts'
+import { drawPanel, placeInScreen, roundsOf, smearColor } from './testing/drawPanel.ts'
 import { randomShoe, seeded, toCode } from './testing/random.ts'
 
 const FULL = { x: 0, y: 0, width: 1, height: 1 }
 const CODE = 'BPPPBPPPPPBPPBBPTPBBPBPBBBPPP'
+/** 첫 칸의 고리 안에 놓는 초록 세 화소. 작은 화면에서 흐려진 타이도 이 정도로 보인다. */
+const GREEN_TINGE = { x: 14, y: 50, width: 3, height: 1, color: [20, 150, 80] as const }
 const inOrder = <T extends { col: number; row: number }>(cells: readonly T[]) => [...cells].sort((a, b) => a.col - b.col || a.row - b.row)
 
 describe('로드 판 전체 판독', () => {
@@ -32,6 +36,29 @@ describe('로드 판 전체 판독', () => {
     expect(readBoard(drawPanel(roundsOf(CODE), profile, { hideCounts: true }), FULL, profile).counts).toBeNull()
     const cover = { x: 100, y: 6, width: 40, height: 24, color: [13, 10, 10] as const }
     expect(readBoard(drawPanel(roundsOf(CODE), profile, { cover }), FULL, profile).counts).toBeNull()
+  })
+
+  // 뱅커 위의 타이는 색이 번지면 흐려진다. 놓친 줄 모르면 다른 칸의 연속 타이로 적는다.
+  it.each([0.6, 0.63, 0.66, 0.7])('화면이 %s배로 작아 타이 표시를 놓치면 그 칸을 확신하지 않는다', (scale) => {
+    const rounds = roundsOf('BTPTBTPTBTPTBB')
+    const panel = drawPanel(rounds, profile, { scale })
+    for (const [x, y] of [[2, 2], [3, 2], [2, 3], [3, 3]] as const) {
+      const { frame, region } = placeInScreen(panel, { width: panel.width + 6, height: panel.height + 6 }, { x, y })
+      const { cells } = readBoard(smearColor(frame), region, profile)
+      const missed = buildBigRoad(rounds).filter(({ col, row, tieCount }) => tieCount > 0 && !cells.some((cell) => cell.col === col && cell.row === row && cell.tieMark))
+      for (const { col, row } of missed) expect(cells.find((cell) => cell.col === col && cell.row === row)?.confidence, `${x},${y}`).toBeLessThan(MIN_CONFIDENCE)
+    }
+  })
+
+  it('다른 칸에 초록이 조금 비쳐도 집계의 타이가 모두 보이면 확신한다', () => {
+    const board = readBoard(drawPanel(roundsOf('BPTPBBPB'), profile, { cover: GREEN_TINGE }), FULL, profile)
+    expect(board.counts?.tie).toBe(1)
+    expect(board.minConfidence).toBeGreaterThan(0.9)
+  })
+
+  it('초록이 조금 비치는 칸이 있는데 집계의 타이가 다 보이지 않으면 확신하지 않는다', () => {
+    const panel = drawPanel(roundsOf('BPTPBBPB'), profile, { cover: GREEN_TINGE })
+    expect(readCells(panel, profile, 2).minConfidence).toBeLessThan(MIN_CONFIDENCE)
   })
 
   it('무작위 화면 200장을 그린 뒤 읽으면 원래 순서가 후보에 있다', () => {

@@ -7,7 +7,7 @@ import type { BoardSnapshot, ScreenProfile } from './types.ts'
 const DERIVED = { eye: 1, small: 2, cockroach: 3 } as const satisfies Record<DerivedRoadName, 1 | 2 | 3>
 const DERIVED_NAMES = ['eye', 'small', 'cockroach'] as const
 /** 사용자가 눈으로 비교해 고를 수 있는 후보 수 */
-const MAX_TIE_PLACEMENTS = 6
+const MAX_CANDIDATES = 6
 
 export type CheckStatus =
   /** 후보가 하나이고 집계나 중국점과도 같음 */
@@ -145,13 +145,13 @@ function placeTies(sequence: readonly MainWinner[], marked: readonly number[], t
     for (let count = later === 0 ? left : 1; count >= 1 && count <= left - later; count += 1) {
       // 첫 결과 전의 타이도 첫 칸에 표시되므로 첫 칸의 타이는 앞뒤로 나뉠 수 있다.
       for (let before = 0; before <= (cell === 0 ? count : 0); before += 1) {
-        if (placements.length > MAX_TIE_PLACEMENTS) return
+        if (placements.length > MAX_CANDIDATES) return
         spread(index + 1, left - count, new Map([...counts, ...(cell === 0 ? [[0, before] as const] : []), [cell + 1, count - before]]))
       }
     }
   }
   spread(0, ties, new Map())
-  if (placements.length > MAX_TIE_PLACEMENTS) return null
+  if (placements.length > MAX_CANDIDATES) return null
   return placements.map((placement) => {
     const tiesAt = (position: number) => Array.from({ length: placement.get(position) ?? 0 }, (): Winner => 'tie')
     return [...tiesAt(0), ...sequence.flatMap((winner, index): Winner[] => [winner, ...tiesAt(index + 1)])]
@@ -178,5 +178,6 @@ export function firstCandidates(screen: BoardSnapshot, profile: ScreenProfile): 
     if (!placed) return { ok: false, reason: 'too-many-ties' }
     candidates.push(...placed)
   }
-  return { ok: true, ...checkCandidates(candidates, screen, profile) }
+  const result = checkCandidates(candidates, screen, profile)
+  return result.candidates.length > MAX_CANDIDATES ? { ok: false, reason: 'too-many-ties' } : { ok: true, ...result }
 }

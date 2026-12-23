@@ -12,8 +12,9 @@ const part = (x: number, y: number, width: number, height: number): Region => ({
   height: height / HEIGHT,
 })
 
-const CELL = 13.27
-const SMALL_CELL = 6.63
+/** 샘플 영상의 고리 가운데를 열마다 재서 정했다. 0.02px만 틀려도 41번째 열에서는 1px 가까이 어긋난다. */
+const CELL = 13.246
+const SMALL_CELL = CELL / 2
 const COLUMNS = 41
 const DERIVED_COLUMNS = 26
 /** 첫 칸의 가운데를 받아 6행짜리 로드의 영역을 만든다. */
@@ -38,7 +39,7 @@ export const evolutionSpeedMobile: ScreenProfile = {
   scrollUnit: 'column',
   tailRule: 'unverified',
   parts: {
-    main: road(15.6, 50.2, CELL, COLUMNS),
+    main: road(15.87, 50.14, CELL, COLUMNS),
     counts: part(COUNTS.x, 8, COUNTS.width, 20),
     eye: road(12.4, 133, SMALL_CELL, DERIVED_COLUMNS),
     small: road(198, 133, SMALL_CELL, DERIVED_COLUMNS),

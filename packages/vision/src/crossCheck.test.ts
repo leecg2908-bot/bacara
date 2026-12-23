@@ -78,6 +78,16 @@ describe('처음 연결', () => {
     expect(firstCandidates(look(winners), wide)).toEqual({ ok: false, reason: 'too-many-ties' })
   })
 
+  it('줄의 순서까지 둘이라 후보가 여섯을 넘어도 고르게 하지 않는다', () => {
+    const winners = winnersOf(`BBTBBBBBBP${'B'.repeat(5)}TTTT`)
+    const screen = { ...look(winners), derived: null, askRoad: null }
+    expect(firstCandidates(screen, wide)).toEqual({ ok: false, reason: 'too-many-ties' })
+    // 중국점으로 순서가 하나가 되면 고를 수 있다.
+    const result = firstCandidates(look(winners), wide)
+    expect(result).toMatchObject({ ok: true, status: 'ambiguous' })
+    expect(result.ok && result.candidates.length).toBe(4)
+  })
+
   it('집계가 있는 화면에서 숫자를 못 읽었으면 연결하지 않는다', () => {
     expect(firstCandidates({ ...look(winnersOf('BPTTB')), counts: null }, wide)).toEqual({ ok: false, reason: 'unreadable' })
   })

@@ -11,14 +11,6 @@ export interface FrameImage {
 
 export type FrameEndReason = 'user' | 'system' | 'error'
 
-/** PC 화면 공유, 안드로이드 캡처, 영상 파일이 같은 방식으로 프레임을 넘긴다. */
-export interface FrameSource {
-  start(): Promise<void>
-  stop(): void
-  onFrame(callback: (frame: FrameImage, at: number) => void): void
-  onEnd(callback: (reason: FrameEndReason) => void): void
-}
-
 /** 화면이나 로드 판에 대한 비율. 0~1 */
 export interface Region {
   x: number
@@ -124,13 +116,8 @@ export type LostReason = FrameEndReason | 'profile-off' | 'not-writer'
  */
 export type ReadProblem = 'unreadable' | 'scrolled' | 'too-many-ties' | 'no-match'
 
-export type CaptureState =
-  | { kind: 'idle' }
-  | { kind: 'calibrating'; profileId: string }
-  | { kind: 'syncing'; snapshot: BoardSnapshot }
-  | { kind: 'tracking'; lastSeenAt: number }
-  | { kind: 'hold'; reason: HoldReason }
-  | { kind: 'lost'; reason: LostReason }
+/** 03-user-flow.md 5장 */
+export type CaptureState = 'idle' | 'calibrating' | 'syncing' | 'tracking' | 'hold' | 'lost'
 
 export interface BoardDiff {
   index: number
@@ -140,7 +127,7 @@ export interface BoardDiff {
 
 /** 화면이 읽는 자동 인식 상태. 저장하지 않는다. */
 export interface CaptureSession<Preview = unknown> {
-  state: CaptureState['kind']
+  state: CaptureState
   holdReason?: HoldReason
   lostReason?: LostReason
   profileId?: string

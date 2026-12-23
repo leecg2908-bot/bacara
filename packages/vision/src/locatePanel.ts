@@ -1,8 +1,9 @@
 // 화면에서 로드 판을 찾는다. 중국점은 1px만 어긋나도 읽지 못해 손으로 맞추기 어려우므로,
 // 판이 없을 때도 보이는 색 동그라미(프로필의 anchors)의 간격으로 위치와 배율을 구한다.
 import type { Winner } from '@scoreboard/core'
-import { hsvAt } from './panel.ts'
-import { matches } from './readCells.ts'
+import { cropPanel, hsvAt, withBrightness } from './panel.ts'
+import { brightnessOf, matches } from './readCells.ts'
+import { readCounts } from './readCounts.ts'
 import type { FrameImage, Region, ScreenProfile } from './types.ts'
 
 interface Disk {
@@ -16,8 +17,10 @@ const MIN_DIAMETER = 8
 /** 기준점의 지름에 대한 비율. 이보다 벗어난 동그라미는 기준점이 아니다. */
 const MAX_SHIFT = 0.15
 const MAX_SIZE_ERROR = 0.2
-/** 로드 판이 화면 밖으로 나가도 되는 정도. 재는 오차만큼만 봐준다. */
-const MAX_OUTSIDE = 0.01
+/** 로드 판이 화면 밖으로 나가도 되는 정도. 재는 오차와 조금 잘린 가장자리만 봐준다. */
+export const MAX_OUTSIDE = 0.01
+/** 안을 채운 넓이를 타원의 넓이로 나눈 값. 네모는 1.27이고, 0.6배로 작고 색이 번진 동그라미는 1.19까지 나온다. */
+const DISK_FILL = { min: 0.85, max: 1.2 }
 
 /** 같은 색으로 이어진 덩어리 중 동그란 것만 고른다. 고리도 바깥 모양이 같아 함께 나온다. */
 function findDisks(frame: FrameImage, colors: readonly Winner[], palette: ScreenProfile['palette']): Map<Winner, Disk[]> {
@@ -97,9 +100,15 @@ function findDisks(frame: FrameImage, colors: readonly Winner[], palette: Screen
     }
     const fill = area / ((Math.PI / 4) * across * down)
     const name = colors[kind - 1]
-    if (name && fill > 0.85 && fill < 1.12) disks.get(name)?.push({ x: sumX / area, y: sumY / area, diameter: 2 * Math.sqrt(area / Math.PI) })
+    if (name && fill > DISK_FILL.min && fill < DISK_FILL.max) disks.get(name)?.push({ x: sumX / area, y: sumY / area, diameter: 2 * Math.sqrt(area / Math.PI) })
   }
   return disks
+}
+
+/** 옆에 보이는 구슬판의 구슬도 기준점처럼 늘어설 수 있다. 로드 판이면 그 자리에서 집계가 읽힌다. */
+function readsCounts(frame: FrameImage, region: Region, profile: ScreenProfile): boolean {
+  const panel = cropPanel(frame, region, profile.panelSize)
+  return readCounts(withBrightness(panel, brightnessOf(panel, profile)), profile) !== null
 }
 
 /** 찾지 못하면 null. near를 주면 여러 개 중 그 자리에 가장 가까운 것을, 없으면 가장 큰 것을 고른다. */
@@ -121,14 +130,15 @@ export function locatePanel(frame: FrameImage, profile: ScreenProfile, near?: Re
   for (const start of disksOf(first.color)) {
     for (const end of disksOf(last.color)) {
       const guess = (end.x - start.x) / (last.x - first.x)
-      if (guess <= 0) continue
-      const fits = anchors.flatMap((anchor) => {
-        const x = start.x + (anchor.x - first.x) * guess
-        const y = start.y + (anchor.y - first.y) * guess
+      const isAt = (anchor: Disk, disk: Disk) => {
         const size = anchor.diameter * guess
-        const disk = disksOf(anchor.color).find(
-          (one) => Math.hypot(one.x - x, one.y - y) <= size * MAX_SHIFT && Math.abs(one.diameter - size) <= size * MAX_SIZE_ERROR,
-        )
+        const shift = Math.hypot(disk.x - start.x - (anchor.x - first.x) * guess, disk.y - start.y - (anchor.y - first.y) * guess)
+        return shift <= size * MAX_SHIFT && Math.abs(disk.diameter - size) <= size * MAX_SIZE_ERROR
+      }
+      // 구슬이 많은 화면에서는 짝이 수만 개라, 두 끝이 맞을 때만 나머지를 찾는다.
+      if (guess <= 0 || !isAt(first, start) || !isAt(last, end)) continue
+      const fits = anchors.flatMap((anchor) => {
+        const disk = disksOf(anchor.color).find((one) => isAt(anchor, one))
         return disk ? [{ anchor, disk }] : []
       })
       if (fits.length < anchors.length) continue
@@ -144,11 +154,13 @@ export function locatePanel(frame: FrameImage, profile: ScreenProfile, near?: Re
       const right = left + (panelSize.width * scale) / frame.width
       const bottom = top + (panelSize.height * scale) / frame.height
       if (Math.min(left, top) < -MAX_OUTSIDE || Math.max(right, bottom) > 1 + MAX_OUTSIDE) continue
-      const [x, y] = [Math.max(0, left), Math.max(0, top)]
-      found.push({ x, y, width: Math.min(1, right) - x, height: Math.min(1, bottom) - y })
+      // 조금 나간 만큼 자르면 배율이 달라져 오른쪽 열을 읽지 못한다.
+      found.push({ x: left, y: top, width: right - left, height: bottom - top })
     }
   }
   const away = (region: Region) =>
     near ? Math.hypot(region.x + region.width / 2 - near.x - near.width / 2, region.y + region.height / 2 - near.y - near.height / 2) : -region.width
-  return found.sort((a, b) => away(a) - away(b))[0] ?? null
+  found.sort((a, b) => away(a) - away(b))
+  // 하나뿐이면 집계가 잠깐 가려졌어도 그 자리를 쓴다.
+  return (found.length > 1 ? found.find((region) => readsCounts(frame, region, profile)) : undefined) ?? found[0] ?? null
 }
