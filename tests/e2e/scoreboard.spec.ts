@@ -3,7 +3,8 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test as base } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import { expectAccessible, openBoard, record, roundCount, saved } from './helpers.ts'
+import { button, expectAccessible, expectNoHorizontalOverflow, letters, openBoard, record, roundCount, saved, storedShoes } from './helpers.ts'
+import { fakeScreenShare, startRecording, tracking } from './screenShare.ts'
 
 /** 같은 context의 모든 탭에서 페이지 오류를 모은다. */
 const test = base.extend<{ noPageErrors: void }>({
@@ -22,7 +23,6 @@ type RoadName = '구슬판' | '대로' | '대안로' | '소로' | '갑충로'
 const road = (page: Page, name: RoadName) => page.getByRole('region', { name, exact: true })
 const marks = (page: Page, name: RoadName) => road(page, name).locator('[data-mark]')
 const askRow = (page: Page, side: '뱅커' | '플레이어') => page.getByRole('button', { name: new RegExp(`^다음이 ${side}면`) })
-const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
 /** 화면에 그려진 로드 5개와 問路의 내용 */
 function boardPicture(page: Page) {
@@ -39,37 +39,6 @@ function boardPicture(page: Page) {
     ),
     ask: [...document.querySelectorAll('.ask-row')].map((row) => row.getAttribute('aria-label')),
   }))
-}
-
-interface StoredShoe {
-  status: string
-  rounds: { id: string; winner: string; bankerPair: boolean; playerPair: boolean }[]
-}
-
-/** 앱을 거치지 않고 IndexedDB를 직접 읽는다. */
-function storedShoes(page: Page): Promise<StoredShoe[]> {
-  return page.evaluate(
-    () =>
-      new Promise<StoredShoe[]>((resolve, reject) => {
-        const open = indexedDB.open('baccarat-scoreboard')
-        open.onerror = () => reject(open.error)
-        open.onsuccess = () => {
-          const request = open.result.transaction('shoes').objectStore('shoes').getAll()
-          request.onerror = () => reject(request.error)
-          request.onsuccess = () => {
-            open.result.close()
-            resolve(request.result as StoredShoe[])
-          }
-        }
-      }),
-  )
-}
-
-const letters = (shoe: StoredShoe | undefined) => shoe?.rounds.map((round) => ({ banker: 'B', player: 'P', tie: 'T' })[round.winner]).join('')
-
-async function expectNoHorizontalOverflow(page: Page) {
-  const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
-  expect(scroll, '가로 넘침').toBeLessThanOrEqual(client)
 }
 
 /** 단축키로 빠르게 넣는다. 실제 저장 경로를 그대로 거친다. */
@@ -270,6 +239,62 @@ test('80판인 슈에서 누른 뒤 100ms 안에 모든 로드와 問路를 갱�
   const session = await page.context().newCDPSession(page)
   await session.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   console.log(`[${info.project.name}] CPU 4배 제한, 90판부터 10회(참고): ${describe(await samples())}`)
+})
+
+test('화면과 기록이 다르면 멈춤: 3번째 판만 강조하고, 화면대로 고치면 이어서 기록하며 되돌릴 수 있다', async ({ page }) => {
+  test.slow()
+  const screen = await fakeScreenShare(page)
+  await openBoard(page)
+  await startRecording(page, screen, 'BPPTB')
+  await screen.show('BPBTB')
+
+  // 한두 장만 다르게 읽힌 것일 수 있어 5초쯤 계속 다를 때 멈춘다.
+  const bar = page.getByRole('region', { name: '자동 인식' })
+  await expect(bar).toContainText('확인이 필요해요', { timeout: 15_000 })
+  await expect(page.getByText('자동 기록 중', { exact: true })).toHaveCount(0)
+  await roundCount(page, 5)
+  expect(letters((await storedShoes(page))[0])).toBe('BPPTB')
+  await expectNoHorizontalOverflow(page)
+  await expectAccessible(page)
+
+  await bar.getByRole('button', { name: '확인하기' }).click()
+  const panel = page.getByRole('dialog', { name: '확인이 필요해요' })
+  await expect(panel.getByRole('listitem')).toHaveText(['3판: 화면 뱅커, 내 기록 플레이어'])
+  // 화면과 내 기록 두 줄에서 3번째 판에만 테두리가 있다.
+  await expect(panel.locator('[data-differs]')).toHaveCount(2)
+  await expectNoHorizontalOverflow(page)
+  await expectAccessible(page)
+
+  await panel.getByRole('button', { name: '화면대로 고치기' }).click()
+  await expect(panel).toBeHidden()
+  await tracking(page)
+  await saved(page)
+  expect(letters((await storedShoes(page))[0])).toBe('BPBTB')
+  await screen.show('BPBTBP')
+  await roundCount(page, 6)
+  await saved(page)
+  expect(letters((await storedShoes(page))[0])).toBe('BPBTBP')
+
+  // 이어서 기록한 판, 고친 판의 차례로 되돌아간다. 알림에도 되돌리기가 있어 기록판의 버튼을 고른다.
+  const undo = page.locator('#content').getByRole('button', { name: '되돌리기', exact: true })
+  await undo.click()
+  await undo.click()
+  await saved(page)
+  expect(letters((await storedShoes(page))[0])).toBe('BPPTB')
+})
+
+test('자동 기록 중에도 직접 입력할 수 있고, 화면에 같은 판이 나오면 두 번 적지 않는다', async ({ page }) => {
+  const screen = await fakeScreenShare(page)
+  await openBoard(page)
+  await startRecording(page, screen, 'BPP')
+  await record(page, 'B')
+  await roundCount(page, 4)
+  await screen.show('BPPB')
+  await screen.show('BPPBP')
+  await roundCount(page, 5)
+  await tracking(page)
+  await saved(page)
+  expect(letters((await storedShoes(page))[0])).toBe('BPPBP')
 })
 
 test.describe('저장 실패를 숨기지 않음', () => {

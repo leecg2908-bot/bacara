@@ -24,12 +24,14 @@ const isWelcomeSaved = () =>
     }
   })
 
+export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
 const NAMES = { B: '뱅커', P: '플레이어', T: '타이' } as const
 
 /** 'BPT'를 버튼으로 한 판씩 입력한다. */
 export async function record(page: Page, text: string) {
   for (const letter of text) {
-    await page.getByRole('button', { name: NAMES[letter as keyof typeof NAMES], exact: true }).click()
+    await button(page, NAMES[letter as keyof typeof NAMES]).click()
   }
 }
 
@@ -44,4 +46,36 @@ export async function expectAccessible(page: Page) {
   })
   const { violations } = await new AxeBuilder({ page }).analyze()
   expect(violations).toEqual([])
+}
+
+interface StoredShoe {
+  status: string
+  rounds: { id: string; winner: string; bankerPair: boolean; playerPair: boolean }[]
+}
+
+/** 앱을 거치지 않고 IndexedDB를 직접 읽는다. */
+export function storedShoes(page: Page): Promise<StoredShoe[]> {
+  return page.evaluate(
+    () =>
+      new Promise<StoredShoe[]>((resolve, reject) => {
+        const open = indexedDB.open('baccarat-scoreboard')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const request = open.result.transaction('shoes').objectStore('shoes').getAll()
+          request.onerror = () => reject(request.error)
+          request.onsuccess = () => {
+            open.result.close()
+            resolve(request.result as StoredShoe[])
+          }
+        }
+      }),
+  )
+}
+
+/** 저장된 판을 'BPT'처럼 적는다. */
+export const letters = (shoe: StoredShoe | undefined) => shoe?.rounds.map((round) => ({ banker: 'B', player: 'P', tie: 'T' })[round.winner]).join('')
+
+export async function expectNoHorizontalOverflow(page: Page) {
+  const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))
+  expect(scroll, '가로 넘침').toBeLessThanOrEqual(client)
 }
