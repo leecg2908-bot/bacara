@@ -23,7 +23,11 @@
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
     "check:functions": "tsc -p functions/tsconfig.json && wrangler pages functions build functions --outdir .wrangler/functions-check",
-    "dev:functions": "npm run build && wrangler pages dev"
+    "dev:functions": "npm run build && wrangler pages dev",
+    "release:check": "node scripts/release-guard.mjs",
+    "release:deploy": "node scripts/deploy-pages.mjs",
+    "release:smoke": "node scripts/release-smoke.mjs",
+    "gate:p3": "node scripts/check-p0-gate.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
