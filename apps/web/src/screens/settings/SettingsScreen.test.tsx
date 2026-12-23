@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+import { parseShoeExport } from '@scoreboard/core'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ServicesContext } from '../../app/ServicesContext.ts'
+import { downloadFile } from '../../downloadFile.ts'
+import { features } from '../../features.ts'
+import { ToastProvider } from '../../layout/Toast.tsx'
+import { fakeServices, shoeOf } from '../../testing/fakeServices.ts'
+import { SettingsScreen } from './SettingsScreen.tsx'
+
+vi.mock('../../downloadFile.ts', async (original) => ({ ...(await original<object>()), downloadFile: vi.fn() }))
+
+const setVibrate = (value: unknown) => Object.defineProperty(navigator, 'vibrate', { value, configurable: true })
+
+beforeEach(() => {
+  window.history.replaceState(null, '', '/settings')
+  setVibrate(() => true)
+})
+afterEach(() => {
+  cleanup()
+  vi.mocked(downloadFile).mockClear()
+})
+
+const shoes = () => [
+  shoeOf('BPT', { id: '00000000-0000-4000-8000-000000000001', status: 'closed' }),
+  shoeOf('PPBb', { id: '00000000-0000-4000-8000-000000000002', status: 'closed' }),
+  shoeOf('B', { id: '00000000-0000-4000-8000-000000000003' }),
+]
+
+function show(options: Parameters<typeof fakeServices>[0] = {}) {
+  const fake = fakeServices(options)
+  render(
+    <ServicesContext value={fake.services}>
+      <ToastProvider>
+        <SettingsScreen />
+      </ToastProvider>
+    </ServicesContext>,
+  )
+  return { ...fake, user: userEvent.setup() }
+}
+const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
+const ready = () => waitFor(() => expect(button('전체 내보내기').disabled).toBe(false))
+
+describe('언어와 표시 문자', () => {
+  it('각 언어를 자기 이름으로 보여 주고 바꾸면 바로 모든 문구가 바뀐다', async () => {
+    const { user, settings } = show()
+    for (const name of ['한국어', 'English', '简体中文']) expect(screen.getByRole('radio', { name })).toBeTruthy()
+    await user.click(screen.getByRole('radio', { name: '简体中文' }))
+    expect(settings.getSnapshot().locale).toBe('zh-Hans')
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('设置')
+    expect(screen.getByRole('switch', { name: /左手布局/ })).toBeTruthy()
+    expect(screen.getByRole('radio', { name: '한국어' })).toBeTruthy()
+    expect(document.documentElement.lang).toBe('zh-Hans')
+  })
+
+  it('표시 문자는 언어와 별개다', async () => {
+    const { user, settings } = show()
+    await user.click(screen.getByRole('radio', { name: '庄 / 闲 / 和' }))
+    expect(settings.getSnapshot()).toMatchObject({ markStyle: 'hanzi', locale: 'ko' })
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('설정')
+  })
+})
+
+describe('입력', () => {
+  it.each([
+    ['진동', 'haptics'],
+    ['왼손 배치', 'leftHanded'],
+    ['키보드 단축키', 'shortcutsEnabled'],
+  ] as const)('%s 스위치를 키보드로 켜고 끈다', async (name, key) => {
+    const { user, settings } = show()
+    const toggle = screen.getByRole('switch', { name: new RegExp(name) })
+    const before = settings.getSnapshot()[key]
+    expect(toggle.getAttribute('aria-checked')).toBe(String(before))
+    toggle.focus()
+    await user.keyboard(' ')
+    expect(settings.getSnapshot()[key]).toBe(!before)
+    expect(toggle.getAttribute('aria-checked')).toBe(String(!before))
+  })
+
+  it('진동을 지원하지 않는 기기에서는 진동을 숨긴다', () => {
+    setVibrate(undefined)
+    show()
+    expect(screen.queryByRole('switch', { name: /진동/ })).toBeNull()
+    expect(screen.getByRole('switch', { name: /왼손 배치/ })).toBeTruthy()
+  })
+})
+
+describe('전체 내보내기', () => {
+  it('모든 슈와 판을 JSON 파일 하나로 저장한다', async () => {
+    const { user } = show({ shoes: shoes() })
+    await ready()
+    await user.click(button('전체 내보내기'))
+    expect(downloadFile).toHaveBeenCalledTimes(1)
+    const [name, content, type] = vi.mocked(downloadFile).mock.calls[0]!
+    expect(name).toMatch(/\.json$/)
+    expect(type).toBe('application/json')
+    const parsed = parseShoeExport(content)
+    expect(parsed.ok && parsed.value.map((shoe) => shoe.rounds.length).sort()).toEqual([1, 3, 3])
+  })
+
+  it('아직 저장하지 못한 현재 슈의 판도 들어간다', async () => {
+    const unsaved = shoeOf('BBBB', { id: '00000000-0000-4000-8000-000000000003' })
+    const { user } = show({ shoes: shoes(), recorder: { shoe: unsaved } })
+    await ready()
+    await user.click(button('전체 내보내기'))
+    const parsed = parseShoeExport(vi.mocked(downloadFile).mock.calls[0]![1])
+    expect(parsed.ok && parsed.value.map((shoe) => shoe.rounds.length).sort()).toEqual([3, 3, 4])
+  })
+
+  it('슈가 없으면 누를 수 없고 이유를 알린다', async () => {
+    show()
+    expect(await screen.findByText('내보낼 슈가 없어요.')).toBeTruthy()
+    const exporter = button('전체 내보내기')
+    expect(exporter.disabled).toBe(true)
+    expect(document.getElementById(exporter.getAttribute('aria-describedby')!)?.textContent).toBe('내보낼 슈가 없어요.')
+  })
+})
+
+describe('기기 기록 삭제', () => {
+  it('삭제할 슈 수와 되돌릴 수 없음을 보여 주고 확인해야 지운다', async () => {
+    const { user, currentShoes, settings } = show({ shoes: shoes(), settings: { markStyle: 'hanzi' } })
+    await ready()
+    await user.click(button('기기 기록 삭제'))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog.textContent).toContain('슈 3개')
+    expect(dialog.textContent).toContain('되돌릴 수 없어요')
+    await user.click(within(dialog).getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(currentShoes()).toHaveLength(3)
+
+    await user.click(button('기기 기록 삭제'))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }))
+    expect(currentShoes()).toHaveLength(0)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText('기기 기록을 삭제했어요')).toBeTruthy()
+    expect(settings.getSnapshot()).toMatchObject({ markStyle: 'hanzi', locale: 'ko' })
+    expect(await screen.findByText('내보낼 슈가 없어요.')).toBeTruthy()
+  })
+
+  it('실패하면 지워진 것처럼 보이지 않는다', async () => {
+    const { user, services, currentShoes } = show({ shoes: shoes() })
+    services.clearDevice = () => Promise.reject(new Error('quota'))
+    await ready()
+    await user.click(button('기기 기록 삭제'))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }))
+    expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent).toContain('삭제하지 못했어요')
+    expect(screen.queryByText('기기 기록을 삭제했어요')).toBeNull()
+    expect(currentShoes()).toHaveLength(3)
+  })
+
+  it('기록 권한이 없는 탭에서는 막는다', async () => {
+    const { user } = show({ shoes: shoes(), device: { isWriter: false } })
+    await ready()
+    expect(button('기기 기록 삭제').disabled).toBe(true)
+    expect(screen.getByText('다른 탭에서 기록 중이라 이 탭에서는 삭제할 수 없어요.')).toBeTruthy()
+    await user.click(button('여기서 기록하기'))
+    expect(button('기기 기록 삭제').disabled).toBe(false)
+  })
+})
+
+describe('링크', () => {
+  it('안내와 약관, 개인정보처리방침으로 가고 계정과 자동 인식은 숨긴다', () => {
+    show()
+    const list = screen.getByRole('navigation', { name: '안내와 계정' })
+    expect(within(list).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/about', '/terms', '/privacy'])
+    expect(features.account).toBe(false)
+    expect(document.querySelector('a[href="/capture"], a[href="/account"]')).toBeNull()
+  })
+})
