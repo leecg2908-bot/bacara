@@ -1,0 +1,181 @@
+/* 비율이 보이는 부분의 화소 비율과 같아 그림이 늘어나지 않는다. */
+.screen-view {
+  --ratio: 1.7778;
+
+  position: relative;
+  width: min(100%, 70dvh * var(--ratio));
+  aspect-ratio: var(--ratio);
+  margin: 0 auto;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.screen-view video {
+  position: absolute;
+  max-width: none;
+  object-fit: fill;
+}
+
+.region-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.region-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  /* 버튼이 나중에 나타나도 그림이 밀리지 않게 한다. */
+  min-height: var(--touch);
+}
+
+.region-status {
+  min-height: 1.5em;
+}
+
+.region-frame {
+  --left: 0%;
+  --top: 0%;
+  --right: 100%;
+  --bottom: 100%;
+
+  position: absolute;
+  inset: 0;
+}
+
+.region-grid {
+  position: absolute;
+  left: var(--left);
+  top: var(--top);
+  width: calc(var(--right) - var(--left));
+  height: calc(var(--bottom) - var(--top));
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* 밝은 화면에서도 어두운 화면에서도 보이도록 어두운 선 위에 밝은 선을 겹친다. */
+.region-under,
+.region-line {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.region-line {
+  stroke: var(--accent);
+  stroke-width: 1;
+}
+
+.region-cells {
+  --cell: 13;
+}
+
+.region-cells .region-under {
+  stroke-width: calc(var(--cell) * 0.18);
+  vector-effect: none;
+}
+
+.region-cells .region-line {
+  stroke-width: calc(var(--cell) * 0.06);
+  vector-effect: none;
+}
+
+/* 손잡이는 영역의 모서리 바깥에 놓는다. 자리가 모자라면 상자 안으로 민다. */
+.region-handle {
+  --x: var(--left);
+  --y: var(--top);
+  --shift-x: calc(-1 * var(--touch));
+  --shift-y: calc(-1 * var(--touch));
+
+  position: absolute;
+  left: clamp(0px, var(--x) + var(--shift-x), 100% - var(--touch));
+  top: clamp(0px, var(--y) + var(--shift-y), 100% - var(--touch));
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.region-handle:is([data-handle='topRight'], [data-handle='bottomRight']) {
+  --x: var(--right);
+  --shift-x: 0px;
+}
+
+.region-handle:is([data-handle='bottomLeft'], [data-handle='bottomRight']) {
+  --y: var(--bottom);
+  --shift-y: 0px;
+}
+
+.region-handle:is([data-handle='topRight'], [data-handle='bottomLeft']) {
+  cursor: nesw-resize;
+}
+
+.region-handle[data-handle='move'] {
+  left: calc((var(--left) + var(--right)) / 2);
+  top: calc((var(--top) + var(--bottom)) / 2);
+  width: max(var(--touch), var(--right) - var(--left));
+  height: max(var(--touch), var(--bottom) - var(--top));
+  border-radius: 0;
+  transform: translate(-50%, -50%);
+  cursor: move;
+}
+
+.region-handle:focus-visible {
+  outline-offset: -2px;
+}
+
+/* 영역의 테두리와 붙으면 초점이 온 줄 모른다. */
+.region-handle[data-handle='move']:focus-visible {
+  outline-offset: -7px;
+}
+
+.region-corner {
+  --x: var(--left);
+  --y: var(--top);
+  --shift-x: -4px;
+  --shift-y: -4px;
+
+  position: absolute;
+  left: clamp(0px, var(--x) + var(--shift-x), 100% - 20px);
+  top: clamp(0px, var(--y) + var(--shift-y), 100% - 20px);
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}
+
+.region-corner .region-under {
+  stroke-width: 5;
+}
+
+.region-corner .region-line {
+  stroke-width: 3;
+}
+
+.region-corner:is([data-corner='topRight'], [data-corner='bottomRight']) {
+  --x: var(--right);
+  --shift-x: -16px;
+}
+
+.region-corner:is([data-corner='bottomLeft'], [data-corner='bottomRight']) {
+  --y: var(--bottom);
+  --shift-y: -16px;
+}
+
+.region-corner[data-corner='topRight'] {
+  rotate: 90deg;
+}
+
+.region-corner[data-corner='bottomRight'] {
+  rotate: 180deg;
+}
+
+.region-corner[data-corner='bottomLeft'] {
+  rotate: 270deg;
+}
