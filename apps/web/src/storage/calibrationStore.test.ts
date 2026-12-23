@@ -81,6 +81,13 @@ describe('화면 영역 저장', () => {
     expect(store.getSnapshot()).toEqual([])
   })
 
+  it('자동으로 찾은 영역이 화면 끝을 조금 넘어도 다시 읽는다', async () => {
+    const { make } = await setup()
+    const region = { x: -0.002, y: 0.5, width: 1.004, height: 0.2 }
+    await (await make()).save(area({ region }))
+    expect((await make()).getSnapshot().map((one) => one.region)).toEqual([region])
+  })
+
   it('형식이 맞지 않는 저장 값은 버린다', async () => {
     const { db, make } = await setup()
     await transact(db, ['calibrations'], 'readwrite', async (tx) => {

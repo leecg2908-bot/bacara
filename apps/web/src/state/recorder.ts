@@ -45,7 +45,7 @@ const sameRounds = (a: readonly Readonly<Round>[], b: readonly Readonly<Round>[]
   JSON.stringify(encodeRounds(a)) === JSON.stringify(encodeRounds(b))
 
 /** 같은 슈이거나, 동기화가 충돌을 피해 옮긴 사본 */
-const isSameRecord = (mine: Shoe, stored: Shoe) => stored.id === mine.id || stored.conflictOf === mine.id
+export const isSameRecord = (mine: Shoe, stored: Shoe) => stored.id === mine.id || stored.conflictOf === mine.id
 
 const withLedger = (shoe: Shoe, ledger: LedgerState): Shoe => ({ ...shoe, rounds: ledger.rounds as Round[] })
 

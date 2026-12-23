@@ -1,4 +1,5 @@
 // 맞춘 로드 판 영역을 저장한다 (DB 설계 6장). 화면 크기에 대한 비율이라 창 크기가 바뀌어도 같은 곳을 가리킨다.
+import { MAX_OUTSIDE } from '@scoreboard/vision'
 import type { Calibration } from '@scoreboard/vision'
 import type { CalibrationStore } from '../state/types.ts'
 import { createValue } from '../state/value.ts'
@@ -24,23 +25,15 @@ const MAX_SAVED = 10
 /** 창 크기를 조금 바꾼 정도는 같은 비율로 본다. */
 const RATIO_TOLERANCE = 0.02
 
-const isShare = (value: unknown) => typeof value === 'number' && value >= 0 && value <= 1
-const isLength = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0
+const isLength = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0
+/** 자동으로 찾은 영역은 화면 끝을 조금 넘을 수 있다. 비율을 더할 때 생기는 소수 오차도 넘어간다. */
+const isInside = (start: unknown, length: unknown) =>
+  typeof start === 'number' && isLength(length) && start >= -MAX_OUTSIDE - 1e-6 && start + length <= 1 + MAX_OUTSIDE + 1e-6
 
 function isCalibration(value: unknown): value is Calibration {
   const { id, profileId, region, sourceSize, savedAt } = value as Partial<Calibration>
   if (typeof id !== 'string' || typeof profileId !== 'string' || typeof savedAt !== 'number' || !region || !sourceSize) return false
-  const { x, y, width, height } = region
-  return (
-    [x, y, width, height].every(isShare) &&
-    width > 0 &&
-    height > 0 &&
-    // 비율을 더할 때 생기는 소수 오차는 넘어간다.
-    x + width <= 1 + 1e-6 &&
-    y + height <= 1 + 1e-6 &&
-    isLength(sourceSize.width) &&
-    isLength(sourceSize.height)
-  )
+  return isInside(region.x, region.width) && isInside(region.y, region.height) && isLength(sourceSize.width) && isLength(sourceSize.height)
 }
 
 const fits = (one: Calibration, profileId: string, { width, height }: Size) =>

@@ -10,8 +10,11 @@ export function CaptureAlerts() {
   const { capture, settings } = useServices()
   const toast = useToast()
 
-  const tellNewShoe = useEffectEvent((undo: () => Promise<void>) => toast.show({ message: t.board.newShoe.started, onUndo: () => void undo() }))
-  useEffect(() => capture.onNewShoe((undo) => tellNewShoe(undo)), [capture])
+  const tellNewShoe = useEffectEvent((undo: () => Promise<void>, mayMissRounds: boolean) => {
+    const { started, startedMissing } = t.board.newShoe
+    toast.show({ message: mayMissRounds ? startedMissing : started, onUndo: () => void undo(), auto: true })
+  })
+  useEffect(() => capture.onNewShoe((undo, mayMissRounds) => tellNewShoe(undo, mayMissRounds)), [capture])
 
   useEffect(() => {
     let previous = capture.getSnapshot().state

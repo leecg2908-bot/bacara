@@ -19,7 +19,7 @@ export function fakeCapture(options: FakeCaptureOptions, store: Store) {
   const session = store<FakeSession>({ ...IDLE, ...options.capture })
   const calibrations = store<readonly Calibration[]>(options.calibrations ?? [])
   const profiles = store<readonly ScreenProfile[]>(options.profiles ?? SCREEN_PROFILES)
-  const newShoeListeners = new Set<(undo: () => Promise<void>) => void>()
+  const newShoeListeners = new Set<Parameters<CaptureService['onNewShoe']>[0]>()
   let savedAreas = 0
   const patch = (value: Partial<FakeSession>) => session.set({ ...session.getSnapshot(), ...value })
   const start = async () => {
@@ -44,7 +44,8 @@ export function fakeCapture(options: FakeCaptureOptions, store: Store) {
       if (!board) return
       const others = board.cells.filter((cell) => cell.col !== fix.col || cell.row !== fix.row)
       const cells: BoardSnapshot['cells'] = fix.winner ? [...others, { ...fix, winner: fix.winner, confidence: 1 }] : others
-      patch({ board: { ...board, cells, minConfidence: lowestConfidence({ ...board, cells }) } })
+      const covered = board.covered.filter((cell) => cell.col !== fix.col || cell.row !== fix.row)
+      patch({ board: { ...board, cells, covered, minConfidence: lowestConfidence({ cells, covered }) } })
     },
     confirmBoard: start,
     resolveHold: start,
@@ -67,6 +68,7 @@ export function fakeCapture(options: FakeCaptureOptions, store: Store) {
     session,
     profiles,
     /** 자동 인식이 새 슈를 시작했을 때처럼 알린다. */
-    announceNewShoe: (undo: () => Promise<void> = async () => {}) => newShoeListeners.forEach((listener) => listener(undo)),
+    announceNewShoe: (undo: () => Promise<void> = async () => {}, mayMissRounds = false) =>
+      newShoeListeners.forEach((listener) => listener(undo, mayMissRounds)),
   }
 }

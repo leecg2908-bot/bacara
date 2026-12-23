@@ -149,8 +149,11 @@ export interface CaptureService extends Readable<CaptureSession<MediaStream>> {
   resolveHold(choice: HoldChoice): Promise<CaptureError | null>
   /** 공유를 끝내고 수동 입력으로 돌아간다. */
   stop(): void
-  /** 자동 인식이 새 슈를 시작했을 때 부른다. undo는 이전 슈로 돌아간다. */
-  onNewShoe(listener: (undo: () => Promise<void>) => void): Unsubscribe
+  /**
+   * 자동 인식이 새 슈를 시작했을 때 부른다. undo는 이전 슈로 돌아간다.
+   * mayMissRounds는 확인 요청에 답하지 않은 채 넘어가서 이전 슈에 빠진 판이 있을 수 있다는 뜻이다.
+   */
+  onNewShoe(listener: (undo: () => Promise<void>, mayMissRounds: boolean) => void): Unsubscribe
 }
 
 export interface Services {

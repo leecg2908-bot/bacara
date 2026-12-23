@@ -88,4 +88,30 @@ describe('고친 칸', () => {
     fixes.apply(boardOf(''))
     expect(fixes.has({ col: 1, row: 1 })).toBe(false)
   })
+
+  it('판 수는 그대로인데 칸만 사라지면 어두운 창에 가려진 것이므로 잊지 않는다', () => {
+    const fixes = createCellFixes()
+    const wrong = misread(boardOf('BPPB'), 1, 1, 'banker')
+    fixes.add(fix({ col: 1, row: 1 }), wrong)
+    fixes.apply({ ...wrong, cells: [] })
+    fixes.apply({ ...wrong, cells: wrong.cells.slice(0, 1) })
+    expect(cellAt(fixes.apply(wrong), 1, 1)?.winner).toBe('player')
+  })
+
+  it('판이 늘어난 뒤에 새 슈가 나오면, 고칠 때보다 판이 많아도 잊는다', () => {
+    const fixes = createCellFixes()
+    fixes.add(fix({ col: 1, row: 1 }), misread(boardOf('BPPBB'), 1, 1, 'banker'))
+    fixes.apply(misread(boardOf('BPPBBPPPBB'), 1, 1, 'banker'))
+    fixes.apply(boardOf('TTTTTTB'))
+    expect(fixes.has({ col: 1, row: 1 })).toBe(false)
+  })
+
+  it('다른 자리를 읽어 보는 동안에는 맞지 않아도 잊지 않는다', () => {
+    const fixes = createCellFixes()
+    const wrong = misread(boardOf('BPPB'), 1, 1, 'banker')
+    fixes.add(fix({ col: 1, row: 1 }), wrong)
+    expect(fixes.apply(boardOf('PBPBPBPB'), true)).toEqual(boardOf('PBPBPBPB'))
+    expect(fixes.apply(boardOf(''), true)).toEqual(boardOf(''))
+    expect(cellAt(fixes.apply(wrong), 1, 1)?.winner).toBe('player')
+  })
 })
