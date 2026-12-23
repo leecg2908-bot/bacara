@@ -102,6 +102,19 @@ test('확인 요청 알림: 화면과 기록이 달라지면 알리고, 누르�
   await expect(page.getByRole('heading', { level: 1, name: '기록판' })).toBeAttached()
 })
 
+test('새 슈가 저절로 시작돼도 두 창에서 쓰던 버튼에 초점이 남는다', async ({ page }) => {
+  test.slow()
+  const screen = await fakeScreenShare(page)
+  await openBoard(page)
+  await startRecording(page, screen, 'BPPTB')
+  const floating = await openFloating(page)
+  const bankers = [page, floating].map((window) => button(window, '뱅커'))
+  for (const banker of bankers) await banker.focus()
+  await screen.show('')
+  await expect(page.getByText('새 슈를 시작했어요', { exact: true })).toBeVisible({ timeout: 15_000 })
+  for (const banker of bankers) await expect(banker).toBeFocused()
+})
+
 test('기록판을 닫음: 떠 있는 창도 닫히고 기록은 저장되어 있다', async ({ page, context }) => {
   await openBoard(page)
   const floating = await openFloating(page)

@@ -59,7 +59,7 @@ describe('Field Coverage', () => {
   })
 
   it('shoes: 읽은 판을 지금 슈에 이어 붙인다', async () => {
-    expect(needs('shoes')).toEqual(['id', 'title'])
+    expect(needs('shoes')).toEqual(['id', 'rounds'])
     const app = await openApp('/capture', { mine: 'BP' })
     const { shoe } = app.services.recorder.getSnapshot()
     for (const field of needs('shoes')) expect(shoe).toHaveProperty(field)

@@ -127,8 +127,9 @@ test('검은 화면: 읽을 수 없다고 알리고 영역 맞추기로 넘어�
   await expectNoHorizontalOverflow(page)
   await expectAccessible(page)
 
-  await screen.show('BPP')
+  // 화면이 보이기 시작하면 다음 단계로 넘어가 이 버튼이 사라지므로 먼저 누른다.
   await button(page, '다른 화면 선택').click()
+  await screen.show('BPP')
   await checkResults(page)
   await expect(title(page, '화면에서 3판을 읽었어요')).toBeVisible()
 })
@@ -220,6 +221,13 @@ test('위치 맞추기: 모서리를 방향키로 옮기고, 자동으로 맞추
   const found = await corner.getAttribute('aria-label')
   const x = Number(/가로 (\d+)px/.exec(found ?? '')?.[1])
   expect(x).toBeGreaterThan(300)
+  // 그림이 작아져도 손잡이는 손가락으로 누를 수 있어야 한다.
+  const handles = page.locator('.region-handle')
+  await expect(handles).toHaveCount(5)
+  for (const handle of await handles.all()) {
+    const box = await handle.boundingBox()
+    expect(Math.min(box?.width ?? 0, box?.height ?? 0), (await handle.getAttribute('data-handle')) ?? '').toBeGreaterThanOrEqual(44)
+  }
   await corner.focus()
   await page.keyboard.press('Shift+ArrowLeft')
   await expect(corner).toHaveAccessibleName(new RegExp(`가로 ${x - 10}px`))
@@ -271,4 +279,106 @@ test('키보드만으로 연결하고, 확인 요청에 답하고, 자동 인식
   expect(await recorded(page)).toBe('BPBB')
   await press(button(page, '자동 인식 끄기'))
   await expect(button(page, '자동 인식 시작')).toBeVisible()
+})
+
+test('밝은 화면 위에서도 모서리 손잡이의 초점이 보인다', async ({ page }) => {
+  const screen = await fakeScreenShare(page, '#fff')
+  await openBoard(page)
+  await pickScreen(page, screen, 'BPPTB')
+  await expect(page.getByText('로드 판이 읽혀요')).toBeVisible()
+
+  for (const name of [/^왼쪽 위 모서리/, /^오른쪽 아래 모서리/]) {
+    const corner = page.getByRole('button', { name })
+    // 마우스를 쓴 뒤에 focus()만 하면 초점 표시가 그려지지 않는다.
+    await corner.focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    await expect(corner).toBeFocused()
+    const box = (await corner.boundingBox())!
+    const focused = await page.screenshot({ clip: box, scale: 'css' })
+    await corner.blur()
+    const blurred = await page.screenshot({ clip: box, scale: 'css' })
+    expect(await clearPixels(page, blurred, focused), String(name)).toBeGreaterThan(150)
+  }
+})
+
+/** 두 그림에서 색의 대비가 3 이상으로 바뀐 화소 수 */
+function clearPixels(page: Page, before: Buffer, after: Buffer) {
+  return page.evaluate(
+    async (pictures) => {
+      const [first, second] = await Promise.all(
+        pictures.map(async (text) => {
+          const bytes = Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0))
+          const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+          const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!
+          context.drawImage(image, 0, 0)
+          return context.getImageData(0, 0, image.width, image.height).data
+        }),
+      )
+      const light = (data: Uint8ClampedArray, at: number) =>
+        [0.2126, 0.7152, 0.0722].reduce((sum, weight, channel) => {
+          const value = data[at + channel]! / 255
+          return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+        }, 0.05)
+      let count = 0
+      for (let at = 0; at < first!.length; at += 4) {
+        const [a, b] = [light(first!, at), light(second!, at)]
+        if (Math.max(a, b) / Math.min(a, b) >= 3) count += 1
+      }
+      return count
+    },
+    [before.toString('base64'), after.toString('base64')],
+  )
+}
+
+test('저장에 실패해 새 슈를 시작하지 못하면 누른 버튼에 초점이 남는다', async ({ page }) => {
+  // 저장 공간이 모자랄 때처럼 쓰는 트랜잭션을 중단시킨다.
+  await page.addInitScript(() => {
+    const original = IDBDatabase.prototype.transaction
+    IDBDatabase.prototype.transaction = function (this: IDBDatabase, ...args: Parameters<typeof original>) {
+      const transaction = original.apply(this, args)
+      if ((window as { failWrites?: boolean }).failWrites && args[1] === 'readwrite') setTimeout(() => transaction.abort())
+      return transaction
+    }
+  })
+  const screen = await fakeScreenShare(page)
+  await openBoard(page)
+  await record(page, 'BPPB')
+  await saved(page)
+  await page.evaluate(() => void ((window as { failWrites?: boolean }).failWrites = true))
+  // 저장하지 못한 판이 남아 있으면 슈를 바꾸지 않는다.
+  await record(page, 'B')
+  await expect(page.getByText('저장 안 됨', { exact: true })).toBeVisible()
+  await pickScreen(page, screen, 'PPBBP')
+  await checkResults(page)
+
+  const start = button(page, '새 슈로 시작')
+  await start.press('Enter')
+  await expect(page.getByRole('alert').filter({ hasText: '저장하지 못해서' })).toBeVisible()
+  await expect(start).toBeFocused()
+})
+
+test('휴대폰 글자 크기 200%: 영어 결과 확인이 옆으로 넘치지 않고, 닫기 버튼이 44px보다 좁아지지 않는다', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', '화면 크기를 직접 정하므로 한 번만 확인한다')
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '200%')))
+  const screen = await fakeScreenShare(page)
+  await page.goto('/')
+  await page.getByRole('radio', { name: 'English' }).check()
+  await page.getByRole('button', { name: /Start$/ }).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await button(page, 'Read from a screen').click()
+  await screen.show('BPPB')
+  await button(page, 'Choose screen').click()
+  await button(page, 'Check results here').click()
+  await expect(page.getByRole('heading', { name: 'Check the results' })).toBeVisible()
+  await expectNoHorizontalOverflow(page)
+
+  await button(page, 'Start automatic recording').click()
+  await expect(page.getByText('Recording automatically', { exact: true })).toBeVisible()
+  await screen.show('BPBB')
+  await button(page, 'Check').click({ timeout: 15_000 })
+  const close = page.getByRole('dialog').locator('.icon-button')
+  await expect(close).toBeVisible()
+  expect((await close.boundingBox())?.width).toBeGreaterThanOrEqual(44)
 })

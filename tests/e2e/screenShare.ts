@@ -18,10 +18,10 @@ interface FakeShare {
 
 export type SharedScreen = Awaited<ReturnType<typeof fakeScreenShare>>
 
-/** page.goto()보다 먼저 부른다. 주소를 새로 열면 show()도 다시 불러야 한다. */
-export async function fakeScreenShare(page: Page) {
+/** page.goto()보다 먼저 부른다. 주소를 새로 열면 show()도 다시 불러야 한다. around는 로드 판 바깥의 색이다. */
+export async function fakeScreenShare(page: Page, around = '#5a5a5a') {
   await page.addInitScript(
-    ({ size, at }) => {
+    ({ size, at, around }) => {
       const canvas = Object.assign(document.createElement('canvas'), size)
       const context = canvas.getContext('2d')
       if (!context) throw new Error('캔버스를 만들 수 없습니다.')
@@ -30,7 +30,7 @@ export async function fakeScreenShare(page: Page) {
       let beat = 0
       // 라이브 영상처럼 계속 바뀌는 부분이 있어야 장면이 이어진다. 그림이 없으면 캡처가 막힌 검은 화면이다.
       setInterval(() => {
-        context.fillStyle = picture ? '#5a5a5a' : '#000'
+        context.fillStyle = picture ? around : '#000'
         context.fillRect(0, 0, size.width, size.height)
         if (!picture) return
         context.putImageData(picture, at.x, at.y)
@@ -58,7 +58,7 @@ export async function fakeScreenShare(page: Page) {
         return stream
       }
     },
-    { size: SIZE, at: PANEL_AT },
+    { size: SIZE, at: PANEL_AT, around },
   )
   const tell = (name: keyof FakeShare, value: unknown) =>
     page.evaluate(

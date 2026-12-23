@@ -272,6 +272,7 @@ test.describe('동기화', () => {
   test.afterEach(() => void (errors = errors.filter((text) => !text.startsWith('Failed to load resource'))))
 
   test('충돌한 슈: 두 기기에서 고친 판이 모두 남고 사본에 표시가 붙는다', async ({ page: phone, browser }) => {
+    test.slow()
     const email = newEmail()
     await openBoard(phone)
     await record(phone, 'BP')

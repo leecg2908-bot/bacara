@@ -244,6 +244,17 @@ test('입력 설정은 바로 저장되고 새로고침해도 남는다', async 
   for (const [index, name] of names.entries()) await expect(page.getByRole('switch', { name })).toBeChecked({ checked: expected[index]! })
 })
 
+test('고대비 모드에서도 스위치의 켬과 끔이 다르게 보인다', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' })
+  await seed(page, [])
+  const toggle = page.getByRole('switch', { name: '왼손 배치' })
+  const track = toggle.locator('.switch-track')
+  const off = await track.screenshot({ animations: 'disabled' })
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  expect((await track.screenshot({ animations: 'disabled' })).equals(off)).toBe(false)
+})
+
 test('두 탭의 설정이 함께 바뀐다', async ({ page, context }) => {
   await seed(page, [])
   const other = await context.newPage()

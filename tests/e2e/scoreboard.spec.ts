@@ -241,6 +241,31 @@ test('80판인 슈에서 누른 뒤 100ms 안에 모든 로드와 問路를 갱�
   console.log(`[${info.project.name}] CPU 4배 제한, 90판부터 10회(참고): ${describe(await samples())}`)
 })
 
+/** 다른 판의 테두리와 바로 바깥의 실제로 그려진 색 대비 */
+async function outlineContrast(strip: Locator) {
+  const x = await strip.evaluate((element) => element.querySelector('[data-differs]')!.getBoundingClientRect().left - element.getBoundingClientRect().left)
+  const picture = (await strip.screenshot({ scale: 'css' })).toString('base64')
+  return strip.page().evaluate(
+    async ([data, left]) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${data}`
+      await image.decode()
+      const context = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!
+      context.drawImage(image, 0, 0)
+      const luminance = (at: number) => {
+        const [r = 0, g = 0, b = 0] = [...context.getImageData(at, Math.floor(image.height / 2), 1, 1).data].map((value) => {
+          const part = value / 255
+          return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      const [low = 0, high = 0] = [luminance(Math.round(left) + 1), luminance(Math.round(left) - 1)].sort((a, b) => a - b)
+      return (high + 0.05) / (low + 0.05)
+    },
+    [picture, x] as const,
+  )
+}
+
 test('화면과 기록이 다르면 멈춤: 3번째 판만 강조하고, 화면대로 고치면 이어서 기록하며 되돌릴 수 있다', async ({ page }) => {
   test.slow()
   const screen = await fakeScreenShare(page)
@@ -265,6 +290,10 @@ test('화면과 기록이 다르면 멈춤: 3번째 판만 강조하고, 화면�
   await expectNoHorizontalOverflow(page)
   await expectAccessible(page)
 
+  await page.emulateMedia({ forcedColors: 'active', colorScheme: 'dark' })
+  expect(await outlineContrast(panel.locator('.bead-strip').first()), '고대비의 테두리 대비').toBeGreaterThanOrEqual(3)
+  await page.emulateMedia({ forcedColors: 'none' })
+
   await panel.getByRole('button', { name: '화면대로 고치기' }).click()
   await expect(panel).toBeHidden()
   await tracking(page)
@@ -281,6 +310,64 @@ test('화면과 기록이 다르면 멈춤: 3번째 판만 강조하고, 화면�
   await undo.click()
   await saved(page)
   expect(letters((await storedShoes(page))[0])).toBe('BPPTB')
+})
+
+test('아래로 내려 보던 중에 멈춰도 확인하기가 보이고, 낮은 창에서는 로드를 가리지 않는다', async ({ page }) => {
+  test.slow()
+  const screen = await fakeScreenShare(page)
+  await openBoard(page)
+  await startRecording(page, screen, 'BPPTB')
+  await page.setViewportSize({ width: 960, height: 540 })
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await screen.show('BPBTB')
+  const review = page.getByRole('region', { name: '자동 인식' }).getByRole('button', { name: '확인하기' })
+  await expect(review).toBeAttached({ timeout: 15_000 })
+  await expect(review).toBeInViewport({ ratio: 1 })
+
+  // 아래에서 Shift+Tab으로 올라올 때 초점이 붙은 상태 줄 뒤로 숨지 않는다. focus()는 가운데로 옮겨 주어 이 문제를 감춘다.
+  await button(page, '새 슈').focus()
+  const passed: string[] = []
+  const covered: string[] = []
+  for (let count = 0; count < 40; count += 1) {
+    await page.keyboard.press('Shift+Tab')
+    const seen = await page.evaluate(() => {
+      const [focused, bar] = [document.activeElement!, document.querySelector('.capture-bar')!]
+      if (bar.contains(focused)) return null
+      return { name: focused.getAttribute('aria-label') ?? focused.textContent, isCovered: focused.getBoundingClientRect().top < bar.getBoundingClientRect().bottom - 1 }
+    })
+    if (!seen) break
+    passed.push(seen.name)
+    if (seen.isCovered) covered.push(seen.name)
+  }
+  expect(passed.length).toBeGreaterThan(5)
+  expect(covered, '상태 줄 뒤로 숨은 초점').toEqual([])
+
+  await page.setViewportSize({ width: 320, height: 340 })
+  const isShown = await road(page, '대로').evaluate((element) => {
+    element.scrollIntoView({ block: 'start' })
+    const box = element.getBoundingClientRect()
+    return element.contains(document.elementFromPoint(box.x + box.width / 2, box.top + 3))
+  })
+  expect(isShown, '상태 줄에 덮이지 않은 대로').toBe(true)
+})
+
+test('다른 화면에 있어도 자동 기록이 멈추면 알리고, 확인 요청을 바로 연다', async ({ page }) => {
+  test.slow()
+  const screen = await fakeScreenShare(page)
+  await openBoard(page)
+  await startRecording(page, screen, 'BPPTB')
+  await page.getByRole('link', { name: '설정', exact: true }).filter({ visible: true }).or(button(page, '메뉴 열기')).first().click()
+  if (await button(page, '메뉴 닫기').isVisible()) await page.getByRole('link', { name: '설정', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1, name: '설정' })).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await screen.show('BPBTB')
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('확인이 필요해요', { timeout: 15_000 })
+  await expect(alert.getByRole('link', { name: '확인하기' }), '아래로 내려 보던 중에도 보임').toBeInViewport({ ratio: 1 })
+  await expectNoHorizontalOverflow(page)
+  await expectAccessible(page)
+  await alert.getByRole('link', { name: '확인하기' }).click()
+  await expect(page.getByRole('dialog', { name: '확인이 필요해요' })).toBeVisible()
 })
 
 test('자동 기록 중에도 직접 입력할 수 있고, 화면에 같은 판이 나오면 두 번 적지 않는다', async ({ page }) => {
@@ -359,6 +446,27 @@ test.describe('저장 실패를 숨기지 않음', () => {
     await record(page, 'B')
     await expect(page.getByRole('alert')).toBeVisible()
     await expectAccessible(page)
+  })
+
+  test('확인 요청에서 저장하지 못하면 누른 버튼에서 바로 다시 누를 수 있다', async ({ page }) => {
+    test.slow()
+    const screen = await fakeScreenShare(page)
+    await openBoard(page)
+    await startRecording(page, screen, 'BPPTB')
+    await screen.show('BPBTB')
+    await expect(button(page, '확인하기')).toBeVisible({ timeout: 15_000 })
+    // 저장하지 못한 판이 남아 있으면 새 슈로 바꾸지 않는다.
+    await setQuota(page, true)
+    await record(page, 'B')
+    await button(page, '확인하기').click()
+    const panel = page.getByRole('dialog', { name: '확인이 필요해요' })
+    const newShoe = panel.getByRole('button', { name: '새 슈 시작' })
+    await expect(panel).toBeVisible()
+    await newShoe.focus()
+    await expect(newShoe).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(panel.getByRole('alert')).toContainText('저장하지 못해서')
+    await expect(newShoe).toBeFocused()
   })
 
   test('첫 판부터 저장할 수 없어도 화면에 남고, 공간이 생기면 저장한다', async ({ page }) => {
@@ -575,6 +683,23 @@ test('맨 아래까지 내려도 입력 버튼은 제자리에 있고 바닥글�
     const end = await box(footer)
     expect(end.y + end.height, `${width}px`).toBeLessThanOrEqual(after.y)
   }
+})
+
+test('400%로 확대한 낮은 창에서는 입력 패널이 로드를 덮지 않고, 가로로 든 휴대폰에서는 아래에 고정한다', async ({ page }) => {
+  await openBoard(page)
+  await record(page, 'BPP')
+  await page.setViewportSize({ width: 320, height: 256 })
+  const bigRoad = road(page, '대로')
+  await bigRoad.evaluate((element) => element.scrollIntoView({ block: 'end' }))
+  expect(
+    await bigRoad.evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.bottom - 3))
+    }),
+  ).toBe(true)
+
+  await page.setViewportSize({ width: 802, height: 293 })
+  await expect(page.locator('.input-panel')).toHaveCSS('position', 'fixed')
 })
 
 test('초점을 입력 버튼으로 옮겨도 화면이 튀지 않는다', async ({ page }) => {
