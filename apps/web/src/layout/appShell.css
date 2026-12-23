@@ -1,5 +1,7 @@
 .shell {
   display: grid;
+  /* 글자를 크게 키워도 내용이 화면 폭을 넓히지 못하게 한다. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   min-height: 100dvh;
 }
@@ -36,6 +38,7 @@
 
 .shell-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-4);
   width: 100%;

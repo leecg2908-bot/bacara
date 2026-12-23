@@ -7,7 +7,14 @@
   white-space: nowrap;
 }
 
-.board-shoe {
+/* 자리가 모자라면 이름만 줄인다. 판 수와 저장 상태는 항상 보인다. */
+.board-status > * {
+  flex: none;
+}
+
+.board-status > .board-shoe {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -24,6 +31,7 @@
 
 .board {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   min-width: 0;
 }
@@ -31,6 +39,7 @@
 .board-roads {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   min-width: 0;
 }
@@ -75,12 +84,13 @@
 }
 
 .input-options {
-  display: grid;
-  grid-template-columns: repeat(3, auto);
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 .input-options .button {
+  flex: 1 1 auto;
   padding: 0 var(--space-2);
 }
 
@@ -149,11 +159,12 @@
 /* 휴대폰과 태블릿은 입력 패널을 화면 아래에 붙인다. */
 @media (width <= 1024px) {
   .shell-board {
-    --bottom-bar: 140px;
+    /* 글자를 키우면 패널도 높아지므로 rem으로 적는다. */
+    --bottom-bar: 8.75rem;
   }
 
   html:has(.shell-board) {
-    scroll-padding-bottom: 140px;
+    scroll-padding-bottom: 8.75rem;
   }
 
   .shell-board .shell-main {
