@@ -1,5 +1,5 @@
 // 화면 테스트와 데모에서 쓰는 가짜 자동 인식. 상태를 바로 넣고, 누른 결과는 다음 상태로만 옮긴다.
-import { SCREEN_PROFILES } from '@scoreboard/vision'
+import { SCREEN_PROFILES, lowestConfidence } from '@scoreboard/vision'
 import type { BoardSnapshot, Calibration, CaptureSession, ScreenProfile } from '@scoreboard/vision'
 import type { CaptureService, CalibrationStore, ProfileStore, Readable } from '../state/types.ts'
 
@@ -44,7 +44,7 @@ export function fakeCapture(options: FakeCaptureOptions, store: Store) {
       if (!board) return
       const others = board.cells.filter((cell) => cell.col !== fix.col || cell.row !== fix.row)
       const cells: BoardSnapshot['cells'] = fix.winner ? [...others, { ...fix, winner: fix.winner, confidence: 1 }] : others
-      patch({ board: { ...board, cells } })
+      patch({ board: { ...board, cells, minConfidence: lowestConfidence({ ...board, cells }) } })
     },
     confirmBoard: start,
     resolveHold: start,

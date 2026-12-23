@@ -107,7 +107,15 @@ describe('믿을 수 없는 화면', () => {
     expect(read('', { cover: { x: x + 5 * step, y: y + 5, width: step, height: 4, color: green } }).minConfidence).toBeLessThan(0.9)
   })
 
-  it('빈칸만 가려도 신뢰도가 낮다', () => {
-    expect(read(CODE, { cover: { x: 480, y: 60, width: 40, height: 40, color: [120, 120, 120] } }).minConfidence).toBeLessThan(0.6)
+  it('빈칸만 가려도 신뢰도가 낮고, 가려진 자리를 알려 준다', () => {
+    const { cells, covered, minConfidence } = read(CODE, { cover: { x: 480, y: 60, width: 40, height: 40, color: [120, 120, 120] } })
+    expect(minConfidence).toBeLessThan(0.6)
+    expect(minConfidence).toBe(Math.min(...covered.map((cell) => cell.confidence)))
+    // 판을 놓은 칸이나 멀쩡한 빈칸은 들어 있지 않다.
+    const taken = new Set(cells.map(({ col, row }) => `${col}:${row}`))
+    expect(covered.filter(({ col, row }) => taken.has(`${col}:${row}`))).toEqual([])
+    expect(covered.length).toBeGreaterThan(1)
+    expect(covered.length).toBeLessThan(20)
+    expect(read(CODE).covered).toEqual([])
   })
 })

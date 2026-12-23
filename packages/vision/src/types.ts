@@ -106,9 +106,12 @@ export interface BoardCounts {
 /** 한 장면에서 읽은 값. 읽지 못한 검산값은 null이다. */
 export interface BoardSnapshot {
   cells: BoardCell[]
+  /** 빈칸으로 보았지만 바탕이 다 보이지 않는 칸. 무언가에 가려져 판을 놓쳤을 수 있다. */
+  covered: Array<Pick<BoardCell, 'col' | 'row' | 'confidence'>>
   counts: BoardCounts | null
   derived: Record<DerivedRoadName, Array<{ col: number; row: number; color: RoadColor }>> | null
   askRoad: AskRoadResult | null
+  /** cells와 covered에서 가장 낮은 신뢰도 */
   minConfidence: number
 }
 

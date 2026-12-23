@@ -25,6 +25,7 @@ export function look(winners: readonly Winner[], profile = wide): BoardSnapshot 
     counts: { total: stats.roundCount, banker: stats.bankerCount, player: stats.playerCount, tie: stats.tieCount },
     derived: { eye: derived('eye'), small: derived('small'), cockroach: derived('cockroach') },
     askRoad: buildAskRoad(rounds),
+    covered: [],
     minConfidence: 1,
   }
 }

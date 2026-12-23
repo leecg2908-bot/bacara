@@ -1,7 +1,7 @@
 import type { MainWinner } from '@scoreboard/core'
 import { eachPixel, hsvAt, toBox } from './panel.ts'
 import type { Hsv } from './panel.ts'
-import type { BoardCell, ColorRange, FrameImage, PairPosition, ScreenProfile } from './types.ts'
+import type { BoardCell, BoardSnapshot, ColorRange, FrameImage, PairPosition, ScreenProfile } from './types.ts'
 
 export const ROWS = 6
 
@@ -16,16 +16,15 @@ const EMPTY_SHARE = { none: 0.5, sure: 0.9 }
 /** 화면에서 가장 밝은 흰 글자의 밝기. 어두워진 화면은 이 값이 낮다. */
 const SURE_BRIGHTNESS = 0.8
 
-export interface CellReading {
-  cells: BoardCell[]
-  /** 빈칸까지 포함한 가장 낮은 신뢰도 */
-  minConfidence: number
-}
+export type CellReading = Pick<BoardSnapshot, 'cells' | 'covered' | 'minConfidence'>
 
 export const matches = (color: Hsv, range: ColorRange): boolean =>
   color.s >= range.s && color.v >= range.v && Math.abs(((color.h - range.h + 540) % 360) - 180) <= range.tolerance
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value))
+
+export const lowestConfidence = ({ cells, covered }: Pick<BoardSnapshot, 'cells' | 'covered'>): number =>
+  Math.min(1, ...[...cells, ...covered].map(({ confidence }) => confidence))
 
 /** 가장 밝은 흰 글자의 밝기. 집계는 항상 보이므로 화면이 어두워졌는지 재는 기준으로 쓴다. */
 export function brightnessOf(panel: FrameImage, profile: ScreenProfile): number {
@@ -68,11 +67,11 @@ function hasDot(panel: FrameImage, cx: number, cy: number, step: number, positio
 export function readCells(panel: FrameImage, profile: ScreenProfile): CellReading {
   const { palette, pairMarks, columns } = profile
   const part = profile.parts.main
-  if (!part) return { cells: [], minConfidence: 0 }
+  if (!part) return { cells: [], covered: [], minConfidence: 0 }
   const area = toBox(part, profile.panelSize)
   const step = area.height / ROWS
   const cells: BoardCell[] = []
-  let minConfidence = 1
+  const empties: BoardSnapshot['covered'] = []
 
   for (let col = 0; col < columns; col += 1) {
     for (let row = 0; row < ROWS; row += 1) {
@@ -97,8 +96,7 @@ export function readCells(panel: FrameImage, profile: ScreenProfile): CellReadin
         // 첫 결과 전의 타이는 고리 없이 첫 칸에 표시와 페어 점만 나오므로 가려진 것으로 보지 않는다.
         const isLoneTie = col === 0 && row === 0 && seen.tie / seen.all >= TIE_SHARE && seen.empty > seen.tie
         const clear = isLoneTie ? known : seen.empty / seen.all
-        const background = clamp((clear - EMPTY_SHARE.none) / (EMPTY_SHARE.sure - EMPTY_SHARE.none))
-        minConfidence = Math.min(minConfidence, background)
+        empties.push({ col, row, confidence: clamp((clear - EMPTY_SHARE.none) / (EMPTY_SHARE.sure - EMPTY_SHARE.none)) })
         continue
       }
       // 고리 안쪽은 비어 있다. 칸이 한 색으로 가득 차면 로드의 표시가 아니다.
@@ -106,7 +104,6 @@ export function readCells(panel: FrameImage, profile: ScreenProfile): CellReadin
       // 반대 색 페어 점은 고리의 3분의 1을 넘지 않는다.
       const purity = clamp((own - other) / own / 0.67)
       const confidence = Math.min(clamp(own / SURE_SHARE), purity, clamp((known - 0.5) / 0.3), hollow)
-      minConfidence = Math.min(minConfidence, confidence)
       const dot = (who: MainWinner) =>
         pairMarks !== null && hasDot(panel, cx, cy, step, pairMarks[who], palette[who], palette[winner])
       cells.push({
@@ -121,5 +118,7 @@ export function readCells(panel: FrameImage, profile: ScreenProfile): CellReadin
     }
   }
   const light = clamp(brightnessOf(panel, profile) / SURE_BRIGHTNESS)
-  return { cells: cells.map((cell) => ({ ...cell, confidence: cell.confidence * light })), minConfidence: minConfidence * light }
+  const dimmed = <T extends { confidence: number }>(list: readonly T[]) => list.map((cell) => ({ ...cell, confidence: cell.confidence * light }))
+  const read = { cells: dimmed(cells), covered: dimmed(empties).filter(({ confidence }) => confidence < 1) }
+  return { ...read, minConfidence: lowestConfidence(read) }
 }

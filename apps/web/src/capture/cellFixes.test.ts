@@ -8,10 +8,10 @@ import { createCellFixes } from './cellFixes.ts'
 const profile = { ...SCREEN_PROFILES[0]!, columns: 6 }
 const boardOf = (code: string) => look(winnersOf(code), profile)
 const cellAt = (board: BoardSnapshot, col: number, row: number) => board.cells.find((cell) => cell.col === col && cell.row === row)
-const misread = (board: BoardSnapshot, col: number, row: number, winner: 'banker' | 'player'): BoardSnapshot => ({
+const misread = (board: BoardSnapshot, col: number, row: number, winner: 'banker' | 'player', confidence = 0.7): BoardSnapshot => ({
   ...board,
-  minConfidence: 0.7,
-  cells: board.cells.map((cell) => (cell.col === col && cell.row === row ? { ...cell, winner, confidence: 0.7 } : cell)),
+  minConfidence: confidence,
+  cells: board.cells.map((cell) => (cell.col === col && cell.row === row ? { ...cell, winner, confidence } : cell)),
 })
 const fix = (patch: Partial<CellFix>): CellFix => ({ col: 0, row: 0, winner: 'player', tieMark: false, playerPair: false, bankerPair: false, ...patch })
 
@@ -23,6 +23,19 @@ describe('고친 칸', () => {
     expect(cellAt(later, 1, 1)).toEqual({ col: 1, row: 1, winner: 'player', tieMark: false, playerPair: false, bankerPair: false, confidence: 1 })
     expect(later.minConfidence).toBe(1)
     expect([fixes.has({ col: 1, row: 1 }), fixes.has({ col: 0, row: 0 })]).toEqual([true, false])
+  })
+
+  it('가려진 빈칸이 남아 있으면 흐린 칸을 고쳐도 다 읽은 것으로 보지 않는다', () => {
+    const fixes = createCellFixes()
+    const wrong = misread(boardOf('BPPB'), 1, 1, 'banker', 0.2)
+    wrong.covered = [{ col: 3, row: 1, confidence: 0.2 }, { col: 4, row: 1, confidence: 0.4 }]
+    fixes.add(fix({ col: 1, row: 1 }), wrong)
+    expect(fixes.apply(wrong).minConfidence).toBe(0.2)
+    // 사용자가 비어 있다고 확인하거나 판을 넣은 칸은 더 의심하지 않는다.
+    fixes.add(fix({ col: 3, row: 1, winner: null }), wrong)
+    expect(fixes.apply(wrong)).toMatchObject({ minConfidence: 0.4, covered: [{ col: 4, row: 1 }] })
+    fixes.add(fix({ col: 4, row: 1 }), wrong)
+    expect(fixes.apply(wrong)).toMatchObject({ minConfidence: 1, covered: [] })
   })
 
   it('한 장만 바르게 읽혀도 다음 오독을 다시 고친다', () => {
