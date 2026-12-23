@@ -183,3 +183,32 @@ export function placeInScreen(panel: FrameImage, size: { width: number; height: 
     region: { x: at.x / size.width, y: at.y / size.height, width: panel.width / size.width, height: panel.height / size.height },
   }
 }
+
+/** 화면 공유의 영상(I420)처럼 밝기는 화소마다, 색은 2×2 화소마다 하나만 남긴다. 작은 표시의 색이 옆 화소로 번진다. */
+export function smearColor({ width, height, data }: FrameImage): FrameImage {
+  const out = new Uint8ClampedArray(data.length).fill(255)
+  const colorAt = (at: number) => [data[at] ?? 0, data[at + 1] ?? 0, data[at + 2] ?? 0] as const
+  for (let top = 0; top < height; top += 2) {
+    for (let left = 0; left < width; left += 2) {
+      const block: Array<{ at: number; light: number }> = []
+      let [red, blue] = [0, 0]
+      for (let y = top; y < Math.min(top + 2, height); y += 1) {
+        for (let x = left; x < Math.min(left + 2, width); x += 1) {
+          const at = (y * width + x) * 4
+          const [r, g, b] = colorAt(at)
+          const light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+          block.push({ at, light })
+          red += r - light
+          blue += b - light
+        }
+      }
+      for (const { at, light } of block) {
+        const [r, b] = [light + red / block.length, light + blue / block.length]
+        out[at] = r
+        out[at + 1] = (light - 0.2126 * r - 0.0722 * b) / 0.7152
+        out[at + 2] = b
+      }
+    }
+  }
+  return { width, height, data: out }
+}

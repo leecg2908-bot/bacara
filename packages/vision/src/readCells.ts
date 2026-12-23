@@ -91,10 +91,10 @@ export function readCells(panel: FrameImage, profile: ScreenProfile): CellReadin
       const other = seen[winner === 'banker' ? 'player' : 'banker'] / seen.all
       const known = (seen.banker + seen.player + seen.tie + seen.empty) / seen.all
 
-      if (own < MARK_SHARE) {
+      // 첫 결과 전의 타이는 고리 없이 첫 칸에 표시와 페어 점만 나온다. 점은 색이 번져도 고리보다 훨씬 작다.
+      const isLoneTie = col === 0 && row === 0 && own < SURE_SHARE && seen.tie / seen.all >= TIE_SHARE && seen.empty > seen.tie
+      if (own < MARK_SHARE || isLoneTie) {
         // 바탕이 아닌 것이 보이는데 표시도 아니면 가려졌거나 그려지는 중이다.
-        // 첫 결과 전의 타이는 고리 없이 첫 칸에 표시와 페어 점만 나오므로 가려진 것으로 보지 않는다.
-        const isLoneTie = col === 0 && row === 0 && seen.tie / seen.all >= TIE_SHARE && seen.empty > seen.tie
         const clear = isLoneTie ? known : seen.empty / seen.all
         empties.push({ col, row, confidence: clamp((clear - EMPTY_SHARE.none) / (EMPTY_SHARE.sure - EMPTY_SHARE.none)) })
         continue

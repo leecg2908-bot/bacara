@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { cropPanel } from './panel.ts'
 import { evolutionSpeedMobile as profile } from './profiles/evolutionSpeedMobile.ts'
 import { readCells } from './readCells.ts'
-import { drawPanel, placeInScreen, roundsOf } from './testing/drawPanel.ts'
+import { drawPanel, placeInScreen, roundsOf, smearColor } from './testing/drawPanel.ts'
 import type { DrawOptions } from './testing/drawPanel.ts'
 import { randomShoe, seeded, toCode } from './testing/random.ts'
 
@@ -41,6 +41,18 @@ describe('대로의 칸 판독', () => {
     const result = read(code, { scale })
     expect(result.cells).toEqual([])
     expect(result.minConfidence).toBeGreaterThan(0.9)
+  })
+
+  it.each(['T', 'Tp', 'Tb', 'Tpb', 'TTb'])('화면 공유로 색이 번져도 첫 결과 전의 타이(%s)를 뱅커나 플레이어로 보지 않는다', (code) => {
+    for (const scale of [0.8, 1, 1.5]) {
+      const panel = drawPanel(roundsOf(code), profile, { scale })
+      // 2×2 화소의 어디에서 시작하느냐에 따라 번지는 모양이 다르다.
+      for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+        const { frame, region } = placeInScreen(panel, { width: panel.width + 2, height: panel.height + 2 }, { x, y })
+        const { cells, minConfidence } = readCells(cropPanel(smearColor(frame), region, profile.panelSize), profile)
+        expect({ cells, isSure: minConfidence > 0.9 }, `${scale}배 ${x},${y}`).toEqual({ cells: [], isSure: true })
+      }
+    }
   })
 
   it.each([0.8, 1.3, 2, 3])('화면 크기가 %s배여도 같게 읽는다', (scale) => {
