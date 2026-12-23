@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../node_modules/.tmp/vision.tsbuildinfo",
+    "lib": ["ES2023"]
+  },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"]
+}
