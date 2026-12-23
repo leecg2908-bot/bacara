@@ -1,6 +1,6 @@
 import { createContext, use, useSyncExternalStore } from 'react'
-import type { DeviceStatus, Settings } from '@scoreboard/core'
-import type { Readable, RecorderSnapshot, Services } from '../state/types.ts'
+import type { DeviceStatus, Settings, SyncStatus } from '@scoreboard/core'
+import type { AccountState, Readable, RecorderSnapshot, Services } from '../state/types.ts'
 
 export const ServicesContext = createContext<Services | null>(null)
 
@@ -16,4 +16,6 @@ export function useReadable<T>(source: Readable<T>): T {
 
 export const useSettings = (): Settings => useReadable(useServices().settings)
 export const useDevice = (): DeviceStatus => useReadable(useServices().device)
+export const useAccount = (): AccountState => useReadable(useServices().account)
+export const useSync = (): SyncStatus => useReadable(useServices().sync)
 export const useRecorder = (): RecorderSnapshot => useReadable(useServices().recorder)

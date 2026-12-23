@@ -97,3 +97,32 @@ describe('createServices', () => {
     expect(services.recorder.getSnapshot().shoe?.rounds).toHaveLength(1)
   })
 })
+
+describe('동기화 연결', () => {
+  it('로그인하기 전에는 서버에 아무것도 보내지 않고, 로그인하면 기기의 슈를 올린다', async () => {
+    const requests: string[] = []
+    const send: typeof fetch = async (input, init) => {
+      const path = String(input)
+      requests.push(`${init?.method} ${path.replace(/[0-9a-f-]{36}/, ':id')}`)
+      if (path.endsWith('/auth/verify')) return Response.json({ email: 'me@example.com', locale: 'ko', plan: 'free' })
+      if (init?.method === 'PUT') return Response.json({ revision: 1, updatedAt: 5 })
+      return Response.json({ shoes: [], nextCursor: null, hasMore: false })
+    }
+    const { make } = world({ fetch: send })
+    const services = await make()
+    expect(services.recorder.record(B)).toBeNull()
+    await until(() => services.device.getSnapshot().saveState === 'saved')
+    await services.sync.syncNow()
+    expect(services.sync.getSnapshot()).toEqual({ state: 'off', pendingCount: 1 })
+    expect(requests).toEqual([])
+
+    await services.account.verify('me@example.com', '123456')
+    await services.sync.syncNow()
+    expect(requests).toEqual(['POST /api/v1/auth/verify', 'GET /api/v1/shoes', 'PUT /api/v1/shoes/:id'])
+    expect(services.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
+
+    services.dispose()
+    const again = await make()
+    expect(again.account.getSnapshot()).toEqual({ status: 'signed-in', email: 'me@example.com' })
+  })
+})

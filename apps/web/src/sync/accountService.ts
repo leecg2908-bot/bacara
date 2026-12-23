@@ -1,0 +1,50 @@
+// 로그인, 로그아웃, 계정 삭제. 서버가 확인한 뒤에만 기기의 상태를 바꾼다.
+import type { AccountService } from '../state/types.ts'
+import { ApiError } from './apiClient.ts'
+import type { AccountApi } from './apiClient.ts'
+import type { SyncEngine } from './syncEngine.ts'
+
+const isSignedOut = (error: unknown) => error instanceof ApiError && error.status === 401
+
+export function createAccountService(api: AccountApi, engine: SyncEngine): AccountService {
+  return {
+    getSnapshot: engine.account.getSnapshot,
+    subscribe: engine.account.subscribe,
+
+    async refresh() {
+      try {
+        // 이용 권한(plan)은 아직 화면에 쓰지 않는다. 세션이 살아 있는지만 확인한다.
+        await api.me()
+      } catch (error) {
+        if (isSignedOut(error)) await engine.expire()
+      }
+    },
+
+    requestCode: (email) => api.requestCode(email),
+
+    async verify(email, code) {
+      const account = await api.verify(email, code)
+      await engine.signIn(account.email)
+    },
+
+    async logout(everywhere) {
+      try {
+        await api.logout(everywhere)
+      } catch (error) {
+        // 서버에서 이미 끝난 세션이면 로그아웃된 것과 같다.
+        if (!isSignedOut(error)) throw error
+      }
+      await engine.signOut()
+    },
+
+    async remove() {
+      try {
+        await api.deleteAccount()
+      } catch (error) {
+        if (isSignedOut(error)) await engine.expire()
+        throw error
+      }
+      await engine.forget()
+    },
+  }
+}

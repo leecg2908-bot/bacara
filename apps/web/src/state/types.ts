@@ -1,5 +1,5 @@
 // 화면과 데이터 계층 사이의 약속. 구현은 storage/와 state/에, 사용하는 쪽은 screens/에 있다.
-import type { DeviceStatus, LedgerCommand, LedgerError, Round, Settings, Shoe } from '@scoreboard/core'
+import type { DeviceStatus, LedgerCommand, LedgerError, Round, Settings, Shoe, SyncStatus } from '@scoreboard/core'
 
 export type Unsubscribe = () => void
 
@@ -71,11 +71,32 @@ export interface DeviceStatusStore extends Readable<DeviceStatus> {
   claimWriter(): Promise<void>
 }
 
+export type AccountState = { status: 'signed-out' } | { status: 'signed-in' | 'expired'; email: string }
+
+/** 서버에 묻는 일은 실패하면 sync/apiClient.ts의 ApiError로 거절된다. */
+export interface AccountService extends Readable<AccountState> {
+  /** 로그인이 살아 있는지 서버에 묻는다. 끝났으면 expired가 된다. */
+  refresh(): Promise<void>
+  requestCode(email: string): Promise<{ expiresAt: number }>
+  verify(email: string, code: string): Promise<void>
+  /** 기기 기록은 남긴다. */
+  logout(everywhere: boolean): Promise<void>
+  /** 계정과 서버 기록을 지운다. 기기 기록은 남긴다. */
+  remove(): Promise<void>
+}
+
+export interface SyncService extends Readable<SyncStatus> {
+  /** 실패해도 거절하지 않고 state로 알린다. */
+  syncNow(): Promise<void>
+}
+
 export interface Services {
   shoes: ShoeStore
   settings: SettingsStore
   recorder: Recorder
   device: DeviceStatusStore
+  account: AccountService
+  sync: SyncService
   /** 기기의 슈를 모두 지운다. 언어와 설정은 남긴다. */
   clearDevice(): Promise<void>
 }

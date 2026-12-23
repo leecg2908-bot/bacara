@@ -44,6 +44,9 @@ interface Current {
 const sameRounds = (a: readonly Readonly<Round>[], b: readonly Readonly<Round>[]) =>
   JSON.stringify(encodeRounds(a)) === JSON.stringify(encodeRounds(b))
 
+/** 같은 슈이거나, 동기화가 충돌을 피해 옮긴 사본 */
+const isSameRecord = (mine: Shoe, stored: Shoe) => stored.id === mine.id || stored.conflictOf === mine.id
+
 const withLedger = (shoe: Shoe, ledger: LedgerState): Shoe => ({ ...shoe, rounds: ledger.rounds as Round[] })
 
 const nothingToUndo = { undo: () => Promise.resolve() }
@@ -110,7 +113,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
       saveState.set('saving')
       try {
         fence ??= await shoes.takeFence()
-        const stored = await shoes.saveRecorded(shoe, { isNew, fence })
+        const stored = await shoes.saveRecorded(shoe, { isNew, fence, base: savedRounds })
         if (!stored) {
           // 다른 곳에서 지운 슈다. 되살리지 않는다.
           current = null
@@ -122,8 +125,10 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
         savedVersion = saving
         savedRounds = shoe.rounds
         readFailed = false
-        if (stored.title !== current.shoe.title || stored.revision !== current.shoe.revision) {
-          current.shoe = { ...current.shoe, title: stored.title, revision: stored.revision }
+        const { id, title, revision, conflictOf } = stored
+        if (id !== current.shoe.id || title !== current.shoe.title || revision !== current.shoe.revision) {
+          // ID가 다르면 동기화가 원래 슈를 바꿔 사본에 저장한 것이다. 기록은 사본으로 이어 간다.
+          current.shoe = { ...current.shoe, id, title, revision, ...(conflictOf !== undefined && { conflictOf }) }
           publish()
         }
       } catch (error) {
@@ -140,9 +145,10 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
   function adopt(stored: Shoe | undefined) {
     if (!stored) {
       current = null
-    } else if (current?.shoe.id === stored.id && sameRounds(current.ledger.rounds, stored.rounds)) {
+    } else if (current && isSameRecord(current.shoe, stored) && sameRounds(current.ledger.rounds, stored.rounds)) {
       const next = withLedger(stored, current.ledger)
       const unchanged =
+        next.id === current.shoe.id &&
         next.title === current.shoe.title &&
         next.status === current.shoe.status &&
         next.revision === current.shoe.revision

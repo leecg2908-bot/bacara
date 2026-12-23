@@ -1,5 +1,5 @@
 // 슈 기기 저장 (DB 설계 6장, G-05). shoes와 outbox는 항상 한 트랜잭션으로 기록한다.
-import { decodeShoeExport, MAX_TITLE_LENGTH, toSyncShoe, type Shoe } from '@scoreboard/core'
+import { decodeShoeExport, encodeRounds, MAX_TITLE_LENGTH, toSyncShoe, type Round, type Shoe } from '@scoreboard/core'
 import type { ShoeStore } from '../state/types.ts'
 import { browserChannel, requestResult, transact, type ChannelFactory } from './db.ts'
 
@@ -8,6 +8,34 @@ export interface OutboxEntry {
   op: 'put' | 'delete'
   revision: number
   queuedAt: number
+  /** 마지막으로 보낸 판. 응답을 받지 못했을 때 서버의 슈가 내가 보낸 것인지 알아본다. */
+  sent?: string
+}
+
+/** settings의 'sync' 항목. 로그인 상태와 어디까지 받았는지 */
+export interface SyncRecord {
+  /** 계정 이메일의 해시. 로그아웃한 뒤 같은 계정인지 비교한다. */
+  owner: string
+  /** 로그아웃하면 null */
+  email: string | null
+  expired: boolean
+  cursor: string | null
+  lastSyncedAt: number | null
+}
+
+/** 한 트랜잭션 안에서 슈를 바꾸는 도구. 동기화가 쓴다. */
+export interface ShoeWriter {
+  tx: IDBTransaction
+  /** 커밋한 뒤 화면과 다른 탭에 알린다. */
+  changed(): void
+  load(id: string): Promise<Shoe | undefined>
+  /** 서버에서 받은 것처럼 다시 보낼 필요가 없는 저장 */
+  putOnly(shoe: Shoe): Promise<void>
+  putAndQueue(shoe: Shoe): Promise<void>
+  remove(id: string): Promise<void>
+  queue(id: string, op: OutboxEntry['op'], revision: number): Promise<void>
+  /** 모든 슈를 서버에 올린 적이 없는 상태로 되돌리고 다시 보낼 목록에 넣는다. */
+  detachAll(): Promise<void>
 }
 
 /** 다른 탭이 기록 권한을 가져간 뒤의 저장 */
@@ -21,12 +49,16 @@ export class NotWriterError extends Error {
 export interface RecorderShoeStore extends ShoeStore {
   /** 기록 권한 토큰을 새로 만든다. 이전 토큰으로 하는 저장은 거절된다. */
   takeFence(): Promise<string>
-  /** 토큰이 최신일 때만 저장한다. 저장한 적이 있는데 지워진 슈는 되살리지 않고 null. */
-  saveRecorded(shoe: Shoe, options: { isNew: boolean; fence: string }): Promise<Shoe | null>
+  /**
+   * 토큰이 최신일 때만 저장한다. 저장한 적이 있는데 지워진 슈는 되살리지 않고 null.
+   * 저장된 판이 base와 다르면 동기화가 바꾼 것이다. 덮어쓰지 않고 새 ID의 사본에 저장해 돌려준다.
+   */
+  saveRecorded(shoe: Shoe, options: { isNew: boolean; fence: string; base?: readonly Readonly<Round>[] }): Promise<Shoe | null>
   /** 숨기지 않은 슈도 바로 지운다. 새 슈 시작을 취소할 때만 쓴다. */
   discard(id: string): Promise<void>
   /** 슈, outbox, calibrations를 지운다. 설정은 남긴다. */
   clearAll(): Promise<void>
+  change<T>(body: (writer: ShoeWriter) => Promise<T>): Promise<T>
   dispose(): void
 }
 
@@ -39,6 +71,10 @@ export interface ShoeStoreOptions {
 }
 
 const FENCE_KEY = 'writer'
+export const SYNC_KEY = 'sync'
+
+/** 판이 같은지 비교하는 값 */
+export const roundsKey = ({ rounds }: { rounds: readonly Readonly<Round>[] }) => JSON.stringify(encodeRounds(rounds).rounds)
 
 export function cleanTitle(title: string): string {
   return [...title.replaceAll('\u0000', '').trim()].slice(0, MAX_TITLE_LENGTH).join('').trimEnd()
@@ -100,8 +136,11 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
       .reverse()
 
   async function queue(tx: IDBTransaction, shoeId: string, op: OutboxEntry['op'], revision: number) {
+    const store = tx.objectStore('outbox')
+    const previous = (await requestResult(store.get(shoeId))) as OutboxEntry | undefined
     const entry: OutboxEntry = { shoeId, op, revision, queuedAt: now() }
-    await requestResult(tx.objectStore('outbox').put(entry))
+    if (previous?.sent !== undefined) entry.sent = previous.sent
+    await requestResult(store.put(entry))
   }
 
   /** 숨긴 슈는 되돌리기 시간이 끝날 때까지 outbox에 새로 넣지 않는다. */
@@ -143,9 +182,49 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
   /** 서버에 있을 수 있는 슈만 삭제를 남긴다. */
   async function remove(tx: IDBTransaction, id: string, revision: unknown, changed: () => void) {
     await requestResult(tx.objectStore('shoes').delete(id))
-    if (typeof revision === 'number' && revision > 0) await queue(tx, id, 'delete', revision)
+    const entry = (await requestResult(tx.objectStore('outbox').get(id))) as OutboxEntry | undefined
+    const known = typeof revision === 'number' && revision > 0 ? revision : 0
+    // 보냈지만 응답을 못 받은 슈도 서버에 있을 수 있다.
+    if (known > 0 || entry?.sent !== undefined) await queue(tx, id, 'delete', known)
     else await requestResult(tx.objectStore('outbox').delete(id))
     changed()
+  }
+
+  const change = <T>(body: (writer: ShoeWriter) => Promise<T>) =>
+    write((tx, changed) =>
+      body({
+        tx,
+        changed,
+        load: (id) => load(tx, id),
+        async putOnly(shoe) {
+          await requestResult(tx.objectStore('shoes').put(shoe))
+          changed()
+        },
+        putAndQueue: (shoe) => put(tx, shoe, changed),
+        async remove(id) {
+          await requestResult(tx.objectStore('shoes').delete(id))
+          changed()
+        },
+        queue: (id, op, revision) => queue(tx, id, op, revision),
+        async detachAll() {
+          await requestResult(tx.objectStore('outbox').clear())
+          for (const value of await rawAll(tx)) {
+            const shoe = readShoe(value)
+            if (shoe) await put(tx, { ...shoe, revision: 0 }, changed)
+          }
+        },
+      }),
+    )
+
+  /** 기록 중에 동기화가 바꾼 슈. 기록하던 판은 사본으로 이어 간다. */
+  async function saveMoved(tx: IDBTransaction, shoe: Shoe, base: readonly Readonly<Round>[], changed: () => void): Promise<Shoe | undefined> {
+    const active: unknown[] = await requestResult(tx.objectStore('shoes').index('status').getAll('active'))
+    // 동기화가 방금 만든 사본이면 그 사본에 이어 쓴다.
+    const copy = active.map(readShoe).find((item) => item?.conflictOf === shoe.id && item.deletedAt === undefined)
+    if (copy && roundsKey(copy) === roundsKey({ rounds: base })) return upsert(tx, { ...copy, rounds: shoe.rounds }, changed)
+    const stored = await load(tx, shoe.id)
+    if (!stored || roundsKey(stored) === roundsKey({ rounds: base })) return undefined
+    return upsert(tx, { ...shoe, id: newId(), revision: 0, status: 'active', conflictOf: shoe.id }, changed)
   }
 
   type Stored = { id: string; revision?: unknown; deletedAt?: unknown } | undefined
@@ -236,12 +315,14 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         return token
       }),
 
-    saveRecorded: (shoe, { isNew, fence }) =>
+    saveRecorded: (shoe, { isNew, fence, base }) =>
       write(async (tx, changed) => {
         const held = (await requestResult(tx.objectStore('settings').get(FENCE_KEY))) as
           | { value: unknown }
           | undefined
         if (held?.value !== fence) throw new NotWriterError()
+        const moved = !isNew && base ? await saveMoved(tx, shoe, base, changed) : undefined
+        if (moved) return moved
         if (!isNew && (await rawGet(tx, shoe.id)) === undefined) return null
         return upsert(tx, shoe, changed)
       }),
@@ -255,8 +336,14 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
     clearAll: () =>
       write(async (tx, changed) => {
         for (const name of ['shoes', 'outbox', 'calibrations']) await requestResult(tx.objectStore(name).clear())
+        // 로그인해 있으면 서버 기록을 처음부터 다시 받는다. 화면이 지우기 전에 알린다.
+        const store = tx.objectStore('settings')
+        const sync = (await requestResult(store.get(SYNC_KEY))) as { value: SyncRecord } | undefined
+        if (sync) await requestResult(store.put({ key: SYNC_KEY, value: { ...sync.value, cursor: null } }))
         changed()
       }),
+
+    change,
 
     dispose() {
       listeners.clear()

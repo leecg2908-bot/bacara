@@ -21,12 +21,16 @@ export function createFakeLocks(): LockManagerLike {
       }
       held.set(name, holder)
       queueMicrotask(() => {
-        void Promise.resolve(callback({ name })).then((value) => {
+        const settle = (finish: () => void) => {
           if (stolen) return
           held.delete(name)
-          resolve(value)
+          finish()
           queues.get(name)?.shift()?.()
-        })
+        }
+        void Promise.resolve(callback({ name })).then(
+          (value) => settle(() => resolve(value)),
+          (error: unknown) => settle(() => reject(error)),
+        )
       })
     })
 

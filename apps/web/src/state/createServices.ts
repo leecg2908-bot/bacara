@@ -2,6 +2,10 @@
 import { browserChannel, openDb, type ChannelFactory } from '../storage/db.ts'
 import { createSettingsStore } from '../storage/settingsStore.ts'
 import { createShoeStore } from '../storage/shoeStore.ts'
+import { createSyncStore } from '../storage/syncStore.ts'
+import { createAccountService } from '../sync/accountService.ts'
+import { createApiClient } from '../sync/apiClient.ts'
+import { createSyncEngine } from '../sync/syncEngine.ts'
 import { createDeviceStatus, type DeviceEnvironment } from './deviceStatus.ts'
 import { createRecorder } from './recorder.ts'
 import type { Services } from './types.ts'
@@ -20,6 +24,12 @@ export interface ServicesOptions {
   createChannel?: ChannelFactory
   schedule?: WriterLockOptions['schedule']
   env?: DeviceEnvironment
+  fetch?: typeof fetch
+}
+
+function browserSchedule(callback: () => void, ms: number): () => void {
+  const id = setTimeout(callback, ms)
+  return () => clearTimeout(id)
 }
 
 /** randomUUID는 보안 컨텍스트에만 있다. */
@@ -70,13 +80,37 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
     env,
   })
 
+  const api = createApiClient(options.fetch ?? ((input, init) => fetch(input, init)))
+  const isVisible = () => globalThis.document?.visibilityState !== 'hidden'
+  const engine = createSyncEngine({
+    api,
+    store: createSyncStore({ db, shoes, newId }),
+    locks,
+    lockName: `${dbName}:sync`,
+    // 기록하는 탭은 가려져 있어도 새 판을 올린다.
+    canAutoSync: () => env.navigator.onLine && (isVisible() || lock.isWriter()),
+    now,
+    schedule: options.schedule ?? browserSchedule,
+  })
+  await engine.ready
+  const wake = () => {
+    if (isVisible()) engine.wake()
+  }
+  env.addEventListener('online', wake)
+  globalThis.document?.addEventListener('visibilitychange', wake)
+
   return {
     shoes,
     settings,
     recorder,
     device,
+    account: createAccountService(api, engine),
+    sync: engine,
     clearDevice: () => recorder.reset(() => shoes.clearAll()),
     dispose() {
+      env.removeEventListener('online', wake)
+      globalThis.document?.removeEventListener('visibilitychange', wake)
+      engine.dispose()
       device.dispose()
       recorder.dispose()
       settings.dispose()

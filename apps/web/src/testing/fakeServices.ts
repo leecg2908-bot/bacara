@@ -1,7 +1,7 @@
 // 화면 테스트와 데모에서 쓰는 가짜 데이터 계층. 저장하지 않고 메모리에만 둔다.
 import { applyLedger, createLedger } from '@scoreboard/core'
-import type { DeviceStatus, LedgerCommand, Round, Settings, Shoe } from '@scoreboard/core'
-import type { Readable, Recorder, RecorderSnapshot, Services } from '../state/types.ts'
+import type { DeviceStatus, LedgerCommand, Round, Settings, Shoe, SyncStatus } from '@scoreboard/core'
+import type { AccountState, Readable, Recorder, RecorderSnapshot, Services } from '../state/types.ts'
 
 export function store<T>(initial: T): Readable<T> & { set(value: T): void } {
   let current = initial
@@ -72,6 +72,8 @@ interface FakeOptions {
   settings?: Partial<Settings>
   device?: Partial<DeviceStatus>
   recorder?: Partial<RecorderSnapshot>
+  account?: AccountState
+  sync?: SyncStatus
 }
 
 export function fakeServices(options: FakeOptions = {}) {
@@ -81,6 +83,8 @@ export function fakeServices(options: FakeOptions = {}) {
   const shoeListeners = new Set<() => void>()
   const settings = store<Settings>({ ...defaultSettings, ...options.settings })
   const device = store<DeviceStatus>({ ...defaultDevice, ...options.device })
+  const account = store<AccountState>(options.account ?? { status: 'signed-out' })
+  const syncStatus = store<SyncStatus>(options.sync ?? { state: options.account?.status === 'signed-in' ? 'idle' : 'off', pendingCount: 0 })
   let ledger = createLedger(active()?.rounds)
   const recorder = store<RecorderSnapshot>({ status: 'ready', shoe: active(), canUndo: false, ...options.recorder })
 
@@ -160,6 +164,19 @@ export function fakeServices(options: FakeOptions = {}) {
       claimWriter: async () => device.set({ ...device.getSnapshot(), isWriter: true }),
     },
     recorder: fakeRecorder,
+    account: {
+      getSnapshot: account.getSnapshot,
+      subscribe: account.subscribe,
+      refresh: async () => {},
+      requestCode: async () => ({ expiresAt: Date.now() + 600_000 }),
+      verify: async (email) => {
+        account.set({ status: 'signed-in', email })
+        syncStatus.set({ state: 'idle', pendingCount: 0 })
+      },
+      logout: async () => account.set({ status: 'signed-out' }),
+      remove: async () => account.set({ status: 'signed-out' }),
+    },
+    sync: { getSnapshot: syncStatus.getSnapshot, subscribe: syncStatus.subscribe, syncNow: async () => {} },
     shoes: {
       list: async () => shoes.filter((shoe) => shoe.deletedAt === undefined).sort((a, b) => b.startedAt - a.startedAt),
       get: async (id) => shoes.find((shoe) => shoe.id === id),
@@ -208,5 +225,5 @@ export function fakeServices(options: FakeOptions = {}) {
       changed()
     },
   }
-  return { services, device, settings, currentShoes: () => shoes }
+  return { services, device, settings, sync: syncStatus, currentShoes: () => shoes }
 }
