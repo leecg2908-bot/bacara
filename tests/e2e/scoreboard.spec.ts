@@ -533,6 +533,60 @@ for (const [dialog, trigger] of [['edit_round', EDIT], ['new_shoe', '새 슈']] 
   })
 }
 
+test('알림이 입력 버튼과 아래 탭을 덮지 않는다', async ({ page }) => {
+  const covered = (selector: string) =>
+    page.evaluate((buttons) => {
+      const toast = document.querySelector('.toast')?.getBoundingClientRect()
+      if (!toast) throw new Error('알림이 없습니다.')
+      return [...document.querySelectorAll(buttons)]
+        .filter((element) => {
+          const box = element.getBoundingClientRect()
+          return box.top < toast.bottom && toast.top < box.bottom && box.left < toast.right && toast.left < box.right
+        })
+        .map((element) => element.textContent)
+    }, selector)
+
+  await openBoard(page)
+  await record(page, 'B')
+  await button(page, '새 슈').click()
+  await button(page, '저장하고 새 슈 시작').click()
+  await expect(page.locator('.toast')).toBeVisible()
+  expect(await covered('.input-panel button')).toEqual([])
+
+  // 다른 화면으로 가도 알림은 남는다. 휴대폰에서는 아래에 탭이 있다. 바닥글은 알림에 잠깐 가려지므로 키보드로 연다.
+  await page.getByRole('link', { name: '읽는 법' }).press('Enter')
+  await expect(page.getByRole('heading', { level: 1, name: '안내와 약관' })).toBeVisible()
+  expect(await covered('.nav-bottom a')).toEqual([])
+})
+
+test('맨 아래까지 내려도 입력 버튼은 제자리에 있고 바닥글을 가리지 않는다', async ({ page }) => {
+  await openBoard(page)
+  await record(page, 'BPP')
+  const [panel, footer] = [page.locator('.input-panel'), page.locator('.shell-footer')]
+  const box = async (locator: Locator) => (await locator.boundingBox()) ?? { y: 0, height: 0 }
+  // 320px은 PC에서 400%로 확대한 폭이기도 하다. 페어 버튼이 두 줄이 되어 패널이 높아진다.
+  for (const width of [320, 360, 768]) {
+    await page.setViewportSize({ width, height: 740 })
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const before = await box(panel)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    const after = await box(panel)
+    expect(after.y, `${width}px`).toBe(before.y)
+    const end = await box(footer)
+    expect(end.y + end.height, `${width}px`).toBeLessThanOrEqual(after.y)
+  }
+})
+
+test('초점을 입력 버튼으로 옮겨도 화면이 튀지 않는다', async ({ page }) => {
+  await openBoard(page)
+  await typeRounds(page, 'BPPTB')
+  await roundCount(page, 5)
+  for (const name of ['뱅커 페어', '되돌리기', '플레이어', '뱅커']) {
+    await button(page, name).focus()
+    expect(await page.evaluate(() => window.scrollY), name).toBe(0)
+  }
+})
+
 test('axe 위반 0건: 첫 방문 안내', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('dialog')).toBeVisible()

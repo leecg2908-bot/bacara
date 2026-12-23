@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { MAX_ROUNDS } from '@scoreboard/core'
 import type { Winner } from '@scoreboard/core'
 import { useDevice, useRecorder, useServices, useSettings } from '../../app/ServicesContext.ts'
@@ -19,6 +19,7 @@ export function InputPanel() {
   const [pairs, setPairs] = useState(NO_PAIRS)
   const [message, setMessage] = useState({ text: '', isError: false })
   const titleId = useId()
+  const panel = useReportedHeight()
   const disabled = !isWriter || status === 'loading'
 
   const roundCount = () => recorder.getSnapshot().shoe?.rounds.length ?? 0
@@ -45,7 +46,7 @@ export function InputPanel() {
     </button>
   )
   return (
-    <section className="input-panel panel" role="group" aria-labelledby={titleId}>
+    <section ref={panel} className="input-panel panel" role="group" aria-labelledby={titleId}>
       <h2 id={titleId} className="visually-hidden">
         {t.board.input.title}
       </h2>
@@ -79,4 +80,21 @@ export function InputPanel() {
       {shortcutsEnabled && platform === 'desktop-web' && <p className="input-hint muted">{t.board.input.shortcuts}</p>}
     </section>
   )
+}
+
+/** 휴대폰과 태블릿에서는 패널을 화면 아래에 고정한다. 본문과 알림이 비켜 주도록 실제 높이를 --input-panel에 적는다. */
+function useReportedHeight() {
+  const panel = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const element = panel.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const { style } = document.documentElement
+    const observer = new ResizeObserver(() => style.setProperty('--input-panel', `${Math.ceil(element.getBoundingClientRect().height)}px`))
+    observer.observe(element)
+    return () => {
+      observer.disconnect()
+      style.removeProperty('--input-panel')
+    }
+  }, [])
+  return panel
 }

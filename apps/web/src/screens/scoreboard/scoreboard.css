@@ -205,21 +205,18 @@
 @media (width <= 1024px) {
   /* 알림은 이 화면 바깥에 그려진다. html에 두어야 알림이 입력 버튼을 덮지 않고 그 위에 뜬다. */
   html:has(.shell-board) {
-    /* 글자를 키우면 패널도 높아지므로 rem으로 적는다. */
-    --bottom-bar: 8.75rem;
-    scroll-padding-bottom: var(--bottom-bar);
+    --bottom-bar: var(--input-panel, 8.75rem);
   }
 
-  .shell-board .shell-main {
-    padding-bottom: 0;
+  .shell-board {
+    padding-bottom: var(--bottom-bar);
   }
 
+  /* 스크롤해도 버튼 자리가 움직이지 않는다. */
   .input-panel {
-    order: 1;
-    position: sticky;
-    bottom: 0;
+    position: fixed;
+    inset: auto 0 0;
     z-index: 10;
-    margin-inline: calc(-1 * var(--space-4));
     padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
     border-radius: 0;
@@ -285,7 +282,6 @@
   }
 
   .input-panel {
-    margin-inline: calc(-1 * var(--space-3));
     padding-inline: var(--space-3);
   }
 }
