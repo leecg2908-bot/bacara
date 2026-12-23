@@ -1,5 +1,6 @@
 // 화면과 데이터 계층 사이의 약속. 구현은 storage/와 state/에, 사용하는 쪽은 screens/에 있다.
 import type { DeviceStatus, LedgerCommand, LedgerError, Round, Settings, Shoe, SyncStatus } from '@scoreboard/core'
+import type { Calibration, ScreenProfile } from '@scoreboard/vision'
 
 export type Unsubscribe = () => void
 
@@ -88,6 +89,18 @@ export interface AccountService extends Readable<AccountState> {
 export interface SyncService extends Readable<SyncStatus> {
   /** 실패해도 거절하지 않고 state로 알린다. */
   syncNow(): Promise<void>
+}
+
+/** 앱에 포함한 화면 프로필. 문제가 생긴 프로필은 config/profiles.json이 끈다. */
+export interface ProfileStore extends Readable<readonly ScreenProfile[]> {
+  /** 꺼진 프로필을 다시 확인한다. 읽지 못하면 지금 값을 그대로 둔다. */
+  refresh(): Promise<void>
+}
+
+export interface CalibrationStore extends Readable<readonly Calibration[]> {
+  /** 같은 프로필과 화면 크기의 영역은 하나만 남긴다. */
+  save(calibration: Pick<Calibration, 'profileId' | 'region' | 'sourceSize'>): Promise<void>
+  remove(id: string): Promise<void>
 }
 
 export interface Services {

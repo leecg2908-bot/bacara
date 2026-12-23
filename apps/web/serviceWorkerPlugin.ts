@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import { transformWithOxc } from 'vite'
 import type { Plugin } from 'vite'
 
-/** 글꼴은 쓸 때 저장하고, _headers 같은 설정 파일은 주소로 열 수 없다. */
-const isPrecached = (path: string) => !path.endsWith('.woff2') && !path.endsWith('.woff') && !path.startsWith('_') && path !== 'sw.js'
+/** 글꼴은 쓸 때 저장하고, _headers 같은 설정 파일은 주소로 열 수 없다. config는 앱을 배포한 뒤에 바뀌므로 항상 서버에서 읽는다. */
+export const isPrecached = (path: string) =>
+  !path.endsWith('.woff2') && !path.endsWith('.woff') && !path.startsWith('_') && !path.startsWith('config/') && path !== 'sw.js'
 
 /** 빌드가 끝난 파일 목록을 넣어 dist/sw.js를 만든다. 내용이 하나라도 바뀌면 버전이 달라진다. */
 export function serviceWorkerPlugin(source: string): Plugin {
