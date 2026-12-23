@@ -2,6 +2,7 @@
 import { applyLedger, createLedger } from '@scoreboard/core'
 import type { DeviceStatus, LedgerCommand, Round, Settings, Shoe, SyncStatus } from '@scoreboard/core'
 import type { AccountState, Readable, Recorder, RecorderSnapshot, Services } from '../state/types.ts'
+import { fakeCapture, type FakeCaptureOptions } from './fakeCapture.ts'
 
 export function store<T>(initial: T): Readable<T> & { set(value: T): void } {
   let current = initial
@@ -67,7 +68,7 @@ const defaultDevice: DeviceStatus = {
   platform: 'desktop-web',
 }
 
-interface FakeOptions {
+interface FakeOptions extends FakeCaptureOptions {
   shoes?: Shoe[]
   settings?: Partial<Settings>
   device?: Partial<DeviceStatus>
@@ -85,6 +86,7 @@ export function fakeServices(options: FakeOptions = {}) {
   const device = store<DeviceStatus>({ ...defaultDevice, ...options.device })
   const account = store<AccountState>(options.account ?? { status: 'signed-out' })
   const syncStatus = store<SyncStatus>(options.sync ?? { state: options.account?.status === 'signed-in' ? 'idle' : 'off', pendingCount: 0 })
+  const screen = fakeCapture(options, store)
   let ledger = createLedger(active()?.rounds)
   const recorder = store<RecorderSnapshot>({ status: 'ready', shoe: active(), canUndo: false, ...options.recorder })
 
@@ -157,6 +159,7 @@ export function fakeServices(options: FakeOptions = {}) {
   }
 
   const services: Services = {
+    ...screen.services,
     settings: { getSnapshot: settings.getSnapshot, subscribe: settings.subscribe, update: async (value) => settings.set({ ...settings.getSnapshot(), ...value }) },
     device: {
       getSnapshot: device.getSnapshot,
@@ -225,5 +228,5 @@ export function fakeServices(options: FakeOptions = {}) {
       changed()
     },
   }
-  return { services, device, settings, sync: syncStatus, currentShoes: () => shoes }
+  return { services, device, settings, sync: syncStatus, screen, currentShoes: () => shoes }
 }

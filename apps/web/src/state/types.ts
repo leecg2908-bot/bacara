@@ -1,6 +1,6 @@
 // 화면과 데이터 계층 사이의 약속. 구현은 storage/와 state/에, 사용하는 쪽은 screens/에 있다.
-import type { DeviceStatus, LedgerCommand, LedgerError, Round, Settings, Shoe, SyncStatus } from '@scoreboard/core'
-import type { Calibration, ScreenProfile } from '@scoreboard/vision'
+import type { DeviceStatus, LedgerCommand, LedgerError, MainWinner, Round, Settings, Shoe, SyncStatus, Winner } from '@scoreboard/core'
+import type { Calibration, CaptureSession, Region, ScreenProfile } from '@scoreboard/vision'
 
 export type Unsubscribe = () => void
 
@@ -103,6 +103,55 @@ export interface CalibrationStore extends Readable<readonly Calibration[]> {
   remove(id: string): Promise<void>
 }
 
+/** 읽은 칸을 사용자가 고친 값. winner가 null이면 빈칸이다. */
+export interface CellFix {
+  col: number
+  row: number
+  winner: MainWinner | null
+  tieMark: boolean
+  playerPair: boolean
+  bankerPair: boolean
+}
+
+/** continue: 현재 슈에 이어서, new-shoe: 현재 슈를 닫고 새 슈로, replace: 현재 슈의 판을 바꿔서 */
+export type StartMode = 'continue' | 'new-shoe' | 'replace'
+
+export type HoldChoice =
+  | { type: 'use-screen'; winners: readonly Winner[] }
+  | { type: 'keep-mine' }
+  /** winners는 새 슈에 옮길 화면의 판. 순서를 정할 수 없으면 비운다. */
+  | { type: 'new-shoe'; winners: readonly Winner[] }
+
+/** save-failed: 저장하지 못해 새 슈로 바꾸지 않음. ended: 고르는 사이에 상태가 바뀜 */
+export type CaptureError = RecorderError | { reason: 'save-failed' } | { reason: 'ended' }
+
+/** 화면 공유와 자동 기록. 화면 이미지는 Worker 안에서만 다루고 여기에는 읽은 값만 온다. */
+export interface CaptureService extends Readable<CaptureSession<MediaStream>> {
+  /**
+   * 브라우저의 화면 선택 창을 연다. 클릭 처리 안에서 바로 불러야 한다.
+   * 취소하면 지금 상태를 그대로 둔다. blocked는 컴퓨터 설정에서 브라우저의 화면 기록을 막은 경우다.
+   */
+  selectScreen(profileId: string): Promise<'started' | 'cancelled' | 'blocked' | 'failed'>
+  setProfile(profileId: string): void
+  /** 영역을 맞추는 중에만 바뀐다. */
+  setRegion(region: Region): void
+  /** 화면에서 로드 판을 찾아 영역을 맞춘다. 찾지 못하면 false이고 영역은 그대로다. */
+  locate(): Promise<boolean>
+  /** 영역을 저장하고 결과 확인으로 넘어간다. */
+  confirmRegion(): void
+  /** 결과 확인, 자동 기록, 확인 요청에서 영역 맞추기로 돌아간다. */
+  adjustRegion(): void
+  /** 결과 확인에서 잘못 읽은 칸을 고친다. 고친 판의 입력 방식은 확인됨이 된다. */
+  correctCell(fix: CellFix): void
+  /** 읽은 판을 기록에 반영하고 자동 기록을 시작한다. 성공하면 null. */
+  confirmBoard(winners: readonly Winner[], mode: StartMode): Promise<CaptureError | null>
+  resolveHold(choice: HoldChoice): Promise<CaptureError | null>
+  /** 공유를 끝내고 수동 입력으로 돌아간다. */
+  stop(): void
+  /** 자동 인식이 새 슈를 시작했을 때 부른다. undo는 이전 슈로 돌아간다. */
+  onNewShoe(listener: (undo: () => Promise<void>) => void): Unsubscribe
+}
+
 export interface Services {
   shoes: ShoeStore
   settings: SettingsStore
@@ -110,6 +159,9 @@ export interface Services {
   device: DeviceStatusStore
   account: AccountService
   sync: SyncService
-  /** 기기의 슈를 모두 지운다. 언어와 설정은 남긴다. */
+  capture: CaptureService
+  calibrations: CalibrationStore
+  profiles: ProfileStore
+  /** 기기의 슈와 저장된 화면 영역을 모두 지운다. 언어와 설정은 남긴다. */
   clearDevice(): Promise<void>
 }

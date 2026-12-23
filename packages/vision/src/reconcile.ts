@@ -52,18 +52,25 @@ export const extend = (winners: readonly Winner[], missed: number | null): Winne
 /** 기록을 정하는 대로와 집계만 본다. 페어, 중국점, 問路가 한 장씩 다르게 읽혀도 안정화가 풀리지 않는다. */
 export const signatureOf = ({ cells, counts }: BoardSnapshot) => JSON.stringify([cells.map((cell) => [cell.col, cell.row, cell.winner, cell.tieMark]), counts])
 
+/** 판마다 화면의 대로에서 표시된 칸. 타이는 표시가 붙은 칸이고, 왼쪽으로 밀려 보이지 않으면 null이다. */
+export function roundCells(winners: readonly Winner[], columns: number): Array<{ col: number; row: number } | null> {
+  const places = winners.map((): { col: number; row: number } | null => null)
+  const rounds = winners.map((winner, index) => ({ id: String(index), winner, playerPair: false, bankerPair: false }))
+  for (const { col, row, roundIds } of visibleCells(buildBigRoad(rounds), columns).cells) {
+    for (const id of roundIds) places[Number(id)] = { col, row }
+  }
+  return places
+}
+
 /** 판 순서에 화면의 페어 점을 붙인다. 여러 장이면 절반 넘게 보인 것만 인정한다. 타이 판의 페어는 화면에 나오지 않을 수 있어 비워 둔다. */
 export function screenRounds(winners: readonly Winner[], frames: readonly BoardSnapshot[], columns: number): ScreenRound[] {
-  const rounds: ScreenRound[] = winners.map((winner) => ({ winner, playerPair: false, bankerPair: false }))
-  const { cells } = visibleCells(buildBigRoad(rounds.map((round, index) => ({ ...round, id: String(index) }))), columns)
-  for (const cell of cells) {
-    const main = cell.roundIds.map(Number).find((index) => winners[index] !== 'tie')
-    if (main === undefined) continue
-    const seen = frames.flatMap((frame) => frame.cells.filter((other) => other.col === cell.col && other.row === cell.row))
-    const most = (pair: 'playerPair' | 'bankerPair') => seen.filter((other) => other[pair]).length * 2 > frames.length
-    rounds[main] = { winner: winners[main] ?? 'tie', playerPair: most('playerPair'), bankerPair: most('bankerPair') }
-  }
-  return rounds
+  const places = roundCells(winners, columns)
+  return winners.map((winner, index) => {
+    const place = winner === 'tie' ? null : places[index]
+    const seen = place ? frames.flatMap((frame) => frame.cells.filter((cell) => cell.col === place.col && cell.row === place.row)) : []
+    const most = (pair: 'playerPair' | 'bankerPair') => seen.filter((cell) => cell[pair]).length * 2 > frames.length
+    return { winner, playerPair: most('playerPair'), bankerPair: most('bankerPair') }
+  })
 }
 
 /** 승패가 다르거나 한쪽에만 있는 판. 페어는 화면에 없을 수 있어 비교하지 않는다. */

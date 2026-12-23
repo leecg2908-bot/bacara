@@ -1,4 +1,8 @@
 // 저장소, 설정, 기록, 기기 상태를 한 번에 만든다. 브라우저 값은 모두 여기서 주입한다.
+import { createCaptureSession } from '../capture/captureSession.ts'
+import { createProfileStore } from '../capture/profileFlags.ts'
+import { openBrowserScreen, type OpenScreen } from '../capture/screenReader.ts'
+import { createCalibrationStore } from '../storage/calibrationStore.ts'
 import { browserChannel, openDb, type ChannelFactory } from '../storage/db.ts'
 import { createSettingsStore } from '../storage/settingsStore.ts'
 import { createShoeStore } from '../storage/shoeStore.ts'
@@ -25,6 +29,7 @@ export interface ServicesOptions {
   schedule?: WriterLockOptions['schedule']
   env?: DeviceEnvironment
   fetch?: typeof fetch
+  openScreen?: OpenScreen
 }
 
 function browserSchedule(callback: () => void, ms: number): () => void {
@@ -80,7 +85,12 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
     env,
   })
 
-  const api = createApiClient(options.fetch ?? ((input, init) => fetch(input, init)))
+  const send: typeof fetch = options.fetch ?? ((input, init) => fetch(input, init))
+  const calibrations = await createCalibrationStore({ db, now, newId, createChannel })
+  const profiles = createProfileStore({ fetch: send })
+  const capture = createCaptureSession({ openScreen: options.openScreen ?? openBrowserScreen, recorder, device, calibrations, profiles, now, newId })
+
+  const api = createApiClient(send)
   const isVisible = () => globalThis.document?.visibilityState !== 'hidden'
   const engine = createSyncEngine({
     api,
@@ -106,14 +116,24 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
     device,
     account: createAccountService(api, engine),
     sync: engine,
-    clearDevice: () => recorder.reset(() => shoes.clearAll()),
+    capture,
+    calibrations,
+    profiles,
+    async clearDevice() {
+      // 자동 기록 중이면 지운 뒤에 화면의 판이 다시 들어온다.
+      capture.stop()
+      await recorder.reset(() => shoes.clearAll())
+      await calibrations.reload()
+    },
     dispose() {
+      capture.dispose()
       env.removeEventListener('online', wake)
       globalThis.document?.removeEventListener('visibilitychange', wake)
       engine.dispose()
       device.dispose()
       recorder.dispose()
       settings.dispose()
+      calibrations.dispose()
       // 예약한 저장을 마친 뒤 권한과 연결을 놓는다.
       void recorder.settled().then(() => {
         lock.dispose()

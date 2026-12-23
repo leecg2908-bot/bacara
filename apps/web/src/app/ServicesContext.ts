@@ -1,5 +1,6 @@
 import { createContext, use, useSyncExternalStore } from 'react'
 import type { DeviceStatus, Settings, SyncStatus } from '@scoreboard/core'
+import type { CaptureSession } from '@scoreboard/vision'
 import type { AccountState, Readable, RecorderSnapshot, Services } from '../state/types.ts'
 
 export const ServicesContext = createContext<Services | null>(null)
@@ -19,3 +20,4 @@ export const useDevice = (): DeviceStatus => useReadable(useServices().device)
 export const useAccount = (): AccountState => useReadable(useServices().account)
 export const useSync = (): SyncStatus => useReadable(useServices().sync)
 export const useRecorder = (): RecorderSnapshot => useReadable(useServices().recorder)
+export const useCapture = (): CaptureSession<MediaStream> => useReadable(useServices().capture)

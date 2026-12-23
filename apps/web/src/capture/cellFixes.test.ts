@@ -1,0 +1,78 @@
+import { SCREEN_PROFILES } from '@scoreboard/vision'
+import type { BoardSnapshot } from '@scoreboard/vision'
+import { look, winnersOf } from '@scoreboard/vision/testing'
+import { describe, expect, it } from 'vitest'
+import type { CellFix } from '../state/types.ts'
+import { createCellFixes } from './cellFixes.ts'
+
+const profile = { ...SCREEN_PROFILES[0]!, columns: 6 }
+const boardOf = (code: string) => look(winnersOf(code), profile)
+const cellAt = (board: BoardSnapshot, col: number, row: number) => board.cells.find((cell) => cell.col === col && cell.row === row)
+const misread = (board: BoardSnapshot, col: number, row: number, winner: 'banker' | 'player'): BoardSnapshot => ({
+  ...board,
+  minConfidence: 0.7,
+  cells: board.cells.map((cell) => (cell.col === col && cell.row === row ? { ...cell, winner, confidence: 0.7 } : cell)),
+})
+const fix = (patch: Partial<CellFix>): CellFix => ({ col: 0, row: 0, winner: 'player', tieMark: false, playerPair: false, bankerPair: false, ...patch })
+
+describe('고친 칸', () => {
+  it('판이 늘어나도 같은 오독을 계속 고친다', () => {
+    const fixes = createCellFixes()
+    fixes.add(fix({ col: 1, row: 1 }), misread(boardOf('BPPB'), 1, 1, 'banker'))
+    const later = fixes.apply(misread(boardOf('BPPBPPB'), 1, 1, 'banker'))
+    expect(cellAt(later, 1, 1)).toEqual({ col: 1, row: 1, winner: 'player', tieMark: false, playerPair: false, bankerPair: false, confidence: 1 })
+    expect(later.minConfidence).toBe(1)
+    expect([fixes.has({ col: 1, row: 1 }), fixes.has({ col: 0, row: 0 })]).toEqual([true, false])
+  })
+
+  it('한 장만 바르게 읽혀도 다음 오독을 다시 고친다', () => {
+    const fixes = createCellFixes()
+    const wrong = misread(boardOf('BPPB'), 1, 1, 'banker')
+    fixes.add(fix({ col: 1, row: 1 }), wrong)
+    expect(cellAt(fixes.apply(boardOf('BPPB')), 1, 1)?.winner).toBe('player')
+    expect(cellAt(fixes.apply(wrong), 1, 1)?.winner).toBe('player')
+  })
+
+  it('없는 칸을 넣고 있는 칸을 비울 수 있다', () => {
+    const fixes = createCellFixes()
+    const board = boardOf('BPPB')
+    fixes.add(fix({ col: 3, row: 0 }), board)
+    fixes.add(fix({ col: 1, row: 1, winner: null }), board)
+    const fixed = fixes.apply(board)
+    expect([cellAt(fixed, 3, 0)?.winner, cellAt(fixed, 1, 1)]).toEqual(['player', undefined])
+    // 넣은 칸에 화면의 판이 나타나면 화면을 따른다.
+    expect(cellAt(fixes.apply({ ...board, cells: [...board.cells, { ...board.cells[0]!, col: 3, row: 0, winner: 'banker' }] }), 3, 0)?.winner).toBe('banker')
+  })
+
+  it('고친 뒤에 나온 타이 표시는 화면을 따른다', () => {
+    const fixes = createCellFixes()
+    fixes.add(fix({ col: 1, row: 0, playerPair: true }), boardOf('BPB'))
+    expect(cellAt(fixes.apply(boardOf('BPB')), 1, 0)).toMatchObject({ playerPair: true, tieMark: false })
+    const tied = { ...boardOf('BPB'), cells: boardOf('BPB').cells.map((cell) => (cell.col === 1 ? { ...cell, tieMark: true } : cell)) }
+    expect(cellAt(fixes.apply(tied), 1, 0)).toMatchObject({ playerPair: true, tieMark: true })
+  })
+
+  it('열이 밀리면 옆 열에 잘못 적용하지 않고 잊는다', () => {
+    // 열마다 색이 번갈아 나오므로, 한 열이 밀리면 잘못 읽었던 색과 같은 색이 그 자리에 온다.
+    const before = 'BPBPBP'
+    for (let col = 0; col < 6; col += 1) {
+      const fixes = createCellFixes()
+      const actual = cellAt(boardOf(before), col, 0)!.winner as 'banker' | 'player'
+      const wrong = actual === 'banker' ? 'player' : 'banker'
+      fixes.add(fix({ col, winner: actual }), misread(boardOf(before), col, 0, wrong))
+      expect(fixes.apply(boardOf(`${before}B`))).toEqual(boardOf(`${before}B`))
+      expect(fixes.has({ col, row: 0 })).toBe(false)
+    }
+  })
+
+  it('가려져서 읽지 못한 장면만 보고 잊지는 않는다', () => {
+    const fixes = createCellFixes()
+    const wrong = misread(boardOf('BPPB'), 1, 1, 'banker')
+    fixes.add(fix({ col: 1, row: 1 }), wrong)
+    fixes.apply({ ...boardOf(''), counts: null })
+    fixes.apply({ ...boardOf(''), minConfidence: 0.2 })
+    expect(cellAt(fixes.apply(wrong), 1, 1)?.winner).toBe('player')
+    fixes.apply(boardOf(''))
+    expect(fixes.has({ col: 1, row: 1 })).toBe(false)
+  })
+})
