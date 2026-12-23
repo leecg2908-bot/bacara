@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 /** 첫 방문 안내를 확인하고 빈 기록판을 연다. */
 export async function openBoard(page: Page) {
@@ -46,6 +46,32 @@ export async function expectAccessible(page: Page) {
   })
   const { violations } = await new AxeBuilder({ page }).analyze()
   expect(violations).toEqual([])
+}
+
+/** 마우스 없이 쓴다. Tab으로만 옮겨 가고, 도착한 곳에 초점 표시가 보이는지 확인한다. */
+export function byKeyboard(page: Page) {
+  const go = async (target: Locator) => {
+    await expect(target).toBeVisible()
+    for (let count = 0; count < 150; count += 1) {
+      if (await target.evaluate((element) => element === document.activeElement)) {
+        const shown = await target.evaluate((element) =>
+          // 카드 전체를 누르는 링크는 ::after에, 라디오는 감싼 label에 표시한다.
+          [getComputedStyle(element), getComputedStyle(element, '::after'), getComputedStyle(element.parentElement!)].some(
+            ({ outlineStyle, outlineWidth }) => outlineStyle !== 'none' && parseFloat(outlineWidth) >= 2,
+          ),
+        )
+        expect(shown, `초점 표시: ${await target.evaluate((element) => element.outerHTML.slice(0, 80))}`).toBe(true)
+        return
+      }
+      await page.keyboard.press('Tab')
+    }
+    throw new Error(`Tab으로 닿지 않음: ${String(target)}`)
+  }
+  const press = async (target: Locator, key = 'Enter') => {
+    await go(target)
+    await page.keyboard.press(key)
+  }
+  return { go, press }
 }
 
 interface StoredShoe {

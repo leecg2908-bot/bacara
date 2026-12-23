@@ -2,7 +2,8 @@
 // 실제 배포와 같은 보안 헤더와 API가 있는 서버에서 돌린다. 결과는 docs/validation/release-qa.md에 적는다.
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import { expectAccessible, openBoard, record, roundCount, saved } from './helpers.ts'
+import { byKeyboard, expectAccessible, openBoard, record, roundCount, saved } from './helpers.ts'
+import { fakeScreenShare, startRecording } from './screenShare.ts'
 import { codeFor, newEmail, signIn, syncNow, useServer } from './server.ts'
 
 useServer()
@@ -20,7 +21,7 @@ const LANGUAGES = [
   { lang: 'en', radio: 'English', accept: /Start$/ },
   { lang: 'zh-Hans', radio: '简体中文', accept: /开始使用$/ },
 ]
-const PATHS = ['/', '/shoes', '/settings', '/account', '/about', '/terms', '/privacy']
+const PATHS = ['/', '/capture', '/shoes', '/settings', '/account', '/about', '/terms', '/privacy']
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, ...(typeof name === 'string' && { exact: true }) })
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
@@ -135,7 +136,7 @@ test('느린 4G 휴대폰에서 첫 화면(LCP)이 2.5초 안에 보인다', asy
     return Math.round(time)
   }
   const results: Record<string, number> = {}
-  for (const [path, locale] of [['/', 'ko-KR'], ['/', 'en-US'], ['/', 'zh-CN'], ['/shoes', 'ko-KR'], ['/settings', 'ko-KR'], ['/about', 'ko-KR'], ['/account', 'ko-KR']] as const) {
+  for (const [path, locale] of [['/', 'ko-KR'], ['/', 'en-US'], ['/', 'zh-CN'], ['/capture', 'ko-KR'], ['/shoes', 'ko-KR'], ['/settings', 'ko-KR'], ['/about', 'ko-KR'], ['/account', 'ko-KR']] as const) {
     // 다른 시험이 CPU를 쓰면 느려지기만 하므로 넘었을 때만 다시 잰다.
     let time = await measure(path, locale)
     for (let retry = 0; retry < 2 && time > 2500; retry += 1) time = Math.min(time, await measure(path, locale))
@@ -146,31 +147,26 @@ test('느린 4G 휴대폰에서 첫 화면(LCP)이 2.5초 안에 보인다', asy
   for (const [name, time] of Object.entries(results)) expect(time, name).toBeLessThanOrEqual(2500)
 })
 
+test('보안 정책이 화면 판독과 떠 있는 창을 막지 않는다', async ({ page }, info) => {
+  const screen = await fakeScreenShare(page)
+  await openBoard(page)
+  await startRecording(page, screen, 'BPPB')
+  await roundCount(page, 4)
+  await screen.show('BPPBP')
+  await roundCount(page, 5)
+  if (info.project.name !== 'desktop') return
+
+  const [floating] = await Promise.all([page.context().waitForEvent('page'), button(page, '떠 있는 창 열기').click()])
+  await roundCount(floating, 5)
+  // 정책이 창의 스타일을 막으면 버튼에 색이 없다.
+  const color = (window: Page) => button(window, '뱅커').evaluate((element) => getComputedStyle(element).backgroundColor)
+  expect(await color(floating)).toBe(await color(page))
+})
+
 test('키보드만으로 모든 기능을 쓴다', async ({ page }) => {
   test.setTimeout(120_000)
   const { keyboard } = page
-  /** Tab으로만 옮겨 가고, 도착한 곳에 초점 표시가 보이는지 확인한다. */
-  const go = async (target: Locator) => {
-    await expect(target).toBeVisible()
-    for (let count = 0; count < 150; count += 1) {
-      if (await target.evaluate((element) => element === document.activeElement)) {
-        const shown = await target.evaluate((element) =>
-          // 카드 전체를 누르는 링크는 ::after에, 라디오는 감싼 label에 표시한다.
-          [getComputedStyle(element), getComputedStyle(element, '::after'), getComputedStyle(element.parentElement!)].some(
-            ({ outlineStyle, outlineWidth }) => outlineStyle !== 'none' && parseFloat(outlineWidth) >= 2,
-          ),
-        )
-        expect(shown, `초점 표시: ${await target.evaluate((element) => element.outerHTML.slice(0, 80))}`).toBe(true)
-        return
-      }
-      await keyboard.press('Tab')
-    }
-    throw new Error(`Tab으로 닿지 않음: ${String(target)}`)
-  }
-  const press = async (target: Locator, key = 'Enter') => {
-    await go(target)
-    await keyboard.press(key)
-  }
+  const { go, press } = byKeyboard(page)
   /** 휴대폰의 기록판에서는 메뉴 버튼을 먼저 연다. */
   const visit = async (name: string) => {
     const menu = button(page, '메뉴 열기')

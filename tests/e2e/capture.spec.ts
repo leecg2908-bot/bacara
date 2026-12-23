@@ -1,7 +1,7 @@
 // S-02 화면 연결. 시나리오와 기대값은 specs/screens/capture.yaml의 tests를 따른다.
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { button, expectAccessible, expectNoHorizontalOverflow, letters, openBoard, record, roundCount, saved, storedShoes } from './helpers.ts'
+import { button, byKeyboard, expectAccessible, expectNoHorizontalOverflow, letters, openBoard, record, roundCount, saved, storedShoes } from './helpers.ts'
 import { checkResults, fakeScreenShare, pickScreen, startRecording, tracking } from './screenShare.ts'
 
 let errors: string[]
@@ -230,4 +230,45 @@ test('위치 맞추기: 모서리를 방향키로 옮기고, 자동으로 맞추
 
   await checkResults(page)
   await expectAccessible(page)
+})
+
+test('키보드만으로 연결하고, 확인 요청에 답하고, 자동 인식을 끈다', async ({ page }) => {
+  const { go, press } = byKeyboard(page)
+  const screen = await fakeScreenShare(page)
+  await openBoard(page)
+  await press(button(page, '자동 인식 시작'))
+  await screen.show('BPPB')
+  await press(button(page, '화면 선택'))
+
+  const corner = page.getByRole('button', { name: /^왼쪽 위 모서리/ })
+  await go(corner)
+  const place = await corner.getAttribute('aria-label')
+  await page.keyboard.press('ArrowRight')
+  await expect(corner).not.toHaveAccessibleName(place ?? '')
+  await page.keyboard.press('ArrowLeft')
+  await expect(corner).toHaveAccessibleName(place ?? '')
+  await press(button(page, '이 위치로 결과 확인'))
+
+  // 읽은 칸은 Tab으로 한 번에 마지막 칸에 들어가고 화살표로 옮긴다.
+  const cell = button(page, '2열 1행 플레이어')
+  await go(button(page, '3열 1행 뱅커'))
+  await page.keyboard.press('ArrowLeft')
+  await expect(cell).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(cell).toBeFocused()
+  await press(button(page, '자동 기록 시작'))
+  await tracking(page)
+  await roundCount(page, 4)
+
+  await screen.show('BPBB')
+  await expect(button(page, '확인하기')).toBeVisible({ timeout: 10_000 })
+  await press(button(page, '확인하기'))
+  await press(page.getByRole('dialog').getByRole('button', { name: '화면대로 고치기' }))
+  await tracking(page)
+  await saved(page)
+  expect(await recorded(page)).toBe('BPBB')
+  await press(button(page, '자동 인식 끄기'))
+  await expect(button(page, '자동 인식 시작')).toBeVisible()
 })
