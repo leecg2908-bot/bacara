@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
 import { downloadFile } from '../../downloadFile.ts'
+import { features } from '../../features.ts'
 import { ToastProvider } from '../../layout/Toast.tsx'
 import { fakeServices, shoeOf } from '../../testing/fakeServices.ts'
 import { SettingsScreen } from './SettingsScreen.tsx'
@@ -83,6 +84,25 @@ describe('입력', () => {
     show()
     expect(screen.queryByRole('switch', { name: /진동/ })).toBeNull()
     expect(screen.getByRole('switch', { name: /왼손 배치/ })).toBeTruthy()
+  })
+})
+
+describe('자동 인식', () => {
+  const sections = () => screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
+  afterEach(() => void Object.assign(features, { capture: true }))
+
+  it('입력과 데이터 사이에 둔다', () => {
+    show()
+    expect(sections()).toEqual(['언어와 표시', '입력', '자동 인식', '데이터'])
+  })
+
+  it('지원하지 않는 기기이거나 기능을 껐으면 숨긴다', () => {
+    show({ device: { canCapture: false } })
+    expect(sections()).toEqual(['언어와 표시', '입력', '데이터'])
+    cleanup()
+    Object.assign(features, { capture: false })
+    show()
+    expect(sections()).toEqual(['언어와 표시', '입력', '데이터'])
   })
 })
 
@@ -173,7 +193,7 @@ describe('기기 기록 삭제', () => {
 })
 
 describe('링크', () => {
-  it('계정, 안내와 약관, 개인정보처리방침으로 가고 자동 인식은 숨긴다', () => {
+  it('계정, 안내와 약관, 개인정보처리방침으로 가고 화면 연결로 가는 링크는 두지 않는다', () => {
     show()
     const list = screen.getByRole('navigation', { name: '안내와 계정' })
     expect(within(list).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/account', '/about', '/terms', '/privacy'])

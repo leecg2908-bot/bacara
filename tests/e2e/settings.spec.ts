@@ -236,10 +236,10 @@ test('기기 기록 삭제: 슈는 모두 사라지고 언어, 설정, 첫 방�
 
 test('입력 설정은 바로 저장되고 새로고침해도 남는다', async ({ page }) => {
   await seed(page, [])
-  const names = ['진동', '왼손 배치', '키보드 단축키']
-  const expected = [false, true, false]
+  const names = ['진동', '왼손 배치', '키보드 단축키', '확인 요청 소리']
+  const expected = [false, true, false, true]
   for (const name of names) await page.getByRole('switch', { name }).click()
-  await expect.poll(() => settingsMap(page)).toMatchObject({ haptics: false, leftHanded: true, shortcutsEnabled: false })
+  await expect.poll(() => settingsMap(page)).toMatchObject({ haptics: false, leftHanded: true, shortcutsEnabled: false, holdSound: true })
   await page.reload()
   for (const [index, name] of names.entries()) await expect(page.getByRole('switch', { name })).toBeChecked({ checked: expected[index]! })
 })

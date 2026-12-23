@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// P2-S5-V. 실제 데이터 계층(createServices와 IndexedDB)을 화면에 붙여 연결점을 확인한다.
+// P2-S5-V, P3-S5-T1. 실제 데이터 계층(createServices와 IndexedDB)을 화면에 붙여 연결점을 확인한다.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { IDBFactory } from 'fake-indexeddb'
 import { createElement } from 'react'
@@ -15,6 +15,8 @@ import { createFakeChannels, createFakeLocks } from '../../apps/web/src/state/te
 import { shoeOf } from '../../apps/web/src/testing/fakeServices.ts'
 
 const ID = '00000000-0000-4000-8000-000000000001'
+/** jsdom에는 화면 공유가 없다. 있는 것처럼 보이게만 하고 부르지는 않는다. */
+const env = { navigator: { onLine: true, userAgent: 'x', mediaDevices: { getDisplayMedia: () => {} } }, addEventListener: () => {}, removeEventListener: () => {} }
 const disposers: (() => void)[] = []
 // jsdom에는 scrollTo가 없다.
 window.scrollTo = () => {}
@@ -31,6 +33,7 @@ async function realServices() {
     detectLocale: () => 'ko',
     locks: createFakeLocks(),
     createChannel: createFakeChannels(),
+    env,
   })
   disposers.push(services.dispose)
   await services.settings.update({ onboardingAcceptedAt: 1 })
@@ -61,9 +64,18 @@ describe('Field Coverage', () => {
     for (const field of fields) expect(services.settings.getSnapshot()).toHaveProperty(field)
     expect(screen.getByRole('radio', { name: '한국어' })).toHaveProperty('checked', true)
     expect(screen.getByRole('radio', { name: 'B / P / T' })).toHaveProperty('checked', true)
-    for (const name of ['진동', '왼손 배치', '키보드 단축키']) expect(screen.getByRole('switch', { name })).toBeTruthy()
-    // holdSound를 바꾸는 영역은 P3에서 추가한다.
-    expect(screen.queryByRole('switch', { name: /소리/ })).toBeNull()
+    for (const name of ['진동', '왼손 배치', '키보드 단축키', '확인 요청 소리']) expect(screen.getByRole('switch', { name })).toBeTruthy()
+  })
+
+  it('calibrations와 screen_profiles', async () => {
+    const { services, user } = await open()
+    const profile = services.profiles.getSnapshot()[0]!
+    await act(() => services.calibrations.save({ profileId: profile.id, region: { x: 0.1, y: 0.6, width: 0.5, height: 0.2 }, sourceSize: { width: 1600, height: 900 } }))
+    for (const field of needs('calibrations')) expect(services.calibrations.getSnapshot()[0]).toHaveProperty(field)
+    for (const field of needs('screen_profiles')) expect(profile).toHaveProperty(field)
+    expect(screen.getByRole('list', { name: '저장된 화면 영역' }).textContent).toContain(`${profile.name}1600×900 화면`)
+    await user.click(screen.getByRole('button', { name: `${profile.name} 1600×900 영역 삭제` }))
+    await waitFor(() => expect(services.calibrations.getSnapshot()).toEqual([]))
   })
 
   it('shoes.id', async () => {

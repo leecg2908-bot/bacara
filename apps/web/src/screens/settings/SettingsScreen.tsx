@@ -7,6 +7,7 @@ import { LOCALE_NAMES } from '../../i18n/localeNames.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { AppShell } from '../../layout/AppShell.tsx'
 import { Link } from '../../router.tsx'
+import { CaptureSection } from './CaptureSection.tsx'
 import { DataSection } from './DataSection.tsx'
 import { Switch } from './Switch.tsx'
 import './settings.css'
@@ -55,6 +56,8 @@ export function SettingsScreen() {
           {/* 휴대폰에도 물리 키보드를 연결할 수 있으므로 숨기지 않는다. */}
           <Switch label={words.shortcuts} hint={words.shortcutsHint} checked={settings.shortcutsEnabled} onChange={(shortcutsEnabled) => update({ shortcutsEnabled })} />
         </section>
+
+        {features.capture && <CaptureSection />}
 
         <DataSection />
 

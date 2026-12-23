@@ -101,6 +101,42 @@
   transform: translateX(20px);
 }
 
+/* 스위치의 이름처럼 보이게 하고, 초점 테두리가 아래 설명을 가리지 않을 만큼만 띄운다. */
+.settings-areas h3 {
+  width: fit-content;
+  margin-bottom: var(--space-1);
+  font: var(--body);
+}
+
+.settings-areas ul {
+  margin-top: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.settings-areas li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+
+.settings-areas li:last-child {
+  padding-bottom: 0;
+}
+
+/* 두 줄이 되면 낱말이나 날짜 가운데가 아니라 크기와 저장한 때 사이에서 나뉘게 한다. */
+.settings-areas li .settings-hint {
+  text-wrap: balance;
+  word-break: keep-all;
+}
+
+.settings-areas .button {
+  flex: none;
+}
+
 .settings-action {
   display: grid;
   justify-items: start;
