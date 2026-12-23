@@ -119,6 +119,18 @@ describe('결과 입력', () => {
   })
 })
 
+describe('새 슈로 바뀌는 동안', () => {
+  it('지금 슈가 있으면 버튼을 막지 않아 초점이 남는다', () => {
+    open({ shoes: [shoeOf('BP')], recorder: { status: 'loading' } })
+    for (const name of ['뱅커 페어', '플레이어', '타이', '뱅커', '새 슈']) expect(button(name).disabled, name).toBe(false)
+  })
+
+  it('처음 불러오는 동안에는 막는다', () => {
+    open({ recorder: { status: 'loading', shoe: null } })
+    for (const name of ['뱅커 페어', '플레이어', '타이', '뱅커', '새 슈']) expect(button(name).disabled, name).toBe(true)
+  })
+})
+
 describe('단축키', () => {
   it('B, P, T로 넣고 Z로 되돌린다', async () => {
     const { text, user } = open()

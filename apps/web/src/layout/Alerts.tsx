@@ -1,8 +1,12 @@
+import { useRef } from 'react'
 import { shoesToJson } from '@scoreboard/core'
 import { useCapture, useDevice, useReadable, useRecorder, useServices } from '../app/ServicesContext.ts'
 import { applyAppUpdate, appUpdateReady } from '../appUpdate.ts'
+import { CaptureStatus } from '../components/CaptureStatus.tsx'
 import { downloadFile, fileName } from '../downloadFile.ts'
 import { useI18n } from '../i18n/useI18n.ts'
+import { Link, useLocation } from '../router.tsx'
+import { useKeepFocus } from './keepFocus.ts'
 import './alerts.css'
 
 export function SaveErrorAlert() {
@@ -47,6 +51,24 @@ export function WriterBanner() {
       <button type="button" className="button" onClick={() => void device.claimWriter()}>
         {t.common.writer.claim}
       </button>
+    </div>
+  )
+}
+
+/** 상태 줄이 없는 화면에서도 자동 기록이 멈춘 것을 알린다. 8초 뒤에 사라지는 알림(toast)으로는 놓칠 수 있다. */
+export function CaptureNotice() {
+  const { t } = useI18n()
+  const { state } = useCapture()
+  const { pathname } = useLocation()
+  const notice = useRef<HTMLDivElement>(null)
+  useKeepFocus(notice)
+  if ((state !== 'hold' && state !== 'lost') || pathname === '/capture') return null
+  return (
+    <div ref={notice} className={`alert alert-sticky ${state === 'hold' ? 'alert-warn' : 'alert-danger'}`} role="alert">
+      <CaptureStatus state={state} />
+      <Link to={state === 'hold' ? '/?review=1' : '/capture'} className="button">
+        {state === 'hold' ? t.auto.review : t.auto.reconnect}
+      </Link>
     </div>
   )
 }

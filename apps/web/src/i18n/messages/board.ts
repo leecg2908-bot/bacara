@@ -25,6 +25,7 @@ export const board = defineMessages({
       body: '{name}에 기록한 {count}판을 저장하고 닫아요. 나중에 슈 기록에서 볼 수 있어요.',
       confirm: '저장하고 새 슈 시작',
       started: '새 슈를 시작했어요',
+      startedMissing: '새 슈를 시작했어요. 앞 슈에 빠진 판이 있을 수 있어요',
       alreadyEmpty: '지금 슈가 비어 있어서 그대로 써요',
     },
     edit: {
@@ -55,11 +56,11 @@ export const board = defineMessages({
   },
   en: {
     title: 'Board',
-    count: '{count} rounds',
+    count: 'Rounds: {count}',
     roads: 'Roads',
     empty: 'Enter the first result to start the roads',
     recorded: 'Round {number}, {winner} recorded',
-    undone: 'Undone. {count} rounds now',
+    undone: 'Undone. Rounds now: {count}',
     limit: 'A shoe can hold up to {limit} rounds. Please start a new shoe.',
     input: { title: 'Enter result', shortcuts: 'Keys B, P, T to enter, Z to undo' },
     stats: { title: 'Count' },
@@ -74,9 +75,10 @@ export const board = defineMessages({
     newShoe: {
       open: 'New shoe',
       title: 'Start a new shoe?',
-      body: 'This saves and closes {name} with {count} rounds. You can open it later from Shoes.',
+      body: 'This saves and closes {name}. Rounds in it: {count}. You can open it later from Shoes.',
       confirm: 'Save and start new shoe',
       started: 'New shoe started',
+      startedMissing: 'New shoe started. The last shoe may be missing rounds',
       alreadyEmpty: 'This shoe is still empty, so it stays open',
     },
     edit: {
@@ -129,6 +131,7 @@ export const board = defineMessages({
       body: '将保存并关闭{name}，共{count}局。之后可在靴记录中查看。',
       confirm: '保存并开始新靴',
       started: '已开始新靴',
+      startedMissing: '已开始新靴。上一靴可能有漏记的局',
       alreadyEmpty: '当前靴还没有记录，将继续使用',
     },
     edit: {

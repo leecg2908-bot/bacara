@@ -36,3 +36,20 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+/*
+ * 자동 기록이 멈추거나 끊긴 것은 아래로 내려 보는 중에도 알아야 한다.
+ * 낮은 창에서는 로드를 너무 가려 붙이지 않는다. rem은 브라우저의 글꼴 크기를 따라 커진다.
+ */
+@media (height >= 30rem) {
+  .alert-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+
+  /* 좁은 창에서 여러 줄이 된 알림 뒤로 초점이 숨지 않는 높이다. */
+  html:has(.alert-sticky) :where(.shell-main) :where(a, button, input, select, summary, [tabindex]) {
+    scroll-margin-top: 12rem;
+  }
+}

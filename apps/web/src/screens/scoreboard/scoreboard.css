@@ -227,6 +227,17 @@
   }
 }
 
+/* 400%로 확대한 것처럼 아주 낮으면 고정한 패널이 로드를 다 덮는다. 가로로 든 휴대폰(높이 290px 이상)은 그대로 고정한다. */
+@media (width <= 1024px) and (height < 260px) {
+  html:has(.shell-board) {
+    --bottom-bar: 0px;
+  }
+
+  .input-panel {
+    position: static;
+  }
+}
+
 /* 360×740에서 로드 5개와 問路가 입력 패널 위에 모두 들어오게 맞춘 값이다. */
 @media (width < 768px) {
   .shell-board .shell-header {

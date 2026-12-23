@@ -4,6 +4,7 @@ import { useCapture, useDevice, useRecorder, useServices } from '../../app/Servi
 import { CandidateList } from '../../components/CandidateList.tsx'
 import { useCaptureErrorText } from '../../components/useCaptureErrorText.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
+import { returnFocus } from '../../layout/keepFocus.ts'
 import type { CaptureError, StartMode } from '../../state/types.ts'
 import { CountsText } from './PlacePanel.tsx'
 
@@ -39,12 +40,15 @@ export function StartPanel({ onStarted }: StartPanelProps) {
 
   const start = async (mode: StartMode) => {
     if (!winners) return
+    const pressed = document.activeElement
     setBusy(true)
     setError(null)
     const failure = await capture.confirmBoard(winners, mode)
     setBusy(false)
-    if (failure) setError(failure)
-    else onStarted(mode, before)
+    if (failure) {
+      setError(failure)
+      returnFocus(pressed)
+    } else onStarted(mode, before)
   }
   const buttonProps = (mode: StartMode, hint?: string) => ({
     type: 'button' as const,

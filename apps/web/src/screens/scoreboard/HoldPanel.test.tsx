@@ -3,9 +3,10 @@ import { winnersOf } from '@scoreboard/vision/testing'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
+import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
-import { ToastProvider } from '../../layout/Toast.tsx'
+import { ToastProvider, useToast } from '../../layout/Toast.tsx'
 import type { CaptureError } from '../../state/types.ts'
 import type { FakeSession } from '../../testing/fakeCapture.ts'
 import { fakeServices, shoeOf } from '../../testing/fakeServices.ts'
@@ -14,7 +15,7 @@ import { ScoreboardScreen } from './ScoreboardScreen.tsx'
 afterEach(cleanup)
 
 /** 내 기록의 3판은 뱅커인데 화면에서는 플레이어로 읽힌 상태에서 확인 요청을 연다. */
-function open(capture: Partial<FakeSession> = {}, options: Parameters<typeof fakeServices>[0] = {}, address = '/?review=1') {
+function open(capture: Partial<FakeSession> = {}, options: Parameters<typeof fakeServices>[0] = {}, address = '/?review=1', beside: ReactNode = null) {
   window.history.replaceState(null, '', address)
   const { screen: shared, ...fake } = fakeServices({
     shoes: [shoeOf('BPBBPB')],
@@ -27,6 +28,7 @@ function open(capture: Partial<FakeSession> = {}, options: Parameters<typeof fak
       <ServicesContext value={fake.services}>
         <ToastProvider>
           <ScoreboardScreen />
+          {beside}
         </ToastProvider>
       </ServicesContext>
     </StrictMode>,
@@ -75,6 +77,20 @@ describe('여닫기', () => {
     expect(screen.getAllByText('화면과 기록이 다시 같아져서 자동 기록을 이어 가요')).toHaveLength(1)
     // 이 창을 연 버튼도 사라졌으므로 초점을 본문으로 옮긴다.
     await waitFor(() => expect(document.activeElement?.id).toBe('content'))
+  })
+
+  it('저절로 풀려도 방금 삭제한 슈를 되돌릴 시간을 뺏지 않는다', () => {
+    const onExpire = vi.fn()
+    function DeleteShoe() {
+      const toast = useToast()
+      return <button onClick={() => toast.show({ message: '슈를 삭제했어요', onUndo: () => {}, onExpire })}>삭제</button>
+    }
+    const { change } = open({}, {}, '/?review=1', <DeleteShoe />)
+    act(() => screen.getByText('삭제').click())
+    change({ state: 'tracking', holdReason: undefined, candidates: [] })
+    expect(isClosed()).toBe(true)
+    expect(screen.getByText('슈를 삭제했어요')).toBeTruthy()
+    expect(onExpire).not.toHaveBeenCalled()
   })
 
   it('보는 사이에 연결이 끊기면 닫고, 이어 간다고 하지 않는다', () => {

@@ -114,6 +114,7 @@ a.button-primary {
 
 .icon-button {
   display: grid;
+  flex: none;
   place-items: center;
   width: var(--touch);
   height: var(--touch);

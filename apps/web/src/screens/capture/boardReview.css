@@ -12,6 +12,11 @@
   gap: var(--space-2);
 }
 
+/* 글자를 키운 좁은 화면에서 옆으로 넘치지 않게 한다. */
+.review-tools .choices label {
+  white-space: normal;
+}
+
 .review-scroller {
   overflow-x: auto;
   overscroll-behavior-x: contain;

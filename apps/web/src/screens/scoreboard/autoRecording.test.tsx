@@ -174,6 +174,16 @@ it('화면이 비면 새 슈를 시작했다고 알리고 되돌릴 수 있다',
   await waitFor(() => expect(record()).toBe('BPPBPB'))
 })
 
+it('확인 창을 연 채 새 슈가 시작되면 새 슈 알림과 되돌리기가 남는다', async () => {
+  const { show, record, review } = await track('BPPBPB')
+  show('BPBBPB', 7)
+  await review()
+  show('', 8)
+  await waitFor(() => expect(record()).toBe(''))
+  await waitFor(() => expect(undoToast('새 슈를 시작했어요. 앞 슈에 빠진 판이 있을 수 있어요')).toBeTruthy())
+  expect(screen.queryByText('화면과 기록이 다시 같아져서 자동 기록을 이어 가요')).toBeNull()
+})
+
 it('자동 기록 중에도 직접 입력할 수 있고, 같은 판을 두 번 기록하지 않는다', async () => {
   const { show, record, user } = await track('BPPBPB')
   await user.click(input('뱅커 페어'))

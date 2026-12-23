@@ -22,7 +22,7 @@ const LISTED = 12
 const PAIR_SPOTS: Record<PairPosition, { cx: number; cy: number }> = { 'top-left': { cx: 0.19, cy: 0.19 }, 'bottom-right': { cx: 0.81, cy: 0.81 } }
 
 const indexOf = ({ col, row }: Place) => col * ROWS + row
-const isUnsure = (cell: BoardCell | undefined) => cell !== undefined && cell.confidence < MIN_CONFIDENCE
+const isUnsure = ({ confidence }: Pick<BoardCell, 'confidence'>) => confidence < MIN_CONFIDENCE
 
 /** 공유한 화면의 대로 위에 읽은 결과를 겹쳐 보여 주고 틀린 칸을 고치게 한다. */
 export function BoardReview() {
@@ -40,9 +40,15 @@ export function BoardReview() {
 
   const cells = board?.cells ?? []
   const byIndex = new Map(cells.map((cell) => [indexOf(cell), cell]))
-  const used = Math.max(0, ...cells.map((cell) => cell.col + 1))
-  const columns = Math.min(profile.columns, Math.max(LEAST_COLUMNS, used + SPARE_COLUMNS))
-  const unsure = cells.filter(isUnsure)
+  const covered = (board?.covered ?? []).filter(isUnsure)
+  // 가려진 빈칸도 눌러서 빈칸이라고 확인해야 자동 기록이 멈추지 않는다.
+  // 화면이 어두워지거나 큰 창이 지나갈 때처럼 한꺼번에 가려지면 하나씩 확인할 수 없으므로 아래의 안내만 보인다.
+  const hidden = covered.length > LISTED ? [] : covered
+  const unsure = [...cells.filter(isUnsure), ...hidden].sort((a, b) => indexOf(a) - indexOf(b))
+  const unsureAt = new Set(unsure.map(indexOf))
+  const used = Math.max(0, ...[...cells, ...hidden].map((cell) => cell.col + 1))
+  // 고친 칸은 빈칸이 되어도 남겨 두어 초점을 돌려받게 한다.
+  const columns = Math.min(profile.columns, Math.max(LEAST_COLUMNS, used + SPARE_COLUMNS, (chosen?.col ?? 0) + 1))
   const start = chosen ?? unsure[0] ?? cells.at(-1) ?? { col: 0, row: 0 }
   const current: Place = { col: Math.min(start.col, columns - 1), row: start.row }
 
@@ -52,8 +58,8 @@ export function BoardReview() {
     return format(template, { col: place.col + 1, row: place.row + 1, value: values?.filter(Boolean).join(', ') ?? words.emptyCell })
   }
   const hasNoUnsure = board !== undefined && unsure.length === 0
-  // 빈칸에는 칸마다의 신뢰도가 없어 화면 전체의 값으로만 알 수 있다.
-  const isCovered = hasNoUnsure && board.minConfidence < MIN_CONFIDENCE
+  // 어느 칸인지 몰라도 화면 전체의 값이 낮으면 가려진 것으로 본다.
+  const isCovered = covered.length > 0 || (hasNoUnsure && board.minConfidence < MIN_CONFIDENCE)
   // 읽은 값이 맞지 않는 이유와 할 일은 옆 칸이 알린다.
   const isClear = hasNoUnsure && !isCovered && problem !== 'no-match' && problem !== 'unreadable'
   const focusCell = (place: Place) => grid.current?.querySelectorAll('button')[indexOf(place)]?.focus()
@@ -107,7 +113,7 @@ export function BoardReview() {
               {Array.from({ length: columns * ROWS }, (_, index) => {
                 const place = { col: Math.floor(index / ROWS), row: index % ROWS }
                 const cell = byIndex.get(index)
-                const warns = isUnsure(cell)
+                const warns = unsureAt.has(index)
                 return (
                   <button
                     key={index}

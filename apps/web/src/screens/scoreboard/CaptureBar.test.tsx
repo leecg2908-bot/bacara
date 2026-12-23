@@ -109,6 +109,21 @@ it('확인하기에 있던 초점이 자동 인식 끄기로 옮겨 가지 않�
   expect(document.activeElement).not.toBe(bar().getByRole('button', { name: '자동 인식 끄기' }))
 })
 
+it.each(['확인하기', '자동 인식 끄기'])('%s에 있던 초점은 그 버튼이 사라지면 본문으로 간다', async (name) => {
+  const { change } = open({ state: 'hold', holdReason: 'mismatch' })
+  act(() => bar().getByRole('button', { name }).focus())
+  change(name === '확인하기' ? { state: 'tracking', holdReason: undefined } : { state: 'lost', holdReason: undefined, lostReason: 'user' })
+  await waitFor(() => expect(document.activeElement?.id).toBe('content'))
+})
+
+it('초점이 없던 사람의 초점은 상태가 바뀌어도 옮기지 않는다', async () => {
+  const { change } = open({ state: 'tracking' })
+  change({ state: 'hold', holdReason: 'mismatch' })
+  change({ state: 'tracking', holdReason: undefined })
+  await act(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  expect(document.activeElement).toBe(document.body)
+})
+
 it('영어와 중국어로도 보여 준다', () => {
   const { settings } = open({ state: 'hold', holdReason: 'mismatch' }, { settings: { locale: 'en' } })
   expect(within(screen.getByRole('region', { name: 'Screen reading' })).getByRole('button', { name: 'Check' })).toBeTruthy()

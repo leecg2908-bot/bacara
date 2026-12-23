@@ -197,7 +197,8 @@ describe('자동 기록 중', () => {
   it('상태를 알리고 기록판으로 가거나 위치를 다시 맞출 수 있다', async () => {
     const { user } = open({ capture: { state: 'tracking', profileId: PROFILE_ID } })
     expect(screen.getByText('자동 기록 중')).toBeTruthy()
-    expect(screen.getByText(/이 화면을 닫아도 자동 기록은 계속돼요/)).toBeTruthy()
+    expect(screen.getByText(/다른 화면으로 옮겨도 자동 기록은 계속돼요/)).toBeTruthy()
+    expect(screen.getByText(/탭을 닫으면 끝나요/)).toBeTruthy()
     expect(screen.getByRole('link', { name: '기록판으로' }).getAttribute('href')).toBe('/')
     await user.click(button('위치 다시 맞추기'))
     expect(currentStep()).toContain('위치 맞추기')

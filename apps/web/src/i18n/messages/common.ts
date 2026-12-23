@@ -57,10 +57,10 @@ export const common = defineMessages({
     road: { beadPlate: 'Bead Plate', bigRoad: 'Big Road', eye: 'Big Eye Boy', small: 'Small Road', cockroach: 'Cockroach Pig', askRoad: 'Ask Road' },
     color: { red: 'red', blue: 'blue', none: 'none' },
     road_board: {
-      summary: '{road}, {count} rounds, last result {winner}, streak of {streak}',
-      summaryTie: '{road}, {count} rounds, last result Tie',
+      summary: '{road}, rounds: {count}, last result {winner}, streak of {streak}',
+      summaryTie: '{road}, rounds: {count}, last result Tie',
       summaryEmpty: '{road}, no rounds',
-      derivedSummary: '{road}, {count} marks, last mark {color}',
+      derivedSummary: '{road}, marks: {count}, last mark {color}',
       latest: 'Latest',
       round: 'Round {number}, {winner}',
       editRound: 'Edit round {number}, {winner}',

@@ -74,6 +74,17 @@ describe('지금 슈와 이어질 때', () => {
 })
 
 describe('지금 슈와 다를 때', () => {
+  it('저장에 실패해 다시 누를 수 있게 되면 누른 버튼에 초점을 돌려준다', async () => {
+    const { user, services } = open(read(['BPPB'], 'differs'), 'PPP')
+    let fail: (failure: CaptureError) => void = () => {}
+    services.capture.confirmBoard = () => new Promise((resolve) => (fail = resolve))
+    await user.click(button('새 슈로 시작'))
+    // 브라우저는 막힌 버튼에서 초점을 뺀다. jsdom은 그대로 두므로 직접 뺀다.
+    button('새 슈로 시작').blur()
+    await act(async () => fail({ reason: 'save-failed' }))
+    await waitFor(() => expect(document.activeElement).toBe(button('새 슈로 시작')))
+  })
+
   it('새 슈로 시작할지 지금 슈를 바꿀지 설명과 함께 고르게 한다', () => {
     const { confirm } = open(read(['BPPB'], 'differs'), 'PPP')
     expect(screen.getByText('지금 슈의 3판과 화면이 달라요. 어떻게 할지 골라 주세요.')).toBeTruthy()

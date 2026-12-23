@@ -81,6 +81,8 @@
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 14px;
+  /* 고대비 모드는 손잡이와 바탕색을 지워 켬과 끔이 같아진다. */
+  forced-color-adjust: none;
 }
 
 .switch-thumb {

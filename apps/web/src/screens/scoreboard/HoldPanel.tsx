@@ -7,7 +7,7 @@ import { CandidateList } from '../../components/CandidateList.tsx'
 import { useCaptureErrorText } from '../../components/useCaptureErrorText.ts'
 import { Dialog } from '../../dialogs/Dialog.tsx'
 import { useI18n } from '../../i18n/useI18n.ts'
-import { keepFocus } from '../../layout/keepFocus.ts'
+import { keepFocus, returnFocus } from '../../layout/keepFocus.ts'
 import { useToast } from '../../layout/Toast.tsx'
 import { navigate, useLocation } from '../../router.tsx'
 import type { CaptureError, HoldChoice } from '../../state/types.ts'
@@ -54,8 +54,12 @@ function HoldDialog({ onEdit }: HoldPanelProps) {
   const isDeciding = useRef(false)
   const isBusy = frozen !== null
   const rounds = frozen ?? recorded
+  const [openedShoeId] = useState(() => recorder.getSnapshot().shoe?.id)
 
-  const tellResumed = useEffectEvent(() => toast.show({ message: words.resumed }))
+  // 창을 연 채 새 슈로 넘어갔으면 '같아졌다'는 말은 틀리고, 새 슈 알림과 되돌리기를 덮는다.
+  const tellResumed = useEffectEvent(() => {
+    if (recorder.getSnapshot().shoe?.id === openedShoeId) toast.show({ message: words.resumed, auto: true })
+  })
   useEffect(
     () =>
       capture.subscribe(() => {
@@ -71,6 +75,7 @@ function HoldDialog({ onEdit }: HoldPanelProps) {
   const chosen = candidates[index]
 
   const decide = async (choice: HoldChoice): Promise<boolean> => {
+    const pressed = document.activeElement
     isDeciding.current = true
     setFrozen(rounds)
     setError(null)
@@ -78,6 +83,7 @@ function HoldDialog({ onEdit }: HoldPanelProps) {
     isDeciding.current = false
     setFrozen(null)
     setError(failure)
+    if (failure) returnFocus(pressed)
     return failure === null
   }
 

@@ -197,6 +197,11 @@ describe('입력', () => {
     for (const name of ['플레이어', '타이', '뱅커', '되돌리기']) expect(button(name).disabled, name).toBe(true)
   })
 
+  it('새 슈로 바뀌는 동안에는 버튼을 막지 않아 초점이 남는다', () => {
+    show({ ...threeRounds(), recorder: { status: 'loading' } })
+    for (const name of ['플레이어', '타이', '뱅커']) expect(button(name).disabled, name).toBe(false)
+  })
+
   it('판 수가 가득 차면 이유를 창 안에 보여 주고, 되돌리거나 새 슈를 시작하면 지운다', async () => {
     const { user, recorder, recorded } = show({ shoes: [shoeOf('B'.repeat(MAX_ROUNDS - 1))] })
     const reason = () => screen.queryByText('한 슈에는 200판까지 기록할 수 있어요. 새 슈를 시작해 주세요.')
@@ -217,7 +222,7 @@ describe('입력', () => {
 })
 
 it.each([
-  ['en', 'Needs your check 2 rounds Open board', 'Open board', 'Latest results, newest last: Banker, Player (Player pair)', ['Player', 'Tie', 'Banker', 'Undo']],
+  ['en', 'Needs your check Rounds: 2 Open board', 'Open board', 'Latest results, newest last: Banker, Player (Player pair)', ['Player', 'Tie', 'Banker', 'Undo']],
   ['zh-Hans', '需要您确认 2局 打开记录板', '打开记录板', '最近结果，最后一个为最新：庄, 闲（闲对）', ['闲', '和', '庄', '撤销']],
 ] as const)('%s로 모두 바뀐다', (locale, status, hint, recent, inputs) => {
   show({ shoes: [shoeOf('BPp')], settings: { locale }, capture: { state: 'hold' } })

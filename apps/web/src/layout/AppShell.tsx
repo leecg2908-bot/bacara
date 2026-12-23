@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { useI18n } from '../i18n/useI18n.ts'
 import { Link } from '../router.tsx'
-import { SaveErrorAlert, UpdateNotice, WriterBanner } from './Alerts.tsx'
+import { CaptureNotice, SaveErrorAlert, UpdateNotice, WriterBanner } from './Alerts.tsx'
 import './appShell.css'
 
 interface AppShellProps {
@@ -37,6 +37,8 @@ export function AppShell({ title, variant = 'page', records = false, status, chi
       <main id="content" className="shell-main" tabIndex={-1}>
         {records && <SaveErrorAlert />}
         {records && <WriterBanner />}
+        {/* 기록판에는 상태 줄이 있다. */}
+        {variant === 'page' && <CaptureNotice />}
         {/* 기록 중에는 새 버전을 권하지 않는다. */}
         {variant === 'page' && <UpdateNotice />}
         {children}

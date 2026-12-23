@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -73,6 +73,42 @@ describe('AppShell', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByText('다른 탭에서 기록하고 있어요')).toBeNull()
   })
+
+  it('기록판이 아닌 화면에서도 멈춘 것을 알리고 확인 요청을 연다', async () => {
+    window.history.replaceState(null, '', '/shoes')
+    show(<AppShell title="슈 기록">본문</AppShell>, { capture: { state: 'hold', holdReason: 'mismatch' } })
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain('확인이 필요해요')
+    await userEvent.click(within(alert).getByRole('link', { name: '확인하기' }))
+    expect(window.location.pathname + window.location.search).toBe('/?review=1')
+  })
+
+  it('기록판이 아닌 화면에서도 연결이 끊긴 것을 알리고 다시 연결할 수 있다', async () => {
+    window.history.replaceState(null, '', '/settings')
+    const { screen: capture } = show(<AppShell title="설정">본문</AppShell>, { capture: { state: 'tracking' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    act(() => capture.session.set({ ...capture.session.getSnapshot(), state: 'lost', lostReason: 'user' }))
+    expect(screen.getByRole('alert').textContent).toContain('화면 연결이 끊겼어요')
+    await userEvent.click(within(screen.getByRole('alert')).getByRole('link', { name: '다시 연결' }))
+    expect(window.location.pathname).toBe('/capture')
+  })
+
+  it('확인하기에 초점이 있을 때 저절로 풀리면 초점을 본문에 둔다', async () => {
+    window.history.replaceState(null, '', '/settings')
+    const { screen: capture } = show(<AppShell title="설정">본문</AppShell>, { capture: { state: 'hold', holdReason: 'mismatch' } })
+    act(() => within(screen.getByRole('alert')).getByRole('link', { name: '확인하기' }).focus())
+    act(() => capture.session.set({ ...capture.session.getSnapshot(), state: 'tracking', holdReason: undefined }))
+    await waitFor(() => expect(document.activeElement?.id).toBe('content'))
+  })
+
+  it('상태 줄이 있는 기록판과 화면 연결에서는 겹쳐 알리지 않는다', () => {
+    show(<AppShell title="기록판" variant="board">본문</AppShell>, { capture: { state: 'hold' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+    cleanup()
+    window.history.replaceState(null, '', '/capture')
+    show(<AppShell title="화면 연결">본문</AppShell>, { capture: { state: 'lost' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
 })
 
 describe('되돌리기 알림', () => {
@@ -124,5 +160,83 @@ describe('되돌리기 알림', () => {
     await userEvent.click(screen.getByRole('button', { name: '삭제' }))
     expect(onExpire).toHaveBeenCalledOnce()
     expect(screen.getAllByText('슈를 삭제했어요')).toHaveLength(1)
+  })
+})
+
+describe('저절로 뜨는 알림', () => {
+  function Triggers({ onUndo, onExpire, onNext }: { onUndo: () => void; onExpire: () => void; onNext: () => void }) {
+    const toast = useToast()
+    return (
+      <>
+        <button onClick={() => toast.show({ message: '슈를 삭제했어요', onUndo, onExpire })}>삭제</button>
+        <button onClick={() => toast.show({ message: '새 슈를 시작했어요', onUndo: onNext, auto: true })}>새 슈</button>
+        <button onClick={() => toast.show({ message: '이어 가요', auto: true })}>이어 감</button>
+        <button onClick={() => toast.show({ message: '자동 인식을 껐어요' })}>끄기</button>
+      </>
+    )
+  }
+  const press = (name: string) => act(() => screen.getByRole('button', { name }).click())
+  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms))
+  const open = () => {
+    vi.useFakeTimers()
+    const [onUndo, onExpire, onNext] = [vi.fn(), vi.fn(), vi.fn()]
+    const view = show(<Triggers onUndo={onUndo} onExpire={onExpire} onNext={onNext} />)
+    return { onUndo, onExpire, onNext, view }
+  }
+  const shown = () => screen.getByRole('status').textContent
+
+  it('삭제를 되돌릴 시간이 남아 있으면 끝난 뒤에 차례대로 보여 준다', () => {
+    const { onExpire, onNext } = open()
+    press('삭제')
+    press('새 슈')
+    press('이어 감')
+    expect(shown()).toBe('슈를 삭제했어요되돌리기')
+    expect(onExpire).not.toHaveBeenCalled()
+    wait(8100)
+    expect(onExpire).toHaveBeenCalledOnce()
+    expect(shown()).toBe('새 슈를 시작했어요되돌리기')
+    press('되돌리기')
+    expect(onNext).toHaveBeenCalledOnce()
+    expect(shown()).toBe('이어 가요')
+    wait(8100)
+    expect(shown()).toBe('')
+  })
+
+  it('삭제를 되돌린 뒤에도 기다리던 알림이 이어서 뜬다', () => {
+    const { onUndo, onExpire } = open()
+    press('삭제')
+    press('새 슈')
+    press('되돌리기')
+    expect(onUndo).toHaveBeenCalledOnce()
+    expect(onExpire).not.toHaveBeenCalled()
+    expect(shown()).toBe('새 슈를 시작했어요되돌리기')
+  })
+
+  it('직접 한 일의 알림은 바로 바꾸고, 기다리던 알림은 그 뒤에 보여 준다', () => {
+    const { onExpire } = open()
+    press('삭제')
+    press('새 슈')
+    press('끄기')
+    expect(onExpire).toHaveBeenCalledOnce()
+    expect(shown()).toBe('자동 인식을 껐어요')
+    wait(8100)
+    expect(shown()).toBe('새 슈를 시작했어요되돌리기')
+  })
+
+  it('되돌릴 삭제가 없으면 바로 보여 준다', () => {
+    open()
+    press('끄기')
+    press('새 슈')
+    expect(shown()).toBe('새 슈를 시작했어요되돌리기')
+  })
+
+  it('알림이 기다리는 채로 앱을 닫아도 아무 일도 확정하지 않는다', () => {
+    const { onExpire, onNext } = open()
+    press('삭제')
+    press('새 슈')
+    cleanup()
+    wait(20_000)
+    expect(onExpire).not.toHaveBeenCalled()
+    expect(onNext).not.toHaveBeenCalled()
   })
 })

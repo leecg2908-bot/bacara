@@ -1,11 +1,12 @@
+import { useRef } from 'react'
 import { useCapture, useServices } from '../../app/ServicesContext.ts'
 import { CaptureStatus } from '../../components/CaptureStatus.tsx'
 import { useI18n } from '../../i18n/useI18n.ts'
-import { keepFocus } from '../../layout/keepFocus.ts'
+import { keepFocus, useKeepFocus } from '../../layout/keepFocus.ts'
 import { useToast } from '../../layout/Toast.tsx'
 import { Link, navigate } from '../../router.tsx'
 
-const LOOKS: Partial<Record<string, string>> = { hold: 'capture-bar-hold', lost: 'alert-danger' }
+const LOOKS: Partial<Record<string, string>> = { hold: 'capture-bar-hold alert-sticky', lost: 'alert-danger alert-sticky' }
 
 /** 자동 인식의 상태와 지금 할 수 있는 일. 수동 입력 중에는 자리를 차지하지 않는다. */
 export function CaptureBar() {
@@ -14,6 +15,8 @@ export function CaptureBar() {
   const { state, holdReason, lostReason } = useCapture()
   const toast = useToast()
   const words = t.auto
+  const bar = useRef<HTMLElement>(null)
+  useKeepFocus(bar)
   // 맞추는 중에 화면 연결을 나오면 연결이 곧 끝난다.
   if (state === 'idle' || state === 'calibrating' || state === 'syncing') return null
 
@@ -23,7 +26,7 @@ export function CaptureBar() {
     requestAnimationFrame(keepFocus)
   }
   return (
-    <section className={`alert capture-bar ${LOOKS[state] ?? ''}`} aria-label={words.label}>
+    <section ref={bar} className={`alert capture-bar ${LOOKS[state] ?? ''}`} aria-label={words.label}>
       {/* 상태가 바뀌면 화면 낭독기가 이 안의 문구만 읽는다. */}
       <div className="capture-bar-status" role="status">
         <CaptureStatus state={state} />

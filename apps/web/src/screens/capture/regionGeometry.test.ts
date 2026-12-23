@@ -38,6 +38,19 @@ describe('손잡이로 영역 바꾸기', () => {
     expect(moved(REGION, 'move', 900, 900)).toEqual([500, 300, 1000, 500])
   })
 
+  // 자동으로 찾은 자리는 로드 판의 가장자리가 잘렸을 때 화면 끝을 조금 넘는다. 자르면 배율이 달라진다.
+  it('화면 끝을 조금 넘은 자리는 다른 쪽을 옮겨도 그대로고, 더 나가지 않는다', () => {
+    const left = regionOf(-4, 100, 596, 300)
+    expect(moved(left, 'move', 0, 5)).toEqual([-4, 105, 596, 305])
+    expect(moved(left, 'topLeft', 0, 5)).toEqual([-4, 105, 596, 300])
+    expect(moved(left, 'move', -10, 0)).toEqual([-4, 100, 596, 300])
+    expect(moved(left, 'bottomLeft', -10, 0)).toEqual([-4, 100, 596, 300])
+    expect(moved(left, 'topLeft', 6, 0)).toEqual([2, 100, 596, 300])
+    const right = regionOf(404, 100, 1004, 300)
+    expect(moved(right, 'move', 10, 5)).toEqual([404, 105, 1004, 305])
+    expect(moved(right, 'bottomRight', 10, 5)).toEqual([404, 100, 1004, 305])
+  })
+
   it('80×24화소보다 작아지지 않는다', () => {
     expect(moved(REGION, 'topLeft', 900, 900)).toEqual([620, 276, 700, 300])
     expect(moved(REGION, 'topRight', -900, 900)).toEqual([200, 276, 280, 300])
@@ -73,6 +86,9 @@ it('손잡이의 위치를 공유 화면의 화소로 알려 준다', () => {
   expect(handlePoint(region, 'bottomLeft', source)).toEqual({ x: 200, y: 300 })
   expect(handlePoint(region, 'bottomRight', source)).toEqual({ x: 700, y: 300 })
   expect(handlePoint(region, 'move', source)).toEqual({ x: 200, y: 101 })
+  // 화면 끝을 넘은 자리는 화면 끝으로 알려 준다.
+  expect(handlePoint(regionOf(-4, -2, 1003, 300), 'topLeft', source)).toEqual({ x: 0, y: 0 })
+  expect(handlePoint(regionOf(-4, -2, 1003, 300), 'topRight', source)).toEqual({ x: 1000, y: 0 })
 })
 
 describe('크게 볼 범위', () => {

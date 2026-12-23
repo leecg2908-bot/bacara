@@ -41,6 +41,11 @@ describe('화면 선택', () => {
     expect(button('화면 선택').disabled).toBe(false)
   })
 
+  it('어느 브라우저에서 확인했는지 시작하기 전에 알린다', () => {
+    open()
+    expect(screen.getByText('PC의 Chrome이나 Edge를 권해요. 다른 브라우저에서는 아직 확인하지 못했어요.').className).toBe('muted')
+  })
+
   it('누른 처리 안에서 바로 선택 창을 열고, 고르는 동안 다시 누르지 못하게 한다', async () => {
     const { services } = open()
     let choose: (result: Result) => void = () => {}

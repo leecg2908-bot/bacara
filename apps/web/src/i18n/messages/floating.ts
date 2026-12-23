@@ -24,7 +24,7 @@ export const floating = defineMessages({
     recentPair: '{winner} ({pair})',
     noRounds: 'No rounds yet',
     recorded: 'Round {number}, {winner} recorded',
-    undone: 'Undone. {count} rounds now',
+    undone: 'Undone. Rounds now: {count}',
   },
   'zh-Hans': {
     title: '浮动窗口',

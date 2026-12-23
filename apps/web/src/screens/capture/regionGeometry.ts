@@ -23,12 +23,14 @@ const MARGIN = 0.08
 /** 한 방향에서 한쪽 끝만 옮긴다. side가 없으면 길이를 그대로 두고 통째로 옮긴다. */
 function shift(start: number, length: number, by: number, least: number, side?: 'start' | 'end') {
   const end = start + length
+  // 자동으로 찾은 자리는 화면 끝을 조금 넘을 수 있다. 그 자리보다 더 나가지만 않게 한다.
+  const [first, last] = [Math.min(0, start), Math.max(1, end)]
   if (side === 'start') {
-    const moved = Math.max(0, Math.min(end - least, start + by))
+    const moved = Math.max(first, Math.min(end - least, start + by))
     return { start: moved, length: end - moved }
   }
-  if (side === 'end') return { start, length: Math.min(1, Math.max(start + least, end + by)) - start }
-  return { start: Math.max(0, Math.min(1 - length, start + by)), length }
+  if (side === 'end') return { start, length: Math.min(last, Math.max(start + least, end + by)) - start }
+  return { start: Math.max(first, Math.min(last - length, start + by)), length }
 }
 
 const isLeft = (handle: Handle) => handle === 'topLeft' || handle === 'bottomLeft'
@@ -45,7 +47,8 @@ export function moveHandle(region: Region, handle: Handle, by: Point, source: Si
 export function handlePoint({ x, y, width, height }: Region, handle: Handle, source: Size): Point {
   const right = handle === 'topRight' || handle === 'bottomRight'
   const bottom = handle === 'bottomLeft' || handle === 'bottomRight'
-  return { x: Math.round((right ? x + width : x) * source.width), y: Math.round((bottom ? y + height : y) * source.height) }
+  const pixel = (share: number, size: number) => Math.round(Math.max(0, Math.min(1, share)) * size)
+  return { x: pixel(right ? x + width : x, source.width), y: pixel(bottom ? y + height : y, source.height) }
 }
 
 /** 화면 끝을 넘어도 그대로 둔다. 로드 판은 화면 끝에 붙어 있을 때가 많아 넘는 부분에 손잡이가 놓인다. */

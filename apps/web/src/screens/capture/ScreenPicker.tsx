@@ -12,6 +12,7 @@ export function ScreenPicker({ state, onSelect }: { state: PickState; onSelect: 
       <h2 id={id}>{words.title}</h2>
       <p>{words.body}</p>
       <p className="muted">{words.tabHint}</p>
+      <p className="muted">{words.browsers}</p>
       <p className="capture-privacy">
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5" />

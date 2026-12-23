@@ -202,6 +202,67 @@ describe('잘 읽히지 않은 칸', () => {
     expect(screen.getByText(/^대로의 빈 곳에 다른 것이 보여요/)).toBeTruthy()
   })
 
+  describe('가려진 빈칸', () => {
+    /** '열:행'(1부터)의 빈칸을 가려진 것으로 만든다. */
+    const hidden = (board: BoardSnapshot, ...places: string[]): BoardSnapshot => {
+      const covered = places.map((place) => {
+        const [col, row] = place.split(':').map(Number)
+        return { col: col! - 1, row: row! - 1, confidence: 0.1 }
+      })
+      return { ...board, covered, minConfidence: 0.1 }
+    }
+    const listed = () => within(screen.getByRole('list')).getAllByRole('button').map((item) => item.textContent)
+
+    it('잘 읽히지 않은 칸과 함께 열, 행 순서로 늘어놓고 칸에도 표시한다', () => {
+      show(hidden(readOf('BPPB', { '2:2': { confidence: 0.2 } }), '3:2', '1:3', '20:1'))
+      expect(screen.getByText('잘 읽히지 않은 칸 4개')).toBeTruthy()
+      expect(listed()).toEqual(['1열 3행 빈칸', '2열 2행 플레이어', '3열 2행 빈칸', '20열 1행 빈칸'])
+      expect(cells().filter((cell) => cell.hasAttribute('data-unsure')).map(nameOf)).toEqual([
+        '1열 3행 빈칸, 확인해 주세요',
+        '2열 2행 플레이어, 확인해 주세요',
+        '3열 2행 빈칸, 확인해 주세요',
+        '20열 1행 빈칸, 확인해 주세요',
+      ])
+      expect(screen.getByText(/^대로의 빈 곳에 다른 것이 보여요/)).toBeTruthy()
+    })
+
+    it('눌러서 빈칸으로 저장하면 목록에서 사라진다', async () => {
+      const { user, correctCell } = show(hidden(readOf('BPPB'), '4:2'))
+      await user.click(within(screen.getByRole('list')).getByRole('button', { name: '4열 2행 빈칸' }))
+      expect(radio('빈칸').checked).toBe(true)
+      await user.click(dialog().getByRole('button', { name: '고치기' }))
+      expect(correctCell).toHaveBeenCalledExactlyOnceWith({ col: 3, row: 1, winner: null, tieMark: false, playerPair: false, bankerPair: false })
+      expect(screen.queryByRole('list')).toBeNull()
+      expect(screen.getByText('모든 칸이 잘 읽혔어요')).toBeTruthy()
+    })
+
+    it('잘못 읽은 칸과 합쳐 12칸이 넘으면 나머지 수를 적는다', () => {
+      const low = Object.fromEntries(Array.from({ length: 4 }, (_, index) => [`${index + 1}:1`, { confidence: 0.1 }]))
+      show(hidden(readOf('BPBP', low), ...Array.from({ length: 10 }, (_, index) => `${index + 3}:6`)))
+      expect(listed()).toHaveLength(12)
+      expect(screen.getByText('외 2칸')).toBeTruthy()
+    })
+
+    it('화면이 어두워지는 것처럼 한꺼번에 가려지면 칸마다 묻지 않고 안내만 한다', () => {
+      const everywhere = Array.from({ length: 13 }, (_, index) => `${index + 20}:6`)
+      const { reread } = show(readOf('BPPB'))
+      const before = cells().length
+      reread(hidden(readOf('BPPB'), ...everywhere))
+      expect(cells()).toHaveLength(before)
+      expect(screen.queryByRole('list')).toBeNull()
+      expect(cells().some((cell) => cell.hasAttribute('data-unsure'))).toBe(false)
+      expect(screen.getByText(/^대로의 빈 곳에 다른 것이 보여요/)).toBeTruthy()
+    })
+
+    it('먼 열의 칸을 빈칸으로 확인해도 그 칸이 남아 초점을 잃지 않는다', async () => {
+      const { user } = show(hidden(readOf('BPPB'), '20:3'))
+      await user.click(within(screen.getByRole('list')).getByRole('button', { name: '20열 3행 빈칸' }))
+      await user.click(dialog().getByRole('button', { name: '고치기' }))
+      expect(screen.queryByRole('list')).toBeNull()
+      await waitFor(() => expect(nameOf(document.activeElement)).toBe('20열 3행 빈칸'))
+    })
+  })
+
   it.each([
     ['no-match', false],
     ['unreadable', false],
@@ -264,6 +325,30 @@ describe('진짜 자동 인식 서비스와 함께', () => {
     const { state } = useCapture()
     return state === 'calibrating' ? <RegionEditor /> : state === 'syncing' ? <BoardReview /> : null
   }
+
+  it('가려진 빈칸을 빈칸이라고 확인하면 다음 장면에서도 목록에 다시 나오지 않는다', async () => {
+    const user = userEvent.setup()
+    const { capture } = services
+    const hidden = { ...boardOf('BPPB'), covered: [{ col: 4, row: 2, confidence: 0.1 }], minConfidence: 0.1 }
+    const frames = () => {
+      for (let index = 0; index < 3; index += 1) act(() => camera.frame(hidden))
+    }
+    await capture.selectScreen(PROFILE_ID)
+    render(
+      <ServicesContext value={services}>
+        <Steps />
+      </ServicesContext>,
+    )
+    act(() => camera.frame(hidden))
+    await act(() => until(() => capture.getSnapshot().region !== undefined))
+    act(() => capture.confirmRegion())
+    frames()
+    await user.click(within(screen.getByRole('list')).getByRole('button', { name: '5열 3행 빈칸' }))
+    await user.click(dialog().getByRole('button', { name: '고치기' }))
+    frames()
+    expect(screen.queryByRole('list')).toBeNull()
+    expect(screen.queryByText(/^대로의 빈 곳에 다른 것이 보여요/)).toBeNull()
+  })
 
   it('옮긴 자리로 다시 읽고, 잘못 읽은 칸을 고치면 순서가 정해진다. 그동안 기록은 바뀌지 않는다', async () => {
     const user = userEvent.setup()

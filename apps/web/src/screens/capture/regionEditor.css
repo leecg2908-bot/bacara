@@ -129,6 +129,8 @@
 
 .region-handle:focus-visible {
   outline-offset: -2px;
+  /* 로드 판 바깥이 밝으면 테두리만으로는 보이지 않는다. */
+  box-shadow: inset 0 0 0 4px var(--bg);
 }
 
 /* 영역의 테두리와 붙으면 초점이 온 줄 모른다. */

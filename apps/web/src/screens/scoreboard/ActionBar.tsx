@@ -42,7 +42,7 @@ export function ActionBar() {
           {floating.isOpen ? t.floating.close : t.floating.open}
         </button>
       )}
-      <button type="button" className="button" disabled={!isWriter || status === 'loading'} onClick={open}>
+      <button type="button" className="button" disabled={!isWriter || (status === 'loading' && !shoe)} onClick={open}>
         {t.board.newShoe.open}
       </button>
       {features.capture && !canCapture && <p className="muted">{t.auto.unsupported}</p>}

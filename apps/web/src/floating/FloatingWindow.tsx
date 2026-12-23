@@ -104,11 +104,11 @@ function FloatRecent({ rounds }: { rounds: readonly Round[] }) {
 function FloatInput({ count }: { count: number }) {
   const { t, format } = useI18n()
   const { recorder } = useServices()
-  const { status, canUndo } = useRecorder()
+  const { shoe, status, canUndo } = useRecorder()
   const { isWriter } = useDevice()
   const { haptics, leftHanded } = useSettings()
   const [message, setMessage] = useState({ text: '', isError: false })
-  const disabled = !isWriter || status === 'loading'
+  const disabled = !isWriter || (status === 'loading' && !shoe)
   // 되돌리거나 기록판에서 새 슈를 시작하면 지난 오류다.
   const isFull = message.isError && count >= MAX_ROUNDS
 

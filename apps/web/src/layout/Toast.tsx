@@ -10,6 +10,8 @@ interface ToastOptions {
   onUndo?: () => void
   /** 되돌리지 않고 사라졌을 때. 삭제처럼 뒤늦게 확정할 일을 한다. */
   onExpire?: () => void
+  /** 사용자가 누르지 않았는데 뜨는 알림. 되돌릴 시간이 남은 일이 있으면 그 뒤에 보여 준다. */
+  auto?: boolean
 }
 
 const ToastContext = createContext<{ show(options: ToastOptions): void } | null>(null)
@@ -27,6 +29,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [held, setHeld] = useState(false)
   const current = useRef<ToastOptions | null>(null)
   const sequence = useRef(0)
+  const waiting = useRef<ToastOptions[]>([])
+
+  const present = useCallback((options: ToastOptions) => {
+    current.current = options
+    setToast({ ...options, key: ++sequence.current })
+  }, [])
 
   const finish = useCallback((undo: boolean) => {
     const options = current.current
@@ -35,13 +43,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setHeld(false)
     if (undo) options?.onUndo?.()
     else options?.onExpire?.()
-  }, [])
+    const next = current.current ? undefined : waiting.current.shift()
+    if (next) present(next)
+  }, [present])
 
   const show = useCallback((options: ToastOptions) => {
+    // 밀어내면 앞 알림의 일(삭제 등)이 그 자리에서 확정된다.
+    if (options.auto && current.current?.onExpire) {
+      waiting.current.push(options)
+      return
+    }
     current.current?.onExpire?.()
-    current.current = options
-    setToast({ ...options, key: ++sequence.current })
-  }, [])
+    present(options)
+  }, [present])
 
   useEffect(() => {
     if (!toast || held) return

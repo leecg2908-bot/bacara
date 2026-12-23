@@ -13,14 +13,15 @@ const WINNER_OF: Record<Exclude<ShortcutKey, 'z'>, Winner> = { b: 'banker', p: '
 export function InputPanel() {
   const { t, format } = useI18n()
   const { recorder } = useServices()
-  const { status, canUndo } = useRecorder()
+  const { shoe, status, canUndo } = useRecorder()
   const { isWriter, platform } = useDevice()
   const { haptics, leftHanded, shortcutsEnabled } = useSettings()
   const [pairs, setPairs] = useState(NO_PAIRS)
   const [message, setMessage] = useState({ text: '', isError: false })
   const titleId = useId()
   const panel = useReportedHeight()
-  const disabled = !isWriter || status === 'loading'
+  // 새 슈로 바뀌는 잠깐은 막지 않는다. 막으면 초점을 잃고, 그사이 누른 것은 recorder가 거른다.
+  const disabled = !isWriter || (status === 'loading' && !shoe)
 
   const roundCount = () => recorder.getSnapshot().shoe?.rounds.length ?? 0
 

@@ -5,6 +5,8 @@
   padding: 3px;
   border-radius: var(--space-1);
   background: var(--grid);
+  /* 고대비 모드가 색을 바꾸면 다른 판의 테두리가 바탕에 묻힌다. */
+  forced-color-adjust: none;
 }
 
 .bead-strip svg {
