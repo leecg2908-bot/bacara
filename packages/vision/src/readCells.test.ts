@@ -33,6 +33,13 @@ describe('대로의 칸 판독', () => {
     expect(result.minConfidence).toBeGreaterThan(0.9)
   })
 
+  // 낮은 신뢰도로 보면 타이를 놓치고, 다음 판에서 타이가 앞인지 뒤인지 알 수 없어 묻게 된다.
+  it.each([1, 1.3, 2])('첫 결과 전의 타이만 있는 화면(%s배)은 가려진 것으로 보지 않는다', (scale) => {
+    const result = read('T', { scale })
+    expect(result.cells).toEqual([])
+    expect(result.minConfidence).toBeGreaterThan(0.9)
+  })
+
   it.each([0.8, 1.3, 2, 3])('화면 크기가 %s배여도 같게 읽는다', (scale) => {
     expect(plain(read(CODE, { scale }))).toEqual(expected(CODE).sort(byPlace))
   })
@@ -66,6 +73,14 @@ describe('믿을 수 없는 화면', () => {
     ['초록 창', [20, 150, 80]],
   ] as const)('%s이 칸을 가리면 신뢰도가 낮다', (_, color) => {
     expect(read(CODE, { cover: { x: 120, y: 40, width: 200, height: 90, color } }).minConfidence).toBeLessThan(0.6)
+  })
+
+  it('첫 칸을 초록으로 가리거나 다른 칸에 타이 표시만 있으면 신뢰도가 낮다', () => {
+    const step = (profile.parts.main!.height * profile.panelSize.height) / 6
+    const [x, y] = [profile.parts.main!.x * profile.panelSize.width, profile.parts.main!.y * profile.panelSize.height]
+    const green = [0, 160, 60] as const
+    expect(read('', { cover: { x, y, width: step, height: step, color: green } }).minConfidence).toBeLessThan(0.6)
+    expect(read('', { cover: { x: x + 5 * step, y: y + 5, width: step, height: 4, color: green } }).minConfidence).toBeLessThan(0.9)
   })
 
   it('빈칸만 가려도 신뢰도가 낮다', () => {

@@ -92,7 +92,9 @@ export function readCells(panel: FrameImage, profile: ScreenProfile): CellReadin
 
       if (own < MARK_SHARE) {
         // 바탕이 아닌 것이 보이는데 표시도 아니면 가려졌거나 그려지는 중이다.
-        const background = clamp((seen.empty / seen.all - EMPTY_SHARE.none) / (EMPTY_SHARE.sure - EMPTY_SHARE.none))
+        // 첫 결과 전의 타이는 고리 없이 첫 칸에 표시만 나오므로 가려진 것으로 보지 않는다.
+        const loneTie = col === 0 && row === 0 && seen.empty > seen.tie ? seen.tie : 0
+        const background = clamp(((seen.empty + loneTie) / seen.all - EMPTY_SHARE.none) / (EMPTY_SHARE.sure - EMPTY_SHARE.none))
         minConfidence = Math.min(minConfidence, background)
         continue
       }
