@@ -1,30 +1,33 @@
-import { spawnSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 
 const script = join(import.meta.dirname, 'check-architecture.mjs')
-let root
+const folders = []
+afterAll(() => folders.forEach((folder) => rmSync(folder, { recursive: true, force: true })))
 
-function write(path, content) {
-  mkdirSync(dirname(join(root, path)), { recursive: true })
-  writeFileSync(join(root, path), content)
-}
-
-function run(target = root) {
-  const result = spawnSync(process.execPath, [script, target], { encoding: 'utf8' })
-  return { status: result.status, output: result.stdout + result.stderr }
-}
-
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'architecture-'))
+/** 테스트를 동시에 실행하므로 테스트마다 자기 임시 폴더를 쓴다. */
+function project() {
+  const root = mkdtempSync(join(tmpdir(), 'architecture-'))
+  folders.push(root)
+  const write = (path, content) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), content)
+  }
+  const run = (target = root) =>
+    new Promise((done) => {
+      execFile(process.execPath, [script, target], (error, stdout, stderr) =>
+        done({ status: error ? error.code : 0, output: stdout + stderr }))
+    })
   write('packages/core/src/index.ts', 'export const ok = 1\n')
-})
-afterEach(() => rmSync(root, { recursive: true, force: true }))
+  return { root, write, run }
+}
 
-describe('check-architecture', () => {
-  it('허용된 가져오기와 사용은 통과한다 (functions, apps/android 없음)', () => {
+describe.concurrent('check-architecture', () => {
+  it('허용된 가져오기와 사용은 통과한다 (functions, apps/android 없음)', async () => {
+      const { write, run } = project()
     write('packages/core/src/a.ts', [
       "import { ok } from './index.ts'",
       'export const at = (ms: number): Date => new Date(ms)',
@@ -39,7 +42,7 @@ describe('check-architecture', () => {
       "export const load = (lang: string) => import(`./i18n/${lang}.ts`)",
       'export const A = () => <p>{useState(document.title)[0]}</p>',
     ].join('\n'))
-    expect(run()).toMatchObject({ status: 0 })
+    expect(await run()).toMatchObject({ status: 0 })
   })
 
   it.each([
@@ -68,9 +71,10 @@ describe('check-architecture', () => {
     ['DOM', 'export const a = () => document.title'],
     ['DOM 타입', 'export type A = HTMLCanvasElement'],
     ['reference 지시문', '/// <reference lib="dom" />\nexport const a = 1'],
-  ])('core 위반: %s', (_, source, extension = 'ts') => {
+  ])('core 위반: %s', async (_, source, extension = 'ts') => {
+      const { write, run } = project()
     write(`packages/core/src/bad.${extension}`, source)
-    const { status, output } = run()
+    const { status, output } = await run()
     expect(status).toBe(1)
     expect(output).toContain(`packages/core/src/bad.${extension}:`)
   })
@@ -87,29 +91,34 @@ describe('check-architecture', () => {
     ['functions/bad.ts', "import '@scoreboard/vision'"],
     ['functions/bad.ts', "import 'react'"],
     ['functions/bad.ts', "import '../packages/vision/src/index.ts'"],
-  ])('%s 위반: %s', (path, source) => {
+  ])('%s 위반: %s', async (path, source) => {
+      const { write, run } = project()
     write(path, source)
-    const { status, output } = run()
+    const { status, output } = await run()
     expect(status).toBe(1)
     expect(output).toContain(`${path}:1`)
   })
 
-  it('functions는 core와 외부 패키지를 쓸 수 있다', () => {
+  it('functions는 core와 외부 패키지를 쓸 수 있다', async () => {
+      const { write, run } = project()
     write('functions/a.ts', "import '@scoreboard/core'\nimport 'some-library'\nexport const a = Date.now()\n")
-    expect(run()).toMatchObject({ status: 0 })
+    expect(await run()).toMatchObject({ status: 0 })
   })
 
-  it('테스트 파일은 검사하지 않는다', () => {
+  it('테스트 파일은 검사하지 않는다', async () => {
+      const { write, run } = project()
     write('packages/core/src/a.test.ts', "import 'vitest'\nexport const a = Math.random()\n")
-    expect(run()).toMatchObject({ status: 0 })
+    expect(await run()).toMatchObject({ status: 0 })
   })
 
-  it('core의 package.json에 의존성을 넣으면 실패한다', () => {
+  it('core의 package.json에 의존성을 넣으면 실패한다', async () => {
+      const { write, run } = project()
     write('packages/core/package.json', JSON.stringify({ dependencies: { react: '1' } }))
-    expect(run().status).toBe(1)
+    expect((await run()).status).toBe(1)
   })
 
-  it('대상 폴더가 틀리면 실패한다', () => {
-    expect(run(join(root, 'nothing')).status).toBe(1)
+  it('대상 폴더가 틀리면 실패한다', async () => {
+      const { root, run } = project()
+    expect((await run(join(root, 'nothing'))).status).toBe(1)
   })
 })
