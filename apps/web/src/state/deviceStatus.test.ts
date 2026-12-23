@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createDeviceStatus, type DeviceEnvironment } from './deviceStatus.ts'
-import { createValue } from './recorder.ts'
+import { createValue } from './value.ts'
 
 function environment(overrides: Partial<DeviceEnvironment> = {}) {
   const target = new EventTarget()

@@ -4,6 +4,7 @@ import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css'
 import './styles/tokens.css'
 import './styles/base.css'
 import { App } from './App.tsx'
+import { startAppUpdate } from './appUpdate.ts'
 import { ServicesContext } from './app/ServicesContext.ts'
 import { createServices } from './state/createServices.ts'
 
@@ -26,3 +27,6 @@ createRoot(root).render(
     </ServicesContext>
   </StrictMode>,
 )
+
+// 개발 서버에서는 저장된 옛 파일이 나오지 않게 쓰지 않는다.
+if (import.meta.env.PROD) startAppUpdate()

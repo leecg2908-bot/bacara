@@ -1,5 +1,6 @@
 import { shoesToJson } from '@scoreboard/core'
-import { useDevice, useRecorder, useServices } from '../app/ServicesContext.ts'
+import { useDevice, useReadable, useRecorder, useServices } from '../app/ServicesContext.ts'
+import { applyAppUpdate, appUpdateReady } from '../appUpdate.ts'
 import { downloadFile, fileName } from '../downloadFile.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import './alerts.css'
@@ -45,6 +46,21 @@ export function WriterBanner() {
       </div>
       <button type="button" className="button" onClick={() => void device.claimWriter()}>
         {t.common.writer.claim}
+      </button>
+    </div>
+  )
+}
+
+/** 저장하지 못한 기록이 있으면 새로고침으로 잃을 수 있어 권하지 않는다. */
+export function UpdateNotice() {
+  const { t } = useI18n()
+  const { saveState } = useDevice()
+  if (!useReadable(appUpdateReady) || saveState !== 'saved') return null
+  return (
+    <div className="alert">
+      <p>{t.common.update.ready}</p>
+      <button type="button" className="button" onClick={applyAppUpdate}>
+        {t.common.update.apply}
       </button>
     </div>
   )

@@ -11,6 +11,7 @@ import {
 } from '@scoreboard/core'
 import { NotWriterError, type RecorderShoeStore } from '../storage/shoeStore.ts'
 import type { Readable, Recorder, RecorderSnapshot, RoundInput } from './types.ts'
+import { createValue } from './value.ts'
 import type { WriterLock } from './writerLock.ts'
 
 type SaveState = DeviceStatus['saveState']
@@ -31,23 +32,6 @@ export interface RecorderOptions {
   lock: WriterLock
   now: () => number
   newId: () => string
-}
-
-export function createValue<T>(initial: T): Readable<T> & { set(next: T): void } {
-  let value = initial
-  const listeners = new Set<() => void>()
-  return {
-    getSnapshot: () => value,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => void listeners.delete(listener)
-    },
-    set(next) {
-      if (Object.is(next, value)) return
-      value = next
-      for (const listener of [...listeners]) listener()
-    },
-  }
 }
 
 interface Current {

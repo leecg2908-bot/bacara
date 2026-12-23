@@ -4,6 +4,7 @@
     { "path": "./packages/core" },
     { "path": "./packages/vision" },
     { "path": "./apps/web" },
+    { "path": "./apps/web/tsconfig.sw.json" },
     { "path": "./tsconfig.node.json" }
   ]
 }
