@@ -38,9 +38,11 @@ function platformOf({ Capacitor, navigator }: DeviceEnvironment): DeviceStatus['
 export function createDeviceStatus(options: DeviceStatusOptions): DeviceStatusStore & { dispose(): void } {
   const { saveState, writer, env } = options
   const listeners = new Set<() => void>()
-  const capture = typeof env.navigator.mediaDevices?.getDisplayMedia === 'function'
-  const float = env.documentPictureInPicture !== undefined
   const platform = platformOf(env)
+  // 안드로이드 앱은 화면 캡처와 떠 있는 창을 스스로 가지고 있다. 권한은 쓰려고 할 때 받는다.
+  const isApp = platform === 'android'
+  const capture = isApp || typeof env.navigator.mediaDevices?.getDisplayMedia === 'function'
+  const float = isApp || env.documentPictureInPicture !== undefined
 
   const read = (): DeviceStatus => ({
     saveState: saveState.getSnapshot(),

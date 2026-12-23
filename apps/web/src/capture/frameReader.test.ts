@@ -3,6 +3,7 @@ import type { FrameImage, Region } from '@scoreboard/vision'
 import { describe, expect, it } from 'vitest'
 import { drawPanel, placeInScreen, roundsOf } from '@scoreboard/vision/testing'
 import { createFrameReader, cutOut } from './frameReader.ts'
+import type { PixelBox } from './frameReader.ts'
 import type { FromWorker, ReadTarget } from './protocol.ts'
 
 const profile = SCREEN_PROFILES[0]!
@@ -13,9 +14,12 @@ const PLACE = { x: 140, y: 333 }
 const draw = (code: string, place = PLACE) => placeInScreen(drawPanel(roundsOf(code), profile), SCREEN, place)
 const black = (): FrameImage => ({ ...SCREEN, data: new Uint8ClampedArray(SCREEN.width * SCREEN.height * 4) })
 
-/** 브라우저의 VideoFrame 대신 쓰는 장면 */
+/** 브라우저의 VideoFrame이나 안드로이드 앱이 건네는 장면 대신 쓴다. */
 interface Picture {
   frame: FrameImage
+  /** 안드로이드에서 화면의 일부만 받았을 때 그 자리 */
+  area?: PixelBox
+  cover?: PixelBox
   closed: boolean
   close(): void
 }
@@ -43,6 +47,8 @@ function setup() {
   const reader = createFrameReader<Picture>({
     profiles: SCREEN_PROFILES,
     sizeOf: ({ frame }) => ({ width: frame.width, height: frame.height }),
+    areaOf: ({ area }) => area ?? null,
+    coverOf: ({ cover }) => cover ?? null,
     pixelsOf,
     post: (message) => sent.push(message),
     defer: (callback) => waiting.push(callback),
@@ -56,8 +62,8 @@ function setup() {
     reader, sent, pictures, flush,
     readings: () => sent.flatMap((message) => (message.type === 'reading' ? [message.reading] : [])),
     located: () => sent.flatMap((message) => (message.type === 'located' ? [message] : [])),
-    take(frame: FrameImage) {
-      const picture: Picture = { frame, closed: false, close: () => void (picture.closed = true) }
+    take(frame: FrameImage, parts: Pick<Picture, 'area' | 'cover'> = {}) {
+      const picture: Picture = { frame, ...parts, closed: false, close: () => void (picture.closed = true) }
       pictures.push(picture)
       reader.take(picture)
       return picture
@@ -117,7 +123,7 @@ describe('영역을 맞추는 동안', () => {
     const { aim, take, readings } = setup()
     aim()
     take(black())
-    expect(readings()).toEqual([{ sourceSize: SCREEN, isBlack: true, board: null, turn: 1 }])
+    expect(readings()).toEqual([{ sourceSize: SCREEN, isBlack: true, isCovered: false, board: null, turn: 1 }])
   })
 
   it('영역이 바뀌면 새 장면이 없어도 다시 읽는다. 끄는 동안 밀린 요청은 마지막 것만 읽는다', () => {
@@ -153,7 +159,7 @@ describe('영역을 맞추는 동안', () => {
     reader.locate(2, profile.id, region)
     reader.locate(3, '없는 프로필')
     const edges = (found: Region | null | undefined) => [found?.x, found?.y, found?.width, found?.height].map((value) => Math.round((value ?? 0) * 200) / 200)
-    expect(located().map(({ id, region: found }) => [id, found && edges(found)])).toEqual([[1, edges(region)], [2, edges(region)], [3, null]])
+    expect(located().map(({ id, found }) => [id, found && edges(found.region)])).toEqual([[1, edges(region)], [2, edges(region)], [3, null]])
   })
 })
 
@@ -212,12 +218,20 @@ describe('자동 기록 중', () => {
     expect(readings().at(-1)?.board?.counts?.total).toBe(4)
   })
 
+  it('찾은 장면의 크기를 함께 알린다', () => {
+    const { reader, take, located } = tracking()
+    reader.locate(7, profile.id)
+    const turned = { width: 800, height: 1000 }
+    take(placeInScreen(drawPanel(roundsOf('BPPB'), profile), turned, { x: 20, y: 500 }).frame)
+    expect(located()).toMatchObject([{ found: { sourceSize: turned } }])
+  })
+
   it('로드 판을 다시 찾을 때는 다음 장면에서 찾고 그 장면도 버린다', () => {
     const { reader, take, pass, located, pictures, aim, readings } = tracking()
     reader.locate(7, profile.id)
     const moved = draw('BPPB', { x: 20, y: 20 })
     take(moved.frame)
-    expect(located()).toMatchObject([{ id: 7, region: { x: expect.closeTo(moved.region.x, 2), y: expect.closeTo(moved.region.y, 2) } }])
+    expect(located()).toMatchObject([{ id: 7, found: { region: { x: expect.closeTo(moved.region.x, 2), y: expect.closeTo(moved.region.y, 2) } } }])
     pass(500)
     expect(pictures.every((picture) => picture.closed)).toBe(true)
     // 영역을 바꾼 뒤 새 장면이 오지 않아도 계속 알려서 멈춘 것을 알 수 있다.
@@ -233,5 +247,104 @@ describe('자동 기록 중', () => {
     const picture = take(draw('BP').frame)
     reader.stop()
     expect(picture.closed).toBe(true)
+  })
+})
+
+describe('안드로이드에서 우리 앱과 창이 찍힌 장면', () => {
+  const whole = { x: 0, y: 0, ...SCREEN }
+  /** 창을 로드 판 위에 겹쳐 그린다. */
+  const paint = (frame: FrameImage, box: PixelBox, value: number): FrameImage => {
+    const data = new Uint8ClampedArray(frame.data)
+    for (let y = box.y; y < box.y + box.height; y += 1) data.fill(value, (y * frame.width + box.x) * 4, (y * frame.width + box.x + box.width) * 4)
+    return { ...frame, data }
+  }
+
+  it('창이 로드 판을 가리면 읽지 않고, 비켜나면 다시 읽는다', () => {
+    const { aim, take, pass, readings } = setup()
+    const { frame, region } = draw('BPPB')
+    aim({ region, keepsFrame: false })
+    const cover = { x: PLACE.x + 20, y: PLACE.y + 20, width: 100, height: 80 }
+    take(paint(frame, cover, 40), { cover })
+    expect(readings()).toMatchObject([{ isCovered: true, board: null }])
+    take(frame, { cover: { x: 0, y: 0, width: 100, height: 100 } })
+    pass(500)
+    expect(readings().at(-1)).toMatchObject({ isCovered: false, board: { counts: { total: 4 } } })
+  })
+
+  it('자동 기록 중에 앱을 보면 앱이 찍힌 장면을 읽지 않는다', () => {
+    const { aim, take, pass, readings, pictures } = setup()
+    const { frame, region } = draw('BPPB')
+    aim({ region, keepsFrame: false })
+    take(frame)
+    // 앱의 화면에 우연히 로드 판과 같은 그림이 있어도 읽지 않는다.
+    take(draw('BPPBB').frame, { cover: whole })
+    pass(1000)
+    // 앱의 방향은 라이브 앱과 다를 수 있어 앱만 찍힌 장면의 크기는 알리지 않는다.
+    expect(readings().map((reading) => [reading.isCovered, reading.board?.counts?.total, reading.sourceSize])).toEqual([[false, 4, SCREEN], [true, undefined, null], [true, undefined, null]])
+    expect(pictures.every((picture) => picture.closed)).toBe(true)
+  })
+
+  it('영역을 맞출 때 앱을 보면 그 앞의 라이브 화면을 계속 보여 준다', () => {
+    const { aim, take, pass, reader, readings, pictures } = setup()
+    const { frame, region } = draw('BPPB')
+    aim({ region })
+    take(black(), { cover: whole })
+    pass(500)
+    // 라이브 화면을 아직 한 번도 받지 못했다.
+    expect(reader.shown()).toBeNull()
+    expect(readings()).toEqual([{ sourceSize: null, isBlack: false, isCovered: true, board: null, turn: 1 }])
+    take(frame)
+    take(black(), { cover: whole })
+    pass(500)
+    expect(readings().at(-1)).toMatchObject({ isCovered: false, isBlack: false, board: { counts: { total: 4 } } })
+    expect(reader.shown()).toBe(pictures[1])
+    expect(pictures[1]?.closed).toBe(false)
+  })
+
+  it('캡처를 막은 앱은 우리 창과 상태 표시줄이 찍혀도 검은 화면으로 본다', () => {
+    const { aim, take, readings } = setup()
+    aim()
+    const cover = { x: 300, y: 250, width: 320, height: 240 }
+    const barred = paint(paint(black(), { x: 0, y: 0, width: SCREEN.width, height: 40 }, 200), cover, 90)
+    take(barred, { cover })
+    expect(readings()).toMatchObject([{ isBlack: true }])
+    take(paint(barred, { x: 200, y: 520, width: 300, height: 4 }, 200), { cover })
+    aim()
+    take(paint(barred, { x: 200, y: 200, width: 300, height: 20 }, 200), { cover })
+    expect(readings().at(-1)).toMatchObject({ isBlack: false })
+  })
+
+  it('자동 기록 중에는 읽을 부분만 받고, 맞추거나 찾을 때는 전체를 받는다', () => {
+    const { aim, reader, take, located } = setup()
+    const { frame, region } = draw('BPPB')
+    aim({ region })
+    expect(reader.wanted()).toBeNull()
+    aim({ region, keepsFrame: false })
+    const wanted = reader.wanted()!
+    for (const size of [SCREEN, { width: 600, height: 900 }, { width: 2400, height: 1080 }]) {
+      const { box } = cutOut(region, size)
+      expect(wanted.x * size.width).toBeLessThanOrEqual(box.x)
+      expect((wanted.x + wanted.width) * size.width).toBeGreaterThanOrEqual(box.x + box.width)
+      expect(wanted.y * size.height).toBeLessThanOrEqual(box.y)
+      expect((wanted.y + wanted.height) * size.height).toBeGreaterThanOrEqual(box.y + box.height)
+    }
+    reader.locate(1, profile.id)
+    expect(reader.wanted()).toBeNull()
+    // 부분만 담긴 장면에서는 찾지 않고 기다린다.
+    take(frame, { area: { x: 100, y: 300, width: 300, height: 300 } })
+    expect(located()).toEqual([])
+    take(frame)
+    expect(located()).toMatchObject([{ id: 1, found: expect.anything() }])
+  })
+
+  it('영역을 옮기기 전에 달라고 한 부분만 담긴 장면은 읽지 않고 다음 장면을 기다린다', () => {
+    const { aim, take, pass, readings } = setup()
+    const { frame, region } = draw('BPPB')
+    aim({ region, keepsFrame: false })
+    take(frame, { area: { x: 0, y: 0, width: 200, height: 200 } })
+    pass(500)
+    expect(readings()).toEqual([])
+    take(frame, { area: cutOut(region, SCREEN).box })
+    expect(readings()).toMatchObject([{ board: { counts: { total: 4 } } }])
   })
 })

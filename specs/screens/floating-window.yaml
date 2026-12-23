@@ -8,11 +8,11 @@ screen:
   surface: floating-window  # PC는 Document Picture-in-Picture, 안드로이드는 다른 앱 위에 표시
   layout: full-width
   auth: false
-  phase: P3                 # 안드로이드는 P4
+  phase: P3                 # float_header, float_setup, overlap_warning은 안드로이드에만 있고 P4다
 
 data_requirements:
   - resource: capture_session
-    needs: [state, holdReason, lostReason]
+    needs: [state, holdReason, lostReason, isCovered, isBlack, sourceSize, region, isHandPlaced, board, candidates, problem, relation]
   - resource: ask_road
     needs: [banker, player]
   - resource: shoe_stats
@@ -25,6 +25,17 @@ data_requirements:
     needs: [markStyle, haptics, leftHanded]
 
 components:
+  - id: float_header
+    type: form
+    position: header
+    phase: P4
+    function: 창 옮기기와 닫기. 안드로이드 창에는 운영체제의 제목 줄이 없다
+    data_source: { resource: capture_session }
+    events:
+      - { on: drag:window, do: 창 안 어디를 끌어도 창이 움직임 }
+      - { on: click:move, do: "끌지 않고 옮김(WCAG 2.5.7). 결과 확인부터는 region과 겹치지 않는 자리로, 그 전에는 다음 자리로 보냄" }
+      - { on: click:close, do: 화면을 읽는 중이면 자동 인식도 끝난다고 같은 자리에서 한 번 더 묻고 닫음 }
+
   - id: float_status
     type: alert
     position: header
@@ -58,19 +69,33 @@ components:
       - { on: click:result, do: 기록판과 같은 명령으로 한 판 추가 }
       - { on: click:undo, do: 마지막 변경 하나 취소 }
 
-  - id: overlap_warning
-    type: alert
-    position: overlay
+  - id: float_setup
+    type: form
+    position: main
     phase: P4
-    function: 안드로이드에서 창이 읽을 로드를 가리면 옮겨 달라고 안내
+    function: 라이브 앱 위에서 로드 판을 찾아 자동 기록을 시작. 영역을 맞추고 결과를 확인하는 동안 問路 자리에 표시
     data_source: { resource: capture_session }
     events:
-      - { on: drag:window, do: 더 이상 겹치지 않으면 안내를 닫음 }
+      - { on: timer:3s, do: "로드 판이 읽히지 않으면 다시 찾음. 두 번 못 찾으면 창을 옮겨 달라고 안내하고, 찾았는데 결과가 서로 맞지 않으면 그 이유를 알림. 앱에서 직접 맞춘 영역은 바꾸지 않음" }
+      - { on: change:candidates, do: 로드 판이 읽히면 결과 확인으로 넘어감 }
+      - { on: click:start, do: "후보가 하나이고 기록과 이어지며 잘 읽혔을 때만 나옴. 읽은 판을 기록에 잇고 자동 기록을 시작" }
+      - { on: click:open_app, do: 고르거나 고칠 것이 있을 때 이유와 함께 나옴. 앱의 화면 연결을 엶 }
+
+  - id: overlap_warning
+    type: alert
+    position: main
+    phase: P4
+    function: 자동 기록 중에 창이 읽을 로드를 가리면(isCovered) 問路 자리에서 옮겨 달라고 안내. 확인 요청이 있으면 그것이 먼저. 화면을 돌린 직후에는 돌리기 전의 자리로 판단하지 않고 로드 판을 다시 찾음
+    data_source: { resource: capture_session }
+    events:
+      - { on: click:move, do: 창을 로드 판과 겹치지 않는 자리로 옮김 }
+      - { on: change:isCovered, do: 더 이상 겹치지 않으면 안내를 닫음 }
 
 connections:
   navigations:
     - { from: float_status, to: / }
-  shared_components: [ask_road_rows, result_buttons, capture_status]
+    - { from: float_setup, to: /capture }
+  shared_components: [ask_road_rows, result_buttons, capture_status, bead_strip]
   external: [Document Picture-in-Picture, 안드로이드 SYSTEM_ALERT_WINDOW]
 
 tests:
@@ -95,6 +120,29 @@ tests:
       - "\"확인이 필요해요\"와 기록판 열기 표시"
       - 누르면 기록판의 확인 요청 패널이 열림
 
+  - name: 로드 판을 가림
+    covers: [US-07, US-06]
+    when: 안드로이드에서 자동 기록 중인 창이 로드 판과 겹침
+    then:
+      - "\"잠시 멈췄어요\"와 창 옮기기를 보여 주고 그동안 기록하지 않음"
+      - 비켜나면 안내가 사라지고 이어서 기록
+
+  - name: 화면 돌리기
+    covers: [US-07, US-06]
+    when: 안드로이드에서 자동 기록 중에 라이브 앱을 가로로 돌림
+    then:
+      - 창이 돌리기 전의 자리를 덮고 있어도 로드 판을 새로 찾아 이어서 기록
+      - 옆 테이블의 로드 판이 보여도 그쪽 판을 스스로 기록하지 않음
+      - 30초 안에 찾지 못하거나, 찾았지만 같은 테이블인지 확실하지 않으면 확인을 요청
+      - 세로로 되돌리면 창이 놓았던 자리로 돌아감
+
+  - name: 창에서 시작하기
+    covers: [US-04, US-05]
+    when: 안드로이드에서 화면을 고르고 라이브 앱으로 이동
+    then:
+      - 로드 판을 스스로 찾고 읽은 판 수와 마지막 판을 보여 줌
+      - 자동 기록 시작을 누르기 전에는 기록이 바뀌지 않음
+
   - name: 기록판을 닫음
     covers: [US-07]
     when: PC에서 떠 있는 창을 연 채 기록판 탭을 닫음
@@ -102,6 +150,7 @@ tests:
       - 떠 있는 창도 닫히고 기록은 저장되어 있음
 
 notes:
-  - 기본 320×240px, 최소 260×180px이다.
+  - PC는 기본 320×240px, 최소 260×180px이다. 안드로이드는 머리줄 44px을 포함해 320×240dp이고 크기를 바꿀 수 없다. 창 안에서 스크롤할 수 없어 모두 한눈에 보여야 한다.
+  - 안드로이드에서는 앱이 뒤로 가면 같은 웹 화면이 창으로 옮겨진다. 앱 화면은 내리지 않고 그 위를 덮는다.
   - PC에서는 사용자가 버튼을 눌러야만 열 수 있고 하나만 연다.
   - 별도 상태를 만들지 않고 기록판과 같은 상태를 읽는다.

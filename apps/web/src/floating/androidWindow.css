@@ -1,0 +1,106 @@
+.float-cover {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.android-window {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: var(--touch) minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.android-body {
+  position: relative;
+}
+
+.float-header {
+  display: flex;
+  align-items: center;
+  background: var(--surface);
+  box-shadow: 0 1px var(--line);
+  font: var(--label);
+}
+
+.float-header p {
+  flex: 1;
+  padding-inline-start: var(--space-2);
+}
+
+.float-header .muted {
+  flex: 1;
+}
+
+.float-tool {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: var(--touch);
+  height: 100%;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.float-move svg {
+  width: 10px;
+  height: 16px;
+  stroke: currentcolor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+/* 머리줄이 있어 PC의 창보다 자리가 좁다. 글자를 키운 창에서도 낮은 버튼을 써야 넘치지 않는다. */
+.android-body .result-button {
+  min-height: 48px;
+}
+
+/* 問路 자리에 놓는다. 창의 높이에서 다른 것을 빼면 80px이 남는다. */
+.float-panel {
+  display: grid;
+  grid-area: 2 / 1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font: var(--label);
+  text-wrap: balance;
+}
+
+.float-panel[role='alert'] {
+  border-color: var(--warn);
+}
+
+.float-panel .button {
+  padding-inline: var(--space-3);
+}
+
+/* 폭이 320dp인 휴대폰에서는 테두리만큼 창이 더 작다. */
+.float-ready {
+  padding-block: 2px;
+}
+
+.float-ready .button-primary {
+  grid-column: 1 / -1;
+}
+
+.float-ready .bead-strip {
+  padding: 1px;
+}
+
+.float-ready .bead-strip svg {
+  width: 20px;
+  height: 20px;
+  padding: 1px;
+}

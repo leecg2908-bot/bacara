@@ -3,9 +3,10 @@ import { shoesToJson } from '@scoreboard/core'
 import type { Shoe } from '@scoreboard/core'
 import { useAccount, useDevice, useRecorder, useServices } from '../../app/ServicesContext.ts'
 import { Dialog } from '../../dialogs/Dialog.tsx'
-import { downloadFile, fileName } from '../../downloadFile.ts'
+import { fileName } from '../../downloadFile.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { useToast } from '../../layout/Toast.tsx'
+import { useSaveFile } from '../../useSaveFile.ts'
 
 /** 저장된 슈. 읽는 중이면 null, 읽지 못하면 'error'. */
 function useStoredShoes(): Shoe[] | 'error' | null {
@@ -39,6 +40,8 @@ function withCurrent(stored: Shoe[], current: Shoe | null): Shoe[] {
 export function DataSection() {
   const { t, format } = useI18n()
   const words = t.settings
+  const { android } = useServices()
+  const saveFile = useSaveFile()
   const stored = useStoredShoes()
   const { shoe: current } = useRecorder()
   const { isWriter } = useDevice()
@@ -54,7 +57,7 @@ export function DataSection() {
     if (!shoes) return
     const today = new Date()
     const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
-    downloadFile(fileName(`baccarat-scoreboard-${date}`, 'json'), shoesToJson(shoes), 'application/json')
+    saveFile(fileName(`baccarat-scoreboard-${date}`, 'json'), shoesToJson(shoes), 'application/json')
   }
 
   return (
@@ -62,7 +65,7 @@ export function DataSection() {
       <h2 id={`${id}-title`}>{words.data}</h2>
 
       <div className="settings-action">
-        <p className="settings-hint">{words.exportHint}</p>
+        <p className="settings-hint">{(android ? t.android : words).exportHint}</p>
         <button type="button" className="button" disabled={exportReason !== null} aria-describedby={exportReason ? `${id}-export` : undefined} onClick={exportAll}>
           {words.exportAll}
         </button>

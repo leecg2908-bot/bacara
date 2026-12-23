@@ -1,6 +1,7 @@
 // 화면을 읽는 Worker. 장면은 이 안에서만 다루고 읽은 값만 내보낸다.
 import { SCREEN_PROFILES } from '@scoreboard/vision'
 import { createFrameReader } from './frameReader.ts'
+import { cutNative, takeNative, type NativePicture } from './nativePicture.ts'
 import type { FromWorker, ToWorker } from './protocol.ts'
 
 const scope = self as unknown as {
@@ -12,10 +13,13 @@ const READ_EVERY_MS = 500
 const canvas = new OffscreenCanvas(1, 1)
 const context = canvas.getContext('2d', { willReadFrequently: true })
 
-const frames = createFrameReader<VideoFrame | ImageBitmap>({
+const frames = createFrameReader<VideoFrame | ImageBitmap | NativePicture>({
   profiles: SCREEN_PROFILES,
   sizeOf: (picture) => ('displayWidth' in picture ? { width: picture.displayWidth, height: picture.displayHeight } : { width: picture.width, height: picture.height }),
+  areaOf: (picture) => ('area' in picture ? picture.area : null),
+  coverOf: (picture) => ('cover' in picture ? picture.cover : null),
   pixelsOf(picture, box, width) {
+    if ('pixels' in picture) return cutNative(picture, box, width)
     if (!context) throw new Error('캔버스를 만들 수 없습니다.')
     const height = Math.max(1, Math.round((box.height * width) / box.width))
     if (canvas.width !== width) canvas.width = width
@@ -50,6 +54,25 @@ async function follow(readable: ReadableStream<VideoFrame>) {
   scope.postMessage({ type: 'ended' })
 }
 
+/** 안드로이드 앱에 장면을 하나씩 달라고 한다. 앞 장면을 다 읽은 뒤에 달라고 하므로 쌓이지 않는다. */
+async function followApp(preview: OffscreenCanvas) {
+  const brush = preview.getContext('2d')
+  for (;;) {
+    const startedAt = performance.now()
+    const picture = await takeNative(frames.wanted())
+    if (picture) frames.take(picture)
+    frames.tick()
+    const shown = frames.shown()
+    if (brush && shown && 'pixels' in shown && shown.pixels) {
+      if (preview.width !== shown.width) preview.width = shown.width
+      if (preview.height !== shown.height) preview.height = shown.height
+      // 미리보기가 나중에 붙을 수 있어 새 장면이 없어도 다시 그린다.
+      brush.putImageData(new ImageData(shown.pixels, shown.width, shown.height), 0, 0)
+    }
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, READ_EVERY_MS - (performance.now() - startedAt))))
+  }
+}
+
 function start(grabs: boolean) {
   setInterval(() => {
     attempt(() => frames.tick())
@@ -70,6 +93,9 @@ scope.onmessage = ({ data }) =>
         break
       case 'bitmap':
         frames.take(data.bitmap)
+        break
+      case 'native':
+        followApp(data.preview).catch(() => scope.postMessage({ type: 'error' }))
         break
       case 'read':
         frames.aim(data.target)

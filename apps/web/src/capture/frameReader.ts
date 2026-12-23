@@ -4,7 +4,7 @@ import { isBlackFrame, locatePanel, readBoard } from '@scoreboard/vision'
 import type { FrameImage, Region, ScreenProfile } from '@scoreboard/vision'
 import type { FromWorker, ReadTarget, ScreenReading } from './protocol.ts'
 
-type Size = ScreenReading['sourceSize']
+type Size = NonNullable<ScreenReading['sourceSize']>
 
 export interface PixelBox {
   x: number
@@ -15,7 +15,12 @@ export interface PixelBox {
 
 export interface FrameReaderOptions<Picture> {
   profiles: readonly ScreenProfile[]
+  /** 화면 전체의 크기 */
   sizeOf(picture: Picture): Size
+  /** 장면에 담긴 부분. 화면 전체를 담았으면 null */
+  areaOf?(picture: Picture): PixelBox | null
+  /** 우리 앱이나 떠 있는 창이 가린 자리. 안드로이드 앱에만 있다. */
+  coverOf?(picture: Picture): PixelBox | null
   /** 장면의 box 부분을 가로 width 화소로 꺼낸다. */
   pixelsOf(picture: Picture, box: PixelBox, width: number): FrameImage
   post(message: FromWorker): void
@@ -30,6 +35,14 @@ const STALLED_MS = 30_000
 const BLACK_CHECK_WIDTH = 640
 /** 칸의 가장자리를 섞어 읽을 때 쓰는 여유 화소 */
 const MARGIN = 2
+/** 화면의 일부만 받을 때 영역 둘레에 더 받는 비율. 화면 크기가 바뀌어도 MARGIN보다 넓다. */
+const SLACK = 0.01
+/** 앱의 화면을 받을 때 상태 표시줄과 탐색 막대가 들어갈 수 있는 가장자리의 비율 */
+const SYSTEM_BARS = 0.12
+
+const contains = (outer: PixelBox, inner: PixelBox) =>
+  outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height
+const overlaps = (a: PixelBox, b: PixelBox) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 
 /** 영역을 포함하는 정수 화소 상자와, 그 상자 안에서의 영역 위치 */
 export function cutOut(region: Region, { width, height }: Size): { box: PixelBox; inside: Region } {
@@ -65,50 +78,84 @@ export function createFrameReader<Picture extends { close(): void }>(options: Fr
 
   const profileOf = (id: string) => profiles.find((profile) => profile.id === id)
   const wholeOf = (size: Size): PixelBox => ({ x: 0, y: 0, ...size })
+  const isWhole = (box: PixelBox, picture: Picture) => contains(box, wholeOf(sizeOf(picture)))
+  const areaOf = (picture: Picture) => options.areaOf?.(picture) ?? wholeOf(sizeOf(picture))
+  const coverOf = (picture: Picture) => options.coverOf?.(picture) ?? null
 
   function drop() {
     latest?.close()
     latest = null
   }
 
-  function read(picture: Picture) {
+  /** 캡처를 막은 화면인지. 우리 창과 시스템의 막대는 막은 화면 위에도 그대로 찍히므로 빼고 본다. */
+  function looksBlack(picture: Picture, { width, height }: Size, cover: PixelBox | null) {
+    const edge = cover ? SYSTEM_BARS : 0
+    const box = { x: Math.floor(width * edge), y: Math.floor(height * edge), width: Math.ceil(width * (1 - 2 * edge)), height: Math.ceil(height * (1 - 2 * edge)) }
+    const frame = pixelsOf(picture, box, Math.min(box.width, BLACK_CHECK_WIDTH))
+    if (cover) {
+      const scale = frame.width / box.width
+      const start = (at: number) => Math.max(0, Math.floor(at * scale))
+      const end = (at: number, size: number) => Math.min(size, Math.max(0, Math.ceil(at * scale)))
+      const from = start(cover.x - box.x)
+      const to = end(cover.x + cover.width - box.x, frame.width)
+      const bottom = end(cover.y + cover.height - box.y, frame.height)
+      for (let row = start(cover.y - box.y); row < bottom && from < to; row += 1) frame.data.fill(0, (row * frame.width + from) * 4, (row * frame.width + to) * 4)
+    }
+    return isBlackFrame(frame)
+  }
+
+  /** 읽어서 알렸으면 true. 영역을 옮기기 전에 달라고 한 부분만 있으면 다음 장면을 기다린다. */
+  function read(picture: Picture): boolean {
     const { profileId, region, keepsFrame, turn } = target
     const sourceSize = sizeOf(picture)
     const profile = profileOf(profileId)
-    let board: ScreenReading['board'] = null
-    if (region && profile) {
-      const { box, inside } = cutOut(region, sourceSize)
-      board = readBoard(pixelsOf(picture, box, box.width), inside, profile)
-    }
-    const isBlack = keepsFrame && isBlackFrame(pixelsOf(picture, wholeOf(sourceSize), Math.min(sourceSize.width, BLACK_CHECK_WIDTH)))
-    last = { sourceSize, isBlack, board, turn }
+    const cut = region && profile ? { ...cutOut(region, sourceSize), profile } : null
+    if (!contains(areaOf(picture), keepsFrame || !cut ? wholeOf(sourceSize) : cut.box)) return false
+    const cover = coverOf(picture)
+    const isCovered = cut !== null && cover !== null && overlaps(cover, cut.box)
+    const board = cut && !isCovered ? readBoard(pixelsOf(picture, cut.box, cut.box.width), cut.inside, cut.profile) : null
+    const isBlack = keepsFrame && looksBlack(picture, sourceSize, cover)
+    last = { sourceSize, isBlack, board, isCovered, turn }
     isRead = true
     isDue = false
     if (!keepsFrame) drop()
     post({ type: 'reading', reading: last })
+    return true
   }
 
   function search(picture: Picture) {
+    if (!isWhole(areaOf(picture), picture)) return
     for (const { id, profileId, near } of searches.splice(0)) {
-      const size = sizeOf(picture)
+      const sourceSize = sizeOf(picture)
       const profile = profileOf(profileId)
-      post({ type: 'located', id, region: profile ? locatePanel(pixelsOf(picture, wholeOf(size), size.width), profile, near) : null })
+      const region = profile ? locatePanel(pixelsOf(picture, wholeOf(sourceSize), sourceSize.width), profile, near) : null
+      post({ type: 'located', id, found: region && { region, sourceSize } })
     }
   }
 
   return {
     take(picture: Picture) {
+      arrivedAt = now()
+      const cover = coverOf(picture)
+      if (cover && isWhole(cover, picture)) {
+        // 앱을 보는 동안에는 앱만 찍힌다. 영역을 맞출 때는 그 앞에 받은 라이브 화면을 계속 쓴다.
+        picture.close()
+        if (latest && target.keepsFrame) return
+        drop()
+        isDue = true
+        last = { sourceSize: null, isBlack: false, board: null, isCovered: true, turn: target.turn }
+        return
+      }
       drop()
       latest = picture
       isRead = false
-      arrivedAt = now()
       search(picture)
       if (isDue) read(picture)
     },
 
     /** 0.5초마다 부른다. 새 장면이 없으면 마지막에 읽은 값을 다시 알린다. */
     tick() {
-      if (latest && !isRead) return read(latest)
+      if (latest && !isRead && read(latest)) return
       if (!last) return
       const isStopped = !target.keepsFrame && (muted || now() - arrivedAt >= STALLED_MS)
       post({ type: 'reading', reading: isStopped ? { ...last, board: null } : last })
@@ -128,6 +175,16 @@ export function createFrameReader<Picture extends { close(): void }>(options: Fr
       searches.push({ id, profileId, near })
       if (latest) search(latest)
     },
+
+    /** 다음 장면에서 받을 부분. 화면 전체가 필요하면 null */
+    wanted(): Region | null {
+      const { region, keepsFrame } = target
+      if (!region || keepsFrame || searches.length > 0) return null
+      return { x: region.x - SLACK, y: region.y - SLACK, width: region.width + 2 * SLACK, height: region.height + 2 * SLACK }
+    },
+
+    /** 영역을 맞추는 동안 보여 줄 장면 */
+    shown: () => (target.keepsFrame && latest && isWhole(areaOf(latest), latest) ? latest : null),
 
     mute(value: boolean) {
       muted = value

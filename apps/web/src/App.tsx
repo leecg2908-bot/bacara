@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect, useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { CaptureAlerts } from './app/CaptureAlerts.tsx'
 import { ErrorBoundary } from './app/ErrorBoundary.tsx'
+import { useServices } from './app/ServicesContext.ts'
 import { features } from './features.ts'
+import { AndroidFloating } from './floating/AndroidFloating.tsx'
 import { FloatingProvider } from './floating/FloatingProvider.tsx'
 import { useI18n } from './i18n/useI18n.ts'
 import { AppShell } from './layout/AppShell.tsx'
@@ -43,7 +45,7 @@ export function App() {
   const shownRef = useRef(pathname)
   return (
     <ToastProvider>
-      <FloatingProvider>
+      <Floating>
         <CaptureAlerts />
         <ErrorBoundary key={pathname} fallback={<LoadError />}>
           <Suspense fallback={<Loading />}>
@@ -51,9 +53,14 @@ export function App() {
             {screenFor(pathname)}
           </Suspense>
         </ErrorBoundary>
-      </FloatingProvider>
+      </Floating>
     </ToastProvider>
   )
+}
+
+function Floating({ children }: { children: ReactNode }) {
+  const { android } = useServices()
+  return android ? <AndroidFloating android={android}>{children}</AndroidFloating> : <FloatingProvider>{children}</FloatingProvider>
 }
 
 /**

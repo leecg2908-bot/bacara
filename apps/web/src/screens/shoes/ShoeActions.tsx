@@ -2,9 +2,10 @@ import { useId, useState } from 'react'
 import { shoesToCsv, shoesToJson } from '@scoreboard/core'
 import type { Shoe } from '@scoreboard/core'
 import { useRecorder, useServices } from '../../app/ServicesContext.ts'
-import { downloadFile, fileName } from '../../downloadFile.ts'
+import { fileName } from '../../downloadFile.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { navigate } from '../../router.tsx'
+import { useSaveFile } from '../../useSaveFile.ts'
 
 interface ShoeActionsProps {
   shoe: Shoe
@@ -17,6 +18,7 @@ export function ShoeActions({ shoe, canEdit, onDelete }: ShoeActionsProps) {
   const words = t.shoes.detail
   const { recorder } = useServices()
   const loading = useRecorder().status === 'loading'
+  const saveFile = useSaveFile()
   const titleId = useId()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -45,10 +47,10 @@ export function ShoeActions({ shoe, canEdit, onDelete }: ShoeActionsProps) {
       <button type="button" className="button button-primary" disabled={!canEdit || busy || loading} onClick={() => void resume()}>
         {words.resume}
       </button>
-      <button type="button" className="button" onClick={() => downloadFile(fileName(shoeName(shoe), 'csv'), shoesToCsv([shoe]), 'text/csv')}>
+      <button type="button" className="button" onClick={() => saveFile(fileName(shoeName(shoe), 'csv'), shoesToCsv([shoe]), 'text/csv')}>
         {words.exportCsv}
       </button>
-      <button type="button" className="button" onClick={() => downloadFile(fileName(shoeName(shoe), 'json'), shoesToJson([shoe]), 'application/json')}>
+      <button type="button" className="button" onClick={() => saveFile(fileName(shoeName(shoe), 'json'), shoesToJson([shoe]), 'application/json')}>
         {words.exportJson}
       </button>
       <button type="button" className="button button-danger" disabled={!canEdit || busy} onClick={() => void run(onDelete)}>

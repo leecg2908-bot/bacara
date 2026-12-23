@@ -12,8 +12,12 @@ export const LOCATED: Region = { x: 0.25, y: 0.7, width: 0.4, height: 0.2 }
 /** 'BPT'의 판이 모두 보이는, 오류 없이 읽은 화면 */
 export const boardOf = (code: string): BoardSnapshot => look(winnersOf(code), profile)
 
-/** 장면 하나에서 읽은 값. 자리마다 다른 것이 보이는 화면은 함수로 준다. null이면 가려져 아무것도 보이지 않는다. */
-export type Shown = BoardSnapshot | null | ((region: Region) => BoardSnapshot | null)
+/** 떠 있는 창이 지금 읽는 자리를 덮은 장면 */
+export const COVERED: unique symbol = Symbol('covered')
+
+type Seen = BoardSnapshot | null | typeof COVERED
+/** 장면 하나에서 읽은 값. 자리마다 다른 것이 보이는 화면은 함수로 준다. null이면 아무것도 읽히지 않는다. */
+export type Shown = Seen | ((region: Region) => Seen)
 
 export interface FakeScreen {
   size: { width: number; height: number }
@@ -30,6 +34,8 @@ export interface FakeScreen {
   target(): ReadTarget
   open: OpenScreen
   frame(shown: Shown, isBlack?: boolean): void
+  /** 우리 앱이 화면을 다 가린 장면 */
+  cover(): void
   end(reason: FrameEndReason): void
 }
 
@@ -61,7 +67,8 @@ export function createFakeScreen(): FakeScreen {
         locate: async (_, near) => {
           screen.searches += 1
           screen.near = near
-          return typeof screen.located === 'function' ? screen.located(near) : screen.located
+          const region = await (typeof screen.located === 'function' ? screen.located(near) : screen.located)
+          return region && { region, sourceSize: screen.size }
         },
         stop: () => {
           screen.stopped += 1
@@ -70,9 +77,11 @@ export function createFakeScreen(): FakeScreen {
     },
     frame(shown, isBlack = false) {
       const { region, turn } = target
-      const board = typeof shown === 'function' ? region && shown(region) : shown
-      events?.onReading({ sourceSize: screen.size, isBlack, board: region ? board : null, turn })
+      const seen = typeof shown === 'function' ? region && shown(region) : shown
+      const isCovered = seen === COVERED
+      events?.onReading({ sourceSize: screen.size, isBlack, isCovered, board: region && !isCovered ? seen : null, turn })
     },
+    cover: () => events?.onReading({ sourceSize: null, isBlack: false, isCovered: true, board: null, turn: target.turn }),
     end: (reason: FrameEndReason) => events?.onEnd(reason),
   }
   return screen

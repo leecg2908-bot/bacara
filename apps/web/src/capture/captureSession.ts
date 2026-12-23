@@ -1,6 +1,6 @@
 // 화면 공유부터 자동 기록까지의 상태 (사용자 플로우 3, 5~7장). 화면 이미지는 이 파일에 오지 않는다.
 import type { Round, RoundSource, Winner } from '@scoreboard/core'
-import { MIN_CONFIDENCE, connectScreen, createReconciler, roundCells, screenRounds, signatureOf } from '@scoreboard/vision'
+import { MIN_CONFIDENCE, connectScreen, createReconciler, diffRounds, roundCells, screenRounds, signatureOf } from '@scoreboard/vision'
 import type { BoardSnapshot, CaptureSession, HoldAction, LostReason, Reconciler, Region, ScreenProfile, ScreenRound } from '@scoreboard/vision'
 import { findCalibration } from '../storage/calibrationStore.ts'
 import type { CalibrationStore, CaptureError, CaptureService, DeviceStatusStore, ProfileStore, Recorder } from '../state/types.ts'
@@ -29,10 +29,12 @@ interface Share {
   profile: ScreenProfile
   size: Size | null
   region: Region | null
+  /** region을 정한 화면의 크기. 크기가 바뀌면 로드 판이 그 자리에 있다고 볼 수 없어 다시 찾는다. */
+  placedFor: Size | null
+  /** 사용자가 마지막으로 직접 맞춘 자리 */
+  byHand: Region | null
   turn: number
   fixes: CellFixes
-  /** 로드 판을 찾은 화면의 크기. 크기가 바뀌면 다시 찾는다. */
-  placedFor: Size | null
   /** 저장된 자리를 그대로 쓰고 있고, 거기서 읽히는지는 아직 모른다. */
   isUntried: boolean
   blackFrames: number
@@ -47,14 +49,20 @@ interface Share {
   shoeId: string | undefined
   /** 마지막으로 화면과 기록이 같았던 자리 */
   home: { region: Region; size: Size | null } | null
-  /** 떨어진 자리에서 찾은 로드 판이 같은 테이블인지 읽어 보는 중. framesLeft장 안에 알아내지 못하면 돌아간다. */
+  /** 새 자리에서 찾은 로드 판이 같은 테이블인지 읽어 보는 중. framesLeft장 안에 알아내지 못하면 돌아간다. */
   trial: { reconciler: Reconciler; framesLeft: number } | null
+  /** 판이 적은 기록에 여러 판이 이어진 새 자리라 옆 테이블일 수 있다. 화면과 기록이 같아질 때까지 여러 판을 스스로 넣지 않고 물어본다. */
+  isUnsure: boolean
   /** 마지막으로 화면과 기록이 같았던 때 */
   settledAt: number
   /** 마지막으로 화면을 제대로 읽은 때 */
   seenAt: number
   searchedAt: number
+  /** 영역을 맞추는 동안 마지막으로 찾아 본 화면의 크기 */
+  searchedFor: Size | null
   isSearching: boolean
+  /** 떠 있는 창이 지금 자리를 덮고 있다. */
+  isUnderWindow: boolean
   checkedAt: number
   /** 확인 요청에서 내 기록을 유지했다. */
   kept: boolean
@@ -62,7 +70,7 @@ interface Share {
   switching: boolean
 }
 
-const IDLE: Session = { state: 'idle', isBlack: false, candidates: [], diff: [], shouldRealign: false }
+const IDLE: Session = { state: 'idle', isHandPlaced: false, isBlack: false, isCovered: false, candidates: [], diff: [], shouldRealign: false }
 const STABLE_FRAMES = 3
 /** 공유를 시작한 직후의 검은 장면을 막힌 화면으로 보지 않는다. */
 const BLACK_FRAMES = 3
@@ -78,7 +86,8 @@ const KEPT_MS = 5000
 const SAME_PLACE = 0.5
 /** 이보다 판이 적으면 다른 테이블의 기록과 우연히 이어질 수 있다. */
 const ENOUGH_ROUNDS = 5
-const TRIAL_FRAMES = STABLE_FRAMES + 1
+/** 읽어 보는 사이에 새 판이 나와도 같은 결과가 이어질 만큼 */
+const TRIAL_FRAMES = 2 * STABLE_FRAMES + 1
 
 export function createCaptureSession(options: CaptureSessionOptions): CaptureService & { dispose(): void } {
   const { openScreen, recorder, device, calibrations, profiles, now, newId } = options
@@ -94,6 +103,11 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
   const profileOf = (id: string) => profiles.getSnapshot().find((profile) => profile.id === id)
   const isRecording = () => stateNow() === 'tracking' || stateNow() === 'hold'
   const newRound = (seen: ScreenRound, source: RoundSource): Round => ({ ...seen, id: newId(), source, recordedAt: now() })
+  /** 직접 맞춘 자리도 화면의 크기가 바뀌면 맞는지 알 수 없다. */
+  const placeOf = ({ region, byHand, placedFor, size }: Share) => ({
+    region: region ?? undefined,
+    isHandPlaced: region !== null && region === byHand && size !== null && sameSize(placedFor, size),
+  })
 
   /** 같은 결과가 이어지면 모으고, 달라지면 처음부터 다시 모은다. 페어는 모은 장면의 다수결로 정한다. */
   function collect(mine: Share, board: BoardSnapshot) {
@@ -107,9 +121,10 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     mine.reader.read({ profileId: mine.profile.id, region: mine.region, keepsFrame: !isRecording(), turn: mine.turn })
   }
 
-  function move(mine: Share, region: Region) {
+  function move(mine: Share, region: Region, size = mine.size) {
     mine.region = region
-    patch({ region })
+    mine.placedFor = size
+    patch(placeOf(mine))
     read(mine)
   }
 
@@ -135,23 +150,25 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     }
     const found = await mine.reader.locate(profile.id)
     if (share !== mine || mine.profile !== profile || stateNow() !== 'calibrating') return
-    move(mine, found ?? middleOf(size, profile))
+    if (found) move(mine, found.region, found.sourceSize)
+    else move(mine, middleOf(size, profile), size)
   }
 
   /** 로드 판을 다시 찾는다. 찾지 못하면 영역을 그대로 둔다. */
   async function find(mine: Share): Promise<boolean> {
-    const { profile } = mine
+    const { profile, byHand } = mine
     const found = await mine.reader.locate(profile.id, mine.region ?? undefined)
-    if (!found || share !== mine || mine.profile !== profile || isRecording()) return false
+    // 느린 휴대폰에서는 답을 기다리는 사이에 사용자가 직접 맞출 수 있다.
+    if (!found || share !== mine || mine.profile !== profile || mine.byHand !== byHand || isRecording()) return false
     mine.fixes.clear()
-    move(mine, found)
+    move(mine, found.region, found.sourceSize)
     return true
   }
 
   /** 저장하지 못해도 이번 연결에는 쓸 수 있다. */
-  function saveRegion({ profile, region, size }: Share) {
-    if (!region || !size || findCalibration(calibrations.getSnapshot(), profile.id, size)?.region === region) return
-    calibrations.save({ profileId: profile.id, region, sourceSize: size }).catch(() => {})
+  function saveRegion({ profile, region, placedFor }: Share) {
+    if (!region || !placedFor || findCalibration(calibrations.getSnapshot(), profile.id, placedFor)?.region === region) return
+    calibrations.save({ profileId: profile.id, region, sourceSize: placedFor }).catch(() => {})
   }
 
   function confirmRegion() {
@@ -168,15 +185,30 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     patch({ board, minConfidence: board.minConfidence, problem: undefined, relation: undefined, ...connectScreen(board, rounds(), mine.profile) })
   }
 
-  function prepare(mine: Share, { sourceSize, isBlack, board, turn }: ScreenReading) {
+  /** 화면을 돌린 직후에는 로드 판이 아직 없을 수 있어 찾을 때까지 되풀이한다. 크기가 또 바뀌면 기다리지 않고 찾는다. */
+  async function findAgain(mine: Share, size: Size) {
+    if (mine.isSearching || (sameSize(mine.searchedFor, size) && now() - mine.searchedAt < SEARCH_EVERY_MS)) return
+    mine.isSearching = true
+    mine.searchedAt = now()
+    mine.searchedFor = size
+    await find(mine)
+    mine.isSearching = false
+  }
+
+  function prepare(mine: Share, { isBlack, isCovered, board, turn }: ScreenReading) {
+    const { size } = mine
     const shown = session.getSnapshot()
     mine.blackFrames = isBlack ? mine.blackFrames + 1 : 0
     const blocked = mine.blackFrames >= BLACK_FRAMES
-    if (blocked !== shown.isBlack || !sameSize(shown.sourceSize, sourceSize)) patch({ isBlack: blocked, sourceSize })
-    if (isBlack) return
-    if (!mine.placedFor) void place(mine)
-    else if (!sameSize(mine.placedFor, sourceSize)) void find(mine)
-    mine.placedFor = sourceSize
+    if (blocked !== shown.isBlack || isCovered !== shown.isCovered || (size && !sameSize(shown.sourceSize, size))) {
+      patch({ isBlack: blocked, isCovered, sourceSize: size ?? undefined, ...placeOf(mine) })
+    }
+    // 앱이 화면을 다 가리고 있으면 찾을 로드 판도 아직 보이지 않는다.
+    if (!size || isBlack || (isCovered && !mine.placedFor)) return
+    if (!mine.placedFor) {
+      mine.placedFor = size
+      void place(mine)
+    } else if (!sameSize(mine.placedFor, size)) void findAgain(mine, size)
     if (!board || turn !== mine.turn) return
     mine.raw = board
     const fixed = mine.fixes.apply(board)
@@ -197,12 +229,15 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     // 화면보다 먼저 입력한 판은 화면에 나올 때까지 기다린다.
     mine.reconciler.agree(rounds().slice(0, confirmed))
     mine.shoeId = recorder.getSnapshot().shoe?.id
-    mine.home = mine.region && { region: mine.region, size: mine.size }
+    mine.home = mine.region && { region: mine.region, size: mine.placedFor }
     mine.trial = null
+    mine.isUnsure = false
+    mine.isUnderWindow = false
     mine.settledAt = mine.seenAt = now()
     mine.kept = false
     saveRegion(mine)
-    session.set({ ...IDLE, state: 'tracking', profileId: mine.profile.id, sourceSize: mine.size ?? undefined, region: mine.region ?? undefined })
+    const { isCovered } = session.getSnapshot()
+    session.set({ ...IDLE, state: 'tracking', isCovered, profileId: mine.profile.id, sourceSize: mine.size ?? undefined, ...placeOf(mine) })
     read(mine)
   }
 
@@ -212,9 +247,16 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     patch({ state: 'tracking', holdReason: undefined, candidates: [], diff: [], board: undefined, shouldRealign: false, lastSeenAt: undefined })
   }
 
+  /** 지금 자리에 내 테이블이 있다. */
+  function stay(mine: Share) {
+    mine.placedFor = mine.size
+    mine.home = mine.region && { region: mine.region, size: mine.size }
+  }
+
   /** 화면과 기록이 같다. */
   function settle(mine: Share) {
-    mine.home = mine.region && { region: mine.region, size: mine.size }
+    stay(mine)
+    mine.isUnsure = false
     mine.kept = false
     resume(mine)
   }
@@ -258,30 +300,58 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     const found = await mine.reader.locate(mine.profile.id, mine.home?.region)
     mine.isSearching = false
     const { home, region } = mine
-    if (!found || !home || !region || share !== mine || !isRecording() || mine.trial || sameRegion(found, region)) return
-    if (overlapOf(found, home.region) < SAME_PLACE) {
-      // 지금 자리에서 읽히고 있으면 다른 테이블을 찾은 것이다.
-      if (now() - mine.seenAt < SEARCH_AFTER_MS) return
-      if (rounds().length >= ENOUGH_ROUNDS) mine.trial = { reconciler: createReconciler(mine.profile), framesLeft: TRIAL_FRAMES }
-      // 창 크기가 그대로인데 멀리서 찾았으면 같은 테이블이라고 볼 근거가 없다.
-      else if (!home.size || !mine.size || sameSize(home.size, mine.size)) return
+    if (!found || !home || !region || share !== mine || !isRecording()) return
+    if (sameRegion(found.region, region)) {
+      mine.placedFor = found.sourceSize
+      return
     }
-    move(mine, found)
+    // 화면 크기가 바뀌면 원래 자리와 겹쳐 보여도 같은 로드 판이라고 볼 수 없다.
+    const isSameSize = sameSize(home.size, found.sourceSize)
+    const isNear = overlapOf(found.region, home.region) >= SAME_PLACE
+    if (isNear && isSameSize) mine.trial = null
+    else {
+      // 읽어 보러 간 자리를 창이 덮으면 더 읽을 수 없으므로 새로 찾은 자리로 바꾼다.
+      const isBlocked = mine.trial !== null && mine.isUnderWindow
+      // 읽어 보는 중이면 내 테이블이 다시 보이는지만 본다. 지금 자리에서 읽히고 있으면 다른 테이블을 찾은 것이다.
+      if (!isBlocked && (mine.trial || (!isNear && now() - mine.seenAt < SEARCH_AFTER_MS))) return
+      // 판이 적으면 우연히 이어질 수 있어, 화면 크기도 그대로면 옮겨 볼 까닭이 없다.
+      if (isSameSize && rounds().length < ENOUGH_ROUNDS) return
+      mine.trial = { reconciler: createReconciler(mine.profile), framesLeft: TRIAL_FRAMES }
+    }
+    move(mine, found.region, found.sourceSize)
   }
 
-  /** 떨어진 자리의 로드 판이 내 기록과 이어지면 그 자리에서 계속하고, 아니면 원래 자리로 돌아간다. */
+  /** 새 자리의 로드 판이 내 기록과 이어지면 그 자리에서 계속하고, 아니면 원래 자리로 돌아간다. */
   function tryPlace(mine: Share, trial: NonNullable<Share['trial']>, board: BoardSnapshot | null, time: number) {
-    const action = board && trial.reconciler.next(mine.fixes.apply(board, true), rounds(), time)
+    const own = rounds()
+    const action = board && trial.reconciler.next(mine.fixes.apply(board, true), own, time)
     trial.framesLeft -= 1
-    if (action?.type === 'keep' || action?.type === 'append') {
+    // 판이 적은 기록은 옆 테이블의 앞부분과 우연히 같을 수 있다.
+    const isShort = own.length < ENOUGH_ROUNDS
+    // 스스로 넣기에는 너무 많이 밀렸어도 내 기록 뒤로 이어지면 내 테이블이다. 거기서 화면의 판을 보여 주며 물어본다.
+    const goesOn = action?.type === 'hold' && !isShort && action.candidates.some((winners) => winners.length > own.length && continues(winners, own))
+    if (action?.type === 'keep' || action?.type === 'append' || goesOn) {
       mine.trial = null
-      mine.home = mine.region && { region: mine.region, size: mine.size }
+      mine.isUnsure = isShort && action?.type === 'append' && action.rounds.length > 1
+      stay(mine)
       mine.seenAt = time
       mine.reconciler.reset()
     } else if (trial.framesLeft <= 0) {
       mine.trial = null
-      if (mine.home) move(mine, mine.home.region)
+      if (mine.home) move(mine, mine.home.region, mine.home.size)
     }
+  }
+
+  /** 가려진 동안에는 판단하지 않는다. 다시 보이면 그때부터 안정된 결과를 모은다. */
+  function waitCovered(mine: Share, time: number) {
+    mine.stable = []
+    mine.settledAt = mine.seenAt = time
+    mine.reconciler.reset()
+    // 앱을 보면서 화면과 같게 고쳤으면 더 확인할 것이 없다.
+    const { candidates } = session.getSnapshot()
+    if (candidates.some((winners) => winners.length === rounds().length && continues(winners, rounds()))) resume(mine)
+    // 읽어 보러 간 자리가 가려져 있으면 다 읽어 보고 돌아올 수 없다.
+    if (mine.trial && time - mine.searchedAt >= SEARCH_EVERY_MS) void search(mine)
   }
 
   function follow(mine: Share, reading: ScreenReading) {
@@ -295,6 +365,12 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     // 동기화가 충돌을 피해 옮긴 사본은 같은 슈다. 첫 판을 넣으며 생긴 슈도 바꾼 것이 아니다.
     if (mine.shoeId && shoe?.id !== mine.shoeId && shoe?.conflictOf !== mine.shoeId) mine.reconciler.leave()
     mine.shoeId = shoe?.id
+    // 화면을 돌리면 앞 자리가 가려졌는지는 뜻이 없다. 로드 판을 다시 찾고, 그때까지 창이 가렸다는 안내는 그대로 둔다.
+    const isOldPlace = reading.sourceSize !== null && !sameSize(mine.placedFor, reading.sourceSize)
+    if (reading.sourceSize && !isOldPlace) mine.isUnderWindow = reading.isCovered
+    const isCovered = reading.sourceSize ? mine.isUnderWindow : reading.isCovered
+    if (isCovered !== session.getSnapshot().isCovered) patch({ isCovered })
+    if (isCovered && !isOldPlace) return waitCovered(mine, time)
     if (mine.trial) return tryPlace(mine, mine.trial, reading.board, time)
 
     const board = reading.board && mine.fixes.apply(reading.board)
@@ -317,6 +393,10 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
       case 'keep':
         return settle(mine)
       case 'append': {
+        if (mine.isUnsure && action.rounds.length > 1) {
+          const onScreen = [...rounds(), ...action.rounds]
+          return hold(mine, { reason: 'mismatch', candidates: [onScreen.map((round) => round.winner)], diff: diffRounds(onScreen, rounds()) })
+        }
         const error = append(action.rounds.map((round) => newRound(round, 'auto')))
         if (!error) {
           mine.reconciler.agree(rounds())
@@ -399,7 +479,7 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
         reader = await openScreen({
           onReading(reading) {
             if (!mine || share !== mine) return
-            mine.size = reading.sourceSize
+            if (reading.sourceSize) mine.size = reading.sourceSize
             if (isRecording()) follow(mine, reading)
             else prepare(mine, reading)
           },
@@ -423,9 +503,10 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
         profile,
         size: null,
         region: null,
+        placedFor: null,
+        byHand: null,
         turn: 0,
         fixes: createCellFixes(),
-        placedFor: null,
         isUntried: false,
         blackFrames: 0,
         raw: null,
@@ -435,10 +516,13 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
         shoeId: undefined,
         home: null,
         trial: null,
+        isUnsure: false,
         settledAt: time,
         seenAt: time,
         searchedAt: 0,
+        searchedFor: null,
         isSearching: false,
+        isUnderWindow: false,
         checkedAt: time,
         kept: false,
         switching: false,
@@ -457,14 +541,15 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
       share.region = null
       share.placedFor = null
       share.fixes.clear()
-      const { isBlack } = session.getSnapshot()
-      session.set({ ...IDLE, state: 'calibrating', profileId, preview: share.reader.preview, sourceSize: share.size ?? undefined, isBlack })
+      const { isBlack, isCovered } = session.getSnapshot()
+      session.set({ ...IDLE, state: 'calibrating', profileId, preview: share.reader.preview, sourceSize: share.size ?? undefined, isBlack, isCovered })
       read(share)
     },
 
     setRegion(region) {
       if (!share || stateNow() !== 'calibrating') return
       share.fixes.clear()
+      share.byHand = region
       move(share, region)
     },
 
@@ -475,15 +560,19 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     adjustRegion() {
       if (!share || stateNow() === 'calibrating') return
       // 다른 테이블일 수도 있는 자리를 읽어 보던 중이면 원래 자리로 돌아간다.
-      if (share.trial && share.home) share.region = share.home.region
+      if (share.trial && share.home) {
+        share.region = share.home.region
+        share.placedFor = share.home.size
+      }
       share.trial = null
       session.set({
         ...IDLE,
         state: 'calibrating',
+        isCovered: session.getSnapshot().isCovered,
         profileId: share.profile.id,
         preview: share.reader.preview,
         sourceSize: share.size ?? undefined,
-        region: share.region ?? undefined,
+        ...placeOf(share),
       })
       read(share)
     },

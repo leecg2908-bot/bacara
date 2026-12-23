@@ -57,7 +57,7 @@ export function FloatingProvider({ children, openWindow = openBrowserWindow }: {
   }, [opened, locale, t])
   useEffect(() => () => opened?.close(), [opened])
 
-  const value = useMemo(() => ({ isOpen: opened !== null, open, close }), [opened, open, close])
+  const value = useMemo(() => ({ isOpen: opened !== null, open, close, showApp: () => window.focus() }), [opened, open, close])
   return (
     <FloatingContext value={value}>
       {children}

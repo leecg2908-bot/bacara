@@ -9,7 +9,7 @@ export interface Size {
 /** 다시 찾은 위치가 판 너비의 이 비율보다 적게 다르면 재는 오차로 본다. */
 const MOVED = 0.001
 
-export const sameSize = (a: Size | undefined, b: Size) => a?.width === b.width && a.height === b.height
+export const sameSize = (a: Size | null | undefined, b: Size) => a?.width === b.width && a.height === b.height
 
 const edgesOf = ({ x, y, width, height }: Region) => [x, y, x + width, y + height]
 

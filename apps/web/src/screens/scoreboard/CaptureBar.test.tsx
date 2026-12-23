@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
 import { ToastProvider } from '../../layout/Toast.tsx'
 import { fakeServices, shoeOf } from '../../testing/fakeServices.ts'
@@ -67,7 +67,8 @@ it('확인 요청에 답하지 않고 자동 인식을 끌 수 있다', async ()
 
 it.each([
   ['user', '화면 공유가 끝났어요.'],
-  ['system', '브라우저나 컴퓨터가 화면 공유를 끝냈어요.'],
+  ['system', '브라우저나 기기가 화면 공유를 끝냈어요.'],
+  ['locked', '휴대폰을 잠가서 화면 공유가 끝났어요.'],
   ['error', '화면을 더 읽을 수 없어요.'],
   ['profile-off', '이 화면의 자동 인식을 잠시 중단했어요.'],
   ['not-writer', '다른 탭에서 기록을 시작했어요.'],
@@ -100,6 +101,35 @@ it('상태가 바뀌면 화면 낭독기가 읽도록 같은 자리의 문구만
   change({ state: 'lost', holdReason: undefined, lostReason: 'user' })
   expect(bar().getByRole('status')).toBe(status)
   expect(status.querySelector('button, a')).toBeNull()
+})
+
+describe('안드로이드에서 앱을 보는 동안', () => {
+  const PAUSED = '앱을 보는 동안에는 기록을 멈춰요. 라이브 앱으로 돌아가면 이어서 기록해요.'
+
+  it('자동 기록이 멈췄다고 알리고 라이브 앱으로 돌아갈 수 있다', async () => {
+    const { services, user } = open({ state: 'tracking', isCovered: true }, { android: {} })
+    expect(bar().getByRole('status').textContent).toBe(`잠시 멈췄어요${PAUSED}`)
+    await user.click(bar().getByRole('button', { name: '라이브 앱으로' }))
+    expect(services.android!.isFloating.getSnapshot()).toBe(true)
+    expect(bar().getByRole('button', { name: '자동 인식 끄기' })).toBeTruthy()
+  })
+
+  it('확인 요청이면 멈춘 이유와 확인하기가 먼저다', () => {
+    open({ state: 'hold', holdReason: 'mismatch', isCovered: true }, { android: {} })
+    expect(bar().getByRole('status').textContent).toBe('확인이 필요해요화면과 내 기록이 달라서 자동 기록을 멈췄어요.')
+    expect(bar().getAllByRole('button').map((button) => button.textContent)).toEqual(['확인하기', '자동 인식 끄기'])
+  })
+
+  it('안드로이드가 공유를 끝냈으면 브라우저 이야기를 하지 않는다', () => {
+    open({ state: 'lost', lostReason: 'system' }, { android: {} })
+    expect(bar().getByRole('status').textContent).toBe('화면 연결이 끊겼어요안드로이드가 화면 공유를 끝냈어요.')
+  })
+
+  it('라이브 앱과 나란히 보고 있으면 계속 기록하므로 돌아가라고 하지 않는다', () => {
+    open({ state: 'tracking' }, { android: {} })
+    expect(bar().getByRole('status').textContent).toBe('자동 기록 중')
+    expect(bar().getAllByRole('button').map((button) => button.textContent)).toEqual(['자동 인식 끄기'])
+  })
 })
 
 it('확인하기에 있던 초점이 자동 인식 끄기로 옮겨 가지 않는다', () => {

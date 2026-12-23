@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { playHoldSound } from '../capture/holdSound.ts'
-import { ToastProvider, useToast } from '../layout/Toast.tsx'
+import { TOAST_MS, ToastProvider, useToast } from '../layout/Toast.tsx'
 import { fakeServices } from '../testing/fakeServices.ts'
 import { CaptureAlerts } from './CaptureAlerts.tsx'
 import { ServicesContext } from './ServicesContext.ts'
@@ -12,7 +12,10 @@ import { ServicesContext } from './ServicesContext.ts'
 vi.mock('../capture/holdSound.ts', () => ({ playHoldSound: vi.fn() }))
 
 beforeEach(() => vi.mocked(playHoldSound).mockClear())
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 function Delete({ onExpire }: { onExpire: () => void }) {
   const toast = useToast()
@@ -66,6 +69,46 @@ it('슈를 삭제한 직후에 새 슈가 시작돼도 삭제를 되돌릴 수 �
   await user.click(screen.getByRole('button', { name: '되돌리기' }))
   expect(screen.getByText('새 슈를 시작했어요')).toBeTruthy()
   expect(onExpire).not.toHaveBeenCalled()
+})
+
+it('안드로이드에서 떠 있는 창이 앱을 덮은 동안에는 되돌릴 시간이 지나가지 않는다', () => {
+  vi.useFakeTimers()
+  const { shared, services } = open({ android: { isFloating: true } })
+  act(() => shared.announceNewShoe())
+  act(() => vi.advanceTimersByTime(TOAST_MS * 10))
+  expect(screen.getByText('새 슈를 시작했어요')).toBeTruthy()
+  act(() => services.android?.openApp())
+  act(() => vi.advanceTimersByTime(TOAST_MS - 1))
+  expect(screen.getByRole('button', { name: '되돌리기' })).toBeTruthy()
+  act(() => vi.advanceTimersByTime(1))
+  expect(screen.queryByText('새 슈를 시작했어요')).toBeNull()
+})
+
+it('안드로이드의 앱에서 누른 일은 라이브 앱으로 넘어가도 8초가 지나면 되돌릴 수 없다', () => {
+  // 알림이 오래 남으면, 되돌릴 때 그사이에 기록한 판까지 함께 사라진다.
+  vi.useFakeTimers()
+  const onExpire = vi.fn()
+  const { services } = open({ android: {} }, onExpire)
+  fireEvent.click(screen.getByRole('button', { name: '삭제' }))
+  act(() => services.android?.leave())
+  act(() => vi.advanceTimersByTime(TOAST_MS))
+  expect(onExpire).toHaveBeenCalledOnce()
+  expect(screen.queryByText('슈를 삭제했어요')).toBeNull()
+})
+
+it('라이브 앱을 오가도 되돌릴 시간이 처음부터 다시 시작되지 않는다', () => {
+  vi.useFakeTimers()
+  const onExpire = vi.fn()
+  const { services } = open({ android: {} }, onExpire)
+  fireEvent.click(screen.getByRole('button', { name: '삭제' }))
+  act(() => vi.advanceTimersByTime(TOAST_MS / 2))
+  act(() => services.android?.leave())
+  act(() => vi.advanceTimersByTime(TOAST_MS / 4))
+  act(() => services.android?.openApp())
+  act(() => vi.advanceTimersByTime(TOAST_MS / 4 - 1))
+  expect(screen.getByRole('button', { name: '되돌리기' })).toBeTruthy()
+  act(() => vi.advanceTimersByTime(1))
+  expect(onExpire).toHaveBeenCalledOnce()
 })
 
 it('언어를 바꾼 뒤에는 바꾼 언어로 알린다', () => {

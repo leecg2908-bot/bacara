@@ -5,11 +5,11 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../app/ServicesContext.ts'
 import { fakeServices, roundsOf, shoeOf } from '../testing/fakeServices.ts'
+import { FloatingContext } from './FloatingContext.ts'
 import { FloatingWindow } from './FloatingWindow.tsx'
 
 beforeEach(() => {
   window.history.replaceState(null, '', '/settings')
-  vi.spyOn(window, 'focus').mockImplementation(() => {})
 })
 afterEach(() => {
   cleanup()
@@ -19,14 +19,17 @@ afterEach(() => {
 
 function show(options: Parameters<typeof fakeServices>[0] = {}) {
   const { screen: capture, ...fake } = fakeServices(options)
+  const showApp = vi.fn()
   render(
     <ServicesContext value={fake.services}>
-      <FloatingWindow />
+      <FloatingContext value={{ isOpen: true, open: () => {}, close: () => {}, showApp }}>
+        <FloatingWindow />
+      </FloatingContext>
     </ServicesContext>,
   )
   const { recorder } = fake.services
   const recorded = () => (recorder.getSnapshot().shoe?.rounds ?? []).map((round) => round.winner.charAt(0).toUpperCase()).join('')
-  return { ...fake, capture, recorder, recorded, user: userEvent.setup() }
+  return { ...fake, capture, recorder, recorded, showApp, user: userEvent.setup() }
 }
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name })
 const address = () => window.location.pathname + window.location.search
@@ -46,9 +49,9 @@ describe('상태', () => {
     ['lost', '화면 연결이 끊겼어요 3판 기록판 열기', '/'],
     ['hold', '확인이 필요해요 3판 기록판 열기', '/?review=1'],
   ] as const)('%s: 상태와 판 수를 알리고, 누르면 본 창을 앞으로 가져와 처리할 화면을 연다', async (state, name, to) => {
-    const { user } = show({ ...threeRounds(), capture: { state } })
+    const { user, showApp } = show({ ...threeRounds(), capture: { state } })
     await user.click(button(name))
-    expect(window.focus).toHaveBeenCalledOnce()
+    expect(showApp).toHaveBeenCalledOnce()
     expect(address()).toBe(to)
   })
 
@@ -56,19 +59,19 @@ describe('상태', () => {
     ['calibrating', '로드 위치를 맞춰 주세요 3판 이어서 맞추기'],
     ['syncing', '읽은 결과가 맞는지 확인해 주세요 3판 이어서 맞추기'],
   ] as const)('%s: 화면 연결을 벗어나면 맞추던 것이 끝나므로 그 화면을 연다', async (state, name) => {
-    const { user } = show({ ...threeRounds(), capture: { state } })
+    const { user, showApp } = show({ ...threeRounds(), capture: { state } })
     await user.click(button(name))
-    expect(window.focus).toHaveBeenCalledOnce()
+    expect(showApp).toHaveBeenCalledOnce()
     expect(address()).toBe('/capture')
   })
 
   it('이미 그 화면이면 창만 앞으로 가져온다. 뒤로 가기를 여러 번 눌러야 하는 일이 없다', async () => {
     window.history.replaceState(null, '', '/')
-    const { user } = show({ ...threeRounds(), capture: { state: 'tracking' } })
+    const { user, showApp } = show({ ...threeRounds(), capture: { state: 'tracking' } })
     const before = window.history.length
     await user.click(button(/^자동 기록 중/))
     await user.click(button(/^자동 기록 중/))
-    expect(window.focus).toHaveBeenCalledTimes(2)
+    expect(showApp).toHaveBeenCalledTimes(2)
     expect(window.history.length).toBe(before)
   })
 

@@ -30,7 +30,8 @@ async function openFloating(options: Parameters<typeof openApp>[1] = {}) {
 
 describe('Field Coverage', () => {
   it('capture_session: 멈추거나 끊긴 이유까지 실제 상태에서 온다', async () => {
-    expect(needs('capture_session')).toEqual(['state', 'holdReason', 'lostReason'])
+    // 뒤의 것은 안드로이드 창만 읽는다.
+    expect(needs('capture_session')).toEqual(['state', 'holdReason', 'lostReason', 'isCovered', 'isBlack', 'sourceSize', 'region', 'isHandPlaced', 'board', 'candidates', 'problem', 'relation'])
     const app = await openFloating()
     await startRecording(app, 'BPP')
     expect(app.floating.getByRole('button', { name: /^자동 기록 중 3판/ })).toBeTruthy()

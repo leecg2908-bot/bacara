@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { MAX_ROUNDS, buildAskRoad, buildShoeStats } from '@scoreboard/core'
 import type { Round, Winner } from '@scoreboard/core'
 import { useCapture, useDevice, useRecorder, useServices, useSettings } from '../app/ServicesContext.ts'
@@ -7,12 +8,12 @@ import { CaptureStatus } from '../components/CaptureStatus.tsx'
 import { ResultButtons } from '../components/ResultButtons.tsx'
 import { BeadShape, PairDots } from '../components/marks.tsx'
 import { useI18n } from '../i18n/useI18n.ts'
-import { navigate } from '../router.tsx'
+import { useOpenApp } from './FloatingContext.ts'
 
 const NO_ROUNDS: readonly Round[] = []
 
-/** S-08. 기록판과 같은 서비스를 읽으므로 기록판과 항상 같다. */
-export function FloatingWindow() {
+/** S-08. 기록판과 같은 서비스를 읽으므로 기록판과 항상 같다. panel은 問路 대신 보일 안내 */
+export function FloatingWindow({ panel }: { panel?: ReactNode }) {
   const { t } = useI18n()
   const { shoe } = useRecorder()
   const rounds = shoe?.rounds ?? NO_ROUNDS
@@ -23,7 +24,7 @@ export function FloatingWindow() {
         <h1 className="visually-hidden">{t.floating.title}</h1>
         <FloatStatus count={rounds.length} />
         <FloatRecent rounds={rounds} />
-        <AskRoadRows ask={ask} compact />
+        {panel ?? <AskRoadRows ask={ask} compact />}
         <FloatInput count={rounds.length} />
       </main>
     </div>
@@ -32,20 +33,17 @@ export function FloatingWindow() {
 
 function FloatStatus({ count }: { count: number }) {
   const { t, format } = useI18n()
-  const { state } = useCapture()
+  const { state, isCovered } = useCapture()
   const { saveState, isWriter } = useDevice()
+  const openApp = useOpenApp()
   // 기록을 잃을 수 있는 일이 먼저다. 기록판에는 저장 실패와 확인 요청이 함께 보인다.
   const problem = saveState === 'failed' ? 'failed' : isWriter ? null : 'readOnly'
+  const isPaused = state === 'tracking' && isCovered
   const needsReview = !problem && state === 'hold'
   // 화면 연결을 벗어나면 맞추던 것이 끝나므로 그 화면으로 돌아간다.
   const isSettingUp = state === 'calibrating' || state === 'syncing'
-  const text = problem === 'failed' ? t.common.save.failed : problem ? t.common.writer.title : t.auto.status[state]
+  const text = problem === 'failed' ? t.common.save.failed : problem ? t.common.writer.title : isPaused ? t.auto.paused : t.auto.status[state]
 
-  const open = () => {
-    window.focus()
-    const to = needsReview ? '/?review=1' : isSettingUp ? '/capture' : '/'
-    if (window.location.pathname + window.location.search !== to) navigate(to)
-  }
   // 버튼 안의 글자가 그대로 이름이 된다. 보이는 글자와 이름이 다르면 음성으로 누를 수 없다.
   return (
     <>
@@ -53,7 +51,7 @@ function FloatStatus({ count }: { count: number }) {
         type="button"
         className="float-status"
         data-tone={needsReview ? 'warn' : problem === 'failed' || state === 'lost' ? 'danger' : undefined}
-        onClick={open}
+        onClick={() => openApp(needsReview ? '/?review=1' : isSettingUp ? '/capture' : '/')}
       >
         {problem ? (
           <span className={`capture-status float-${problem}`}>
@@ -63,7 +61,7 @@ function FloatStatus({ count }: { count: number }) {
             {text}
           </span>
         ) : (
-          <CaptureStatus state={state} />
+          <CaptureStatus state={state} isPaused={isPaused} />
         )}{' '}
         <span className="float-count">{format(t.board.count, { count })}</span>{' '}
         <span className={needsReview ? 'float-hint' : 'visually-hidden'}>{isSettingUp ? t.auto.resumeSetup : t.floating.openBoard}</span>

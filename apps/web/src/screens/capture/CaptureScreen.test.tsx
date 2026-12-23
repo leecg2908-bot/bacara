@@ -93,6 +93,12 @@ describe('단계 표시', () => {
   })
 })
 
+it('첫 장면을 기다리는 동안에도 영역 맞추기를 보여 준다', () => {
+  open({ capture: { state: 'calibrating', profileId: PROFILE_ID } })
+  expect(screen.getByText('화면에서 로드 판을 찾고 있어요')).toBeTruthy()
+  expect(currentStep()).toContain('위치 맞추기')
+})
+
 describe('사용할 수 없는 화면', () => {
   it('미지원 브라우저에서는 시작 버튼 대신 지원 브라우저를 안내한다', async () => {
     const { user } = open({ device: { canCapture: false, platform: 'mobile-web' } })

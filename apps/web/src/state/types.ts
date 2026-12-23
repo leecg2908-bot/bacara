@@ -156,6 +156,27 @@ export interface CaptureService extends Readable<CaptureSession<MediaStream>> {
   onNewShoe(listener: (undo: () => Promise<void>, mayMissRounds: boolean) => void): Unsubscribe
 }
 
+/** 안드로이드 앱이 웹 화면에 주는 기능. 브라우저에는 없다. */
+export interface AndroidApp {
+  /** 휴대폰의 앱 목록에 보이는 이름. 휴대폰의 언어를 따르므로 앱에서 고른 언어와 다를 수 있다. */
+  name: string
+  /** 앱이 뒤로 가고 다른 앱 위의 떠 있는 창으로 보이는 중 */
+  isFloating: Readable<boolean>
+  /** 다른 앱 위에 표시하는 권한이 있다. 사용자가 시스템 설정에서 언제든 바꿀 수 있다. */
+  canOverlay: Readable<boolean>
+  /** 그 권한의 시스템 설정을 연다. */
+  allowOverlay(): void
+  /** 앱을 뒤로 보내고 떠 있는 창을 띄운다. 이전에 보던 앱이 앞으로 나온다. */
+  leave(): void
+  openApp(): void
+  /** 떠 있는 창을 닫는다. 화면 공유도 끝난다. */
+  closeWindow(): void
+  /** 떠 있는 창을 로드 판과 겹치지 않는 다음 자리로 옮긴다. */
+  moveWindow(board: Region | undefined): void
+  /** 저장할 곳을 사용자가 고른다. */
+  saveFile(name: string, content: string, type: string): Promise<'saved' | 'cancelled' | 'failed'>
+}
+
 export interface Services {
   shoes: ShoeStore
   settings: SettingsStore
@@ -166,6 +187,8 @@ export interface Services {
   capture: CaptureService
   calibrations: CalibrationStore
   profiles: ProfileStore
+  /** 브라우저에서는 null */
+  android: AndroidApp | null
   /** 기기의 슈와 저장된 화면 영역을 모두 지운다. 언어와 설정은 남긴다. */
   clearDevice(): Promise<void>
 }

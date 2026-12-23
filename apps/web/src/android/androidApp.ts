@@ -1,0 +1,85 @@
+// 안드로이드 앱이 웹 화면에 주는 기능. 화면을 읽고 기록하는 일은 모두 웹에서 한다.
+// 앱 쪽 구현은 apps/android의 ScreenPlugin.kt에 있다.
+import type { FrameEndReason } from '@scoreboard/vision'
+import { connectWorker, type OpenScreen } from '../capture/screenReader.ts'
+import { dictionaries } from '../i18n/dictionary.ts'
+import type { AndroidApp, SettingsStore } from '../state/types.ts'
+import { createValue } from '../state/value.ts'
+
+interface Surface {
+  isFloating: boolean
+  canOverlay: boolean
+}
+
+interface Status extends Surface {
+  name: string
+}
+
+/** Capacitor가 화면에 넣어 주는 것 가운데 쓰는 부분. 웹 라이브러리는 따로 싣지 않는다. */
+export interface NativeBridge {
+  nativePromise(plugin: 'Screen', method: string, options?: object): Promise<unknown>
+  addListener(plugin: 'Screen', event: 'surface', listener: (surface: Surface) => void): void
+  addListener(plugin: 'Screen', event: 'ended', listener: (ended: { reason: FrameEndReason }) => void): void
+}
+
+/** 앱이 거절한 이유. 사용자가 그만두면 cancelled다. */
+const codeOf = (error: unknown) => (error as { code?: string } | null)?.code
+
+export async function createAndroidApp(bridge: NativeBridge, settings: SettingsStore): Promise<AndroidApp & { openScreen: OpenScreen }> {
+  const call = (method: string, options: object = {}) => bridge.nativePromise('Screen', method, options)
+  const status = (await call('status')) as Status
+  const isFloating = createValue(status.isFloating)
+  const canOverlay = createValue(status.canOverlay)
+  let endScreen: (reason: FrameEndReason) => void = () => {}
+
+  bridge.addListener('Screen', 'surface', (next) => {
+    canOverlay.set(next.canOverlay)
+    isFloating.set(next.isFloating)
+  })
+  bridge.addListener('Screen', 'ended', ({ reason }) => endScreen(reason))
+
+  return {
+    name: status.name,
+    isFloating,
+    canOverlay,
+    allowOverlay: () => void call('allowOverlay'),
+    leave: () => void call('leave'),
+    openApp: () => void call('openApp'),
+    closeWindow: () => void call('closeWindow'),
+    moveWindow: (board) => void call('moveWindow', { board: board && [board.x, board.y, board.width, board.height].join() }),
+
+    async saveFile(name, content, type) {
+      try {
+        await call('saveFile', { name, content, type })
+        return 'saved'
+      } catch (error) {
+        return codeOf(error) === 'cancelled' ? 'cancelled' : 'failed'
+      }
+    },
+
+    async openScreen(events) {
+      const words = dictionaries[settings.getSnapshot().locale].android.notification
+      let id: number
+      try {
+        id = ((await call('start', words)) as { id: number }).id
+      } catch (error) {
+        // 화면을 고르지 않은 것은 브라우저와 같은 오류로 알린다.
+        throw codeOf(error) === 'cancelled' ? new DOMException('cancelled', 'NotAllowedError') : error
+      }
+      // 번호를 함께 보내, 그사이에 새로 시작한 캡처를 끝내지 않는다.
+      const release = () => void call('stop', { id })
+      try {
+        const canvas = document.createElement('canvas')
+        const preview = canvas.captureStream()
+        const { reader, send, end } = connectWorker(events, { preview, release })
+        endScreen = end
+        const target = canvas.transferControlToOffscreen()
+        send({ type: 'native', preview: target }, [target])
+        return reader
+      } catch (error) {
+        release()
+        throw error
+      }
+    },
+  }
+}

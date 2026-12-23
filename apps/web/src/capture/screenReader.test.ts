@@ -42,7 +42,7 @@ async function open() {
   return { events, reader, worker: FakeWorker.made[0]! }
 }
 const isReleased = (worker: FakeWorker) => [track.stop.mock.calls.length, worker.terminate.mock.calls.length]
-const reading = { sourceSize: { width: 10, height: 10 }, isBlack: false, board: null, turn: 1 }
+const reading = { sourceSize: { width: 10, height: 10 }, isBlack: false, isCovered: false, board: null, turn: 1 }
 
 describe('브라우저 화면 공유', () => {
   it('소리 없이 화면만 받아 Worker로 넘기고 읽은 값을 전한다', async () => {
@@ -90,11 +90,12 @@ describe('브라우저 화면 공유', () => {
   it('찾은 로드 판을 요청한 쪽에 돌려준다', async () => {
     const { reader, worker } = await open()
     const region = { x: 0, y: 0, width: 1, height: 1 }
+    const found = { region, sourceSize: { width: 1600, height: 900 } }
     const [first, second] = [reader.locate('a'), reader.locate('a', region)]
     const ids = worker.posted.flatMap((message) => (message.type === 'locate' ? [message.id] : []))
-    worker.send({ type: 'located', id: ids[1]!, region })
-    worker.send({ type: 'located', id: ids[0]!, region: null })
-    expect(await Promise.all([first, second])).toEqual([null, region])
+    worker.send({ type: 'located', id: ids[1]!, found })
+    worker.send({ type: 'located', id: ids[0]!, found: null })
+    expect(await Promise.all([first, second])).toEqual([null, found])
   })
 
   it('영상이 멈추고 다시 오는 것을 Worker에 알린다', async () => {

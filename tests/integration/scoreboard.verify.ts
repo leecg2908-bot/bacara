@@ -95,7 +95,7 @@ describe('자동 인식', () => {
   useCaptureApp()
 
   it('capture_session: 멈춘 이유, 다른 판, 후보가 확인 요청 패널에 나온다', async () => {
-    const fields = ['state', 'holdReason', 'lostReason', 'diff', 'candidates']
+    const fields = ['state', 'holdReason', 'lostReason', 'isCovered', 'diff', 'candidates']
     expect(spec.data_requirements.find((item) => item.resource === 'capture_session')?.needs).toEqual(fields)
     expect(Object.keys(resources.capture_session!.fields)).toEqual(expect.arrayContaining(fields))
 

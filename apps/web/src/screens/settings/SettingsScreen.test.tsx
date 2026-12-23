@@ -87,6 +87,17 @@ describe('입력', () => {
   })
 })
 
+it('계정 기능이 꺼진 앱에서는 안내 링크의 이름에 계정을 넣지 않는다', () => {
+  show()
+  expect(screen.getByRole('navigation', { name: '안내와 계정' })).toBeTruthy()
+  cleanup()
+  Object.assign(features, { account: false })
+  show()
+  Object.assign(features, { account: true })
+  expect(screen.getByRole('navigation', { name: '안내' })).toBeTruthy()
+  expect(screen.queryByRole('link', { name: '계정' })).toBeNull()
+})
+
 describe('자동 인식', () => {
   const sections = () => screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
   afterEach(() => void Object.assign(features, { capture: true }))
@@ -117,6 +128,13 @@ describe('전체 내보내기', () => {
     expect(type).toBe('application/json')
     const parsed = parseShoeExport(content)
     expect(parsed.ok && parsed.value.map((shoe) => shoe.rounds.length).sort()).toEqual([1, 3, 3])
+  })
+
+  it('안드로이드에서는 저장할 곳을 고른다고 안내한다', async () => {
+    show({ shoes: shoes(), android: {} })
+    await ready()
+    expect(screen.getByText('저장할 곳을 고르면 모든 슈를 JSON 파일 하나로 저장해요.')).toBeTruthy()
+    expect(screen.queryByText('모든 슈를 JSON 파일 하나로 이 기기에 저장해요.')).toBeNull()
   })
 
   it('아직 저장하지 못한 현재 슈의 판도 들어간다', async () => {

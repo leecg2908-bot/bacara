@@ -41,7 +41,7 @@ export function HoldPanel({ onEdit }: HoldPanelProps) {
 function HoldDialog({ onEdit }: HoldPanelProps) {
   const { t } = useI18n()
   const words = t.auto.panel
-  const { capture, recorder } = useServices()
+  const { android, capture, recorder } = useServices()
   const { holdReason, candidates, shouldRealign } = useCapture()
   const recorded = useRecorder().shoe?.rounds ?? NO_ROUNDS
   const toast = useToast()
@@ -121,7 +121,7 @@ function HoldDialog({ onEdit }: HoldPanelProps) {
     return (
       <Dialog title={t.auto.status.hold} onClose={close}>
         <p>{t.auto.hold[holdReason]}</p>
-        <p className="muted">{words.unreadable}</p>
+        <p className="muted">{(android ? t.android : words).unreadable}</p>
         <div className="dialog-actions">{realign}</div>
       </Dialog>
     )

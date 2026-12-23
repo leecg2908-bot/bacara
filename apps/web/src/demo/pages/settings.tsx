@@ -4,7 +4,7 @@ import type { Calibration } from '@scoreboard/vision'
 import { ServicesContext } from '../../app/ServicesContext.ts'
 import { ToastProvider } from '../../layout/Toast.tsx'
 import { SettingsScreen } from '../../screens/settings/SettingsScreen.tsx'
-import { fakeServices, shoeOf } from '../../testing/fakeServices.ts'
+import { fakeServices, shoeOf, type FakeAndroid } from '../../testing/fakeServices.ts'
 import type { Demo } from '../DemoScreen.tsx'
 
 const HOUR = 3_600_000
@@ -22,10 +22,10 @@ const many = SIZES.map(([width, height], index): Calibration => ({
 }))
 
 /** 상태를 바꾸면 페이지를 새로 열기 때문에 진동 기능을 덮어써도 남지 않는다. */
-function SettingsDemo({ vibrates = true, calibrations = many.slice(0, 1) }: { vibrates?: boolean; calibrations?: Calibration[] }) {
+function SettingsDemo({ vibrates = true, calibrations = many.slice(0, 1), android }: { vibrates?: boolean; calibrations?: Calibration[]; android?: FakeAndroid }) {
   const [services] = useState(() => {
     Object.defineProperty(navigator, 'vibrate', { value: vibrates ? () => true : undefined, configurable: true })
-    return fakeServices({ shoes, calibrations }).services
+    return fakeServices({ shoes, calibrations, android }).services
   })
   return (
     <ServicesContext value={services}>
@@ -43,6 +43,7 @@ export const demo: Demo = {
     normal: () => <SettingsDemo />,
     noVibration: () => <SettingsDemo vibrates={false} />,
     noAreas: () => <SettingsDemo calibrations={[]} />,
+    android: () => <SettingsDemo android={{}} />,
     manyAreas: () => <SettingsDemo calibrations={many} />,
   },
 }

@@ -80,7 +80,7 @@ describe('deviceStatus', () => {
     expect(make(env).device.getSnapshot().platform).toBe(platform)
   })
 
-  it('Capacitor가 있으면 android', () => {
-    expect(make(environment({ Capacitor: {} }).env).device.getSnapshot().platform).toBe('android')
+  it('Capacitor가 있으면 android이고, 브라우저 기능이 없어도 앱의 캡처와 창을 쓴다', () => {
+    expect(make(environment({ Capacitor: {} }).env).device.getSnapshot()).toMatchObject({ platform: 'android', canCapture: true, canFloat: true })
   })
 })

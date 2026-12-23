@@ -11,6 +11,7 @@ import { boardOf, createFakeScreen } from '../../capture/testing/fakeScreen.ts'
 import { ToastProvider } from '../../layout/Toast.tsx'
 import { createServices } from '../../state/createServices.ts'
 import { createFakeChannels, createFakeLocks, createIds, createManualTimer } from '../../state/testing/fakes.ts'
+import { fakeServices } from '../../testing/fakeServices.ts'
 import { CaptureScreen } from './CaptureScreen.tsx'
 
 const SAMPLE = 'BPPPBPPPPPBPPBBPBPBBPB'
@@ -28,7 +29,7 @@ afterEach(() => {
 })
 
 /** mine은 연결하기 전에 손으로 입력해 둔 판 */
-async function open(mine = '') {
+async function open(mine = '', isApp = false) {
   const shared = createFakeScreen()
   const services = await createServices({
     dbName: 't',
@@ -45,6 +46,7 @@ async function open(mine = '') {
       removeEventListener: () => {},
     },
     openScreen: shared.open,
+    createAndroidApp: isApp ? async () => ({ ...fakeServices({ android: {} }).services.android!, openScreen: shared.open }) : undefined,
   })
   running.push(services)
   for (const winner of winnersOf(mine)) services.recorder.record({ winner, playerPair: false, bankerPair: false })
@@ -174,4 +176,34 @@ it('화면 공유가 끝나면 이유를 알리고 처음 단계로 돌아간다
   act(() => shared.end('user'))
   expect(screen.getByRole('alert').textContent).toContain('화면 공유가 끝났어요.')
   expect(await press('화면 선택')).toBeTruthy()
+})
+
+describe('안드로이드', () => {
+  it('앱이 화면을 가리는 동안에는 라이브 앱으로 보내고, 라이브 화면을 받은 뒤에는 앱에서도 맞추고 시작할 수 있다', async () => {
+    const { show, user, frames, shared, services, record } = await open('', true)
+    const cover = () => act(async () => shared.cover())
+    show()
+    await user.click(await press('화면 선택'))
+    // 첫 장면이 오기 전에도, 앱만 찍힌 장면이 온 뒤에도 같은 안내다.
+    expect(await press('라이브 앱으로 이동')).toBeTruthy()
+    await cover()
+    expect(await press('라이브 앱으로 이동')).toBeTruthy()
+    expect(shared.searches).toBe(0)
+
+    await frames('BPPB')
+    await user.click(await press('이 위치로 결과 확인'))
+    await frames('BPPB')
+    await user.click(await press('자동 기록 시작'))
+    expect(record()).toBe('BPPB')
+
+    // 기록하다가 앱을 열면 멈추고, 위치를 다시 맞추려면 라이브 화면부터 받아야 한다.
+    await cover()
+    expect(screen.getByRole('heading', { name: '잠시 멈췄어요' })).toBeTruthy()
+    await user.click(await press('위치 다시 맞추기'))
+    await cover()
+    expect(await press('라이브 앱으로 이동')).toBeTruthy()
+    await frames('BPPB')
+    expect(await press('이 위치로 결과 확인')).toBeTruthy()
+    expect(services.capture.getSnapshot().state).toBe('calibrating')
+  })
 })

@@ -12,7 +12,7 @@ import { createApiClient } from '../sync/apiClient.ts'
 import { createSyncEngine } from '../sync/syncEngine.ts'
 import { createDeviceStatus, type DeviceEnvironment } from './deviceStatus.ts'
 import { createRecorder } from './recorder.ts'
-import type { Services } from './types.ts'
+import type { AndroidApp, Services, SettingsStore } from './types.ts'
 import { createWriterLock, type LockManagerLike, type WriterLockOptions } from './writerLock.ts'
 
 /** 지운 슈를 되돌릴 수 있는 시간. 되돌리기 알림도 이 값을 쓴다. */
@@ -30,6 +30,8 @@ export interface ServicesOptions {
   env?: DeviceEnvironment
   fetch?: typeof fetch
   openScreen?: OpenScreen
+  /** 안드로이드 앱에서만 준다. 알림에 쓸 언어를 설정에서 읽는다. */
+  createAndroidApp?: (settings: SettingsStore) => Promise<AndroidApp & { openScreen: OpenScreen }>
 }
 
 function browserSchedule(callback: () => void, ms: number): () => void {
@@ -88,7 +90,8 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
   const send: typeof fetch = options.fetch ?? ((input, init) => fetch(input, init))
   const calibrations = await createCalibrationStore({ db, now, newId, createChannel })
   const profiles = createProfileStore({ fetch: send })
-  const capture = createCaptureSession({ openScreen: options.openScreen ?? openBrowserScreen, recorder, device, calibrations, profiles, now, newId })
+  const android = (await options.createAndroidApp?.(settings)) ?? null
+  const capture = createCaptureSession({ openScreen: android?.openScreen ?? options.openScreen ?? openBrowserScreen, recorder, device, calibrations, profiles, now, newId })
 
   const api = createApiClient(send)
   const isVisible = () => globalThis.document?.visibilityState !== 'hidden'
@@ -119,6 +122,7 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
     capture,
     calibrations,
     profiles,
+    android,
     async clearDevice() {
       // 자동 기록 중이면 지운 뒤에 화면의 판이 다시 들어온다.
       capture.stop()

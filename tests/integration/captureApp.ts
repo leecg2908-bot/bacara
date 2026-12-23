@@ -12,6 +12,7 @@ import { ServicesContext } from '../../apps/web/src/app/ServicesContext.ts'
 import { boardOf, createFakeScreen } from '../../apps/web/src/capture/testing/fakeScreen.ts'
 import { createServices } from '../../apps/web/src/state/createServices.ts'
 import { createFakeChannels, createFakeLocks } from '../../apps/web/src/state/testing/fakes.ts'
+import { fakeServices, type FakeAndroid } from '../../apps/web/src/testing/fakeServices.ts'
 import { toCode, winnersOf } from '../../packages/vision/src/testing/index.ts'
 
 const running: { dispose(): void }[] = []
@@ -30,7 +31,7 @@ export function useCaptureApp() {
 }
 
 /** mine은 연결하기 전에 손으로 입력해 둔 판 */
-export async function openApp(path: string, { mine = '', canCapture = true } = {}) {
+export async function openApp(path: string, { mine = '', canCapture = true, android }: { mine?: string; canCapture?: boolean; android?: FakeAndroid } = {}) {
   const shared = createFakeScreen()
   const services = await createServices({
     dbName: 'verify-capture',
@@ -46,6 +47,7 @@ export async function openApp(path: string, { mine = '', canCapture = true } = {
       removeEventListener: () => {},
     },
     openScreen: shared.open,
+    createAndroidApp: android && (async () => ({ ...fakeServices({ android }).services.android!, openScreen: shared.open })),
   })
   running.push(services)
   await services.settings.update({ onboardingAcceptedAt: 1 })

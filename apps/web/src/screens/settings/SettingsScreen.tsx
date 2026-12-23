@@ -61,7 +61,7 @@ export function SettingsScreen() {
 
         <DataSection />
 
-        <nav className="panel settings-section" aria-label={words.links}>
+        <nav className="panel settings-section" aria-label={features.account ? words.links : words.guide}>
           <ul className="settings-links">
             {features.account && (
               <li>

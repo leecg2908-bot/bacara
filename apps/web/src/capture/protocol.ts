@@ -12,12 +12,22 @@ export interface ReadTarget {
 }
 
 export interface ScreenReading {
-  sourceSize: { width: number; height: number }
+  /** 공유한 화면의 크기. 안드로이드에서 우리 앱만 찍힌 장면으로는 알 수 없어 null */
+  sourceSize: { width: number; height: number } | null
   /** keepsFrame일 때만 확인한다. */
   isBlack: boolean
-  /** 영역이 없거나 화면이 오지 않으면 null */
+  /** 영역이 없거나, 화면이 오지 않거나, 우리 창이 로드 판을 가리면 null */
   board: BoardSnapshot | null
+  /** 우리 앱이나 떠 있는 창이 로드 판을 가렸다. 안드로이드에만 있다. */
+  isCovered: boolean
   turn: number
+}
+
+/** 화면에서 찾은 로드 판 */
+export interface FoundPanel {
+  region: Region
+  /** 찾은 장면의 크기. 답을 기다리는 사이에 화면 크기가 바뀔 수 있다. */
+  sourceSize: { width: number; height: number }
 }
 
 export type ToWorker =
@@ -25,6 +35,8 @@ export type ToWorker =
   /** 대체 방식. grab을 받을 때마다 bitmap을 하나씩 보낸다. */
   | { type: 'pictures' }
   | { type: 'bitmap'; bitmap: ImageBitmap }
+  /** 안드로이드 앱. 장면은 Worker가 앱에서 직접 받고, 영역을 맞추는 동안 preview에 그린다. */
+  | { type: 'native'; preview: OffscreenCanvas }
   | { type: 'read'; target: ReadTarget }
   | { type: 'locate'; id: number; profileId: string; near?: Region }
   /** 창을 최소화하는 등 브라우저가 영상을 보내지 않는 동안 */
@@ -32,7 +44,7 @@ export type ToWorker =
 
 export type FromWorker =
   | { type: 'reading'; reading: ScreenReading }
-  | { type: 'located'; id: number; region: Region | null }
+  | { type: 'located'; id: number; found: FoundPanel | null }
   | { type: 'grab' }
   | { type: 'ended' }
   | { type: 'error' }

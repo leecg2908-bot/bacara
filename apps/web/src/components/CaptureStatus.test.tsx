@@ -23,3 +23,16 @@ it.each([
   expect(container.textContent).toBe(text)
   expect(container.querySelector('svg')?.innerHTML).not.toBe('')
 })
+
+it('로드 판이 가려지면 자동 기록 중이라고 하지 않는다. 확인할 것이 있으면 그것이 먼저다', () => {
+  const show = (state: 'tracking' | 'hold') => {
+    const { container } = render(
+      <ServicesContext value={fakeServices().services}>
+        <CaptureStatus state={state} isPaused />
+      </ServicesContext>,
+    )
+    return container.textContent
+  }
+  expect(show('tracking')).toBe('잠시 멈췄어요')
+  expect(show('hold')).toBe('확인이 필요해요')
+})

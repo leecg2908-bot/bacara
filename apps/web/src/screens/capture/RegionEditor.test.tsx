@@ -151,6 +151,68 @@ describe('손잡이', () => {
   })
 })
 
+describe('화살표 버튼', () => {
+  const press = async (user: ReturnType<typeof userEvent.setup>, ...names: string[]) => {
+    for (const name of names) await user.click(button(new RegExp(`^${name}`)))
+  }
+  const target = () => screen.getByRole('group').getAttribute('aria-label')
+
+  it('손잡이를 끌지 않고 눌러 고른 뒤 버튼으로 1px씩 옮긴다', async () => {
+    const { user, edges } = show()
+    await user.click(bottomRight())
+    expect(target()).toBe('오른쪽 아래 모서리')
+    expect(bottomRight().getAttribute('aria-pressed')).toBe('true')
+    expect(topLeft().getAttribute('aria-pressed')).toBe('false')
+    expect(edges()).toEqual([320, 360, 960, 540])
+    await press(user, '오른쪽으로', '아래로', '아래로')
+    expect(edges()).toEqual([320, 360, 961, 542])
+    await press(user, '왼쪽으로', '위로')
+    expect(edges()).toEqual([320, 360, 960, 541])
+  })
+
+  it('처음에는 왼쪽 위 모서리를 옮기고, 가운데를 누르면 통째로 옮긴다', async () => {
+    const { user, edges } = show()
+    expect(target()).toBe('왼쪽 위 모서리')
+    await press(user, '왼쪽으로')
+    expect(edges()).toEqual([319, 360, 960, 540])
+    await user.click(whole())
+    await press(user, '아래로')
+    expect(edges()).toEqual([319, 361, 960, 541])
+  })
+
+  it('눌러도 초점을 받지 않는 브라우저에서도 누른 손잡이를 고른다', () => {
+    show()
+    fireEvent.pointerDown(bottomRight(), { pointerId: 1, button: 0 })
+    fireEvent.pointerUp(bottomRight(), { pointerId: 1 })
+    expect(target()).toBe('오른쪽 아래 모서리')
+  })
+
+  it('10px씩을 켜면 한 번에 10px 옮긴다', async () => {
+    const { user, edges } = show()
+    const big = button('10px씩')
+    expect(big.getAttribute('aria-pressed')).toBe('false')
+    await user.click(big)
+    expect(big.getAttribute('aria-pressed')).toBe('true')
+    await press(user, '왼쪽으로', '위로')
+    expect(edges()).toEqual([310, 350, 960, 540])
+    await user.click(big)
+    await press(user, '위로')
+    expect(edges()).toEqual([310, 349, 960, 540])
+  })
+
+  it('버튼의 이름에 지금 위치가 있어 화면을 보지 않아도 옮긴 것을 안다', async () => {
+    const { user } = show()
+    await press(user, '오른쪽으로')
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('오른쪽으로, 가로 321px, 세로 360px')
+  })
+
+  it('Tab으로 손잡이에 가도 그 손잡이를 고른 것이다', () => {
+    show()
+    act(() => bottomRight().focus())
+    expect(target()).toBe('오른쪽 아래 모서리')
+  })
+})
+
 describe('자동으로 맞추기', () => {
   it('찾는 동안 다시 누를 수 없고 결과를 알린다', async () => {
     const { user, services } = show()
@@ -192,6 +254,18 @@ describe('자동으로 맞추기', () => {
     expect(screen.getByRole('status').textContent).toBe('로드 판을 찾아서 맞췄어요')
     topLeft().focus()
     await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('status').textContent).toBe('')
+  })
+
+  it('찾는 사이에 직접 옮기면 찾지 못했다고 하지 않는다', async () => {
+    const { user, services } = show()
+    let finish: (found: boolean) => void = () => {}
+    services.capture.locate = () => new Promise<boolean>((resolve) => (finish = resolve))
+    await user.click(button('자동으로 맞추기'))
+    topLeft().focus()
+    await user.keyboard('{ArrowRight}')
+    expect(button('자동으로 맞추기').disabled).toBe(false)
+    await act(async () => finish(false))
     expect(screen.getByRole('status').textContent).toBe('')
   })
 

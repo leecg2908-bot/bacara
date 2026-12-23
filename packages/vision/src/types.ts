@@ -9,7 +9,8 @@ export interface FrameImage {
   readonly data: Uint8ClampedArray
 }
 
-export type FrameEndReason = 'user' | 'system' | 'error'
+/** locked: 휴대폰 화면을 잠갔다. 안드로이드에만 있다. */
+export type FrameEndReason = 'user' | 'system' | 'error' | 'locked'
 
 /** 화면이나 로드 판에 대한 비율. 0~1 */
 export interface Region {
@@ -136,7 +137,11 @@ export interface CaptureSession<Preview = unknown> {
   sourceSize?: { width: number; height: number }
   /** 지금 읽는 로드 판의 위치 */
   region?: Region
+  /** region을 사용자가 직접 맞췄다. */
+  isHandPlaced: boolean
   isBlack: boolean
+  /** 우리 앱이나 떠 있는 창이 로드 판을 가려 읽지 않는 중. 안드로이드에만 있다. */
+  isCovered: boolean
   board?: BoardSnapshot
   /** 화면에 맞는 판 순서. 둘 이상이면 사용자가 고른다. */
   candidates: Winner[][]

@@ -138,6 +138,21 @@ describe('필수 고지', () => {
     expect(details.open).toBe(true)
   })
 
+  it('안드로이드 앱에서는 앱에만 들어가는 라이브러리의 목록과 원문도 보여 준다', async () => {
+    render(
+      <ServicesContext value={fakeServices({ android: {} }).services}>
+        <AboutScreen document="guide" />
+      </ServicesContext>,
+    )
+    await screen.findByText('Capacitor (MIT)')
+    for (const name of ['capacitor', 'android-libraries', 'apache-2.0']) expect(main().textContent, name).toContain(license(name).trim())
+  })
+
+  it('브라우저에서는 안드로이드 라이브러리를 보이지 않는다', () => {
+    show()
+    expect(screen.queryByText(/Capacitor|AndroidX/)).toBeNull()
+  })
+
   it('지어낸 상담 기관이나 외부 링크가 없다', () => {
     show()
     expect(document.querySelector('a[target="_blank"], a[href^="http"], a[href^="tel:"]')).toBeNull()

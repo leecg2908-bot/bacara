@@ -13,7 +13,7 @@ afterEach(cleanup)
 
 function open(options: Parameters<typeof fakeServices>[0] = {}, isOpen = false) {
   const { screen: shared, ...fake } = fakeServices({ shoes: [shoeOf('BP')], ...options })
-  const floating = { isOpen, open: vi.fn(), close: vi.fn() }
+  const floating = { isOpen, open: vi.fn(), close: vi.fn(), showApp: vi.fn() }
   render(
     <ServicesContext value={fake.services}>
       <ToastProvider>

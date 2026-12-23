@@ -32,3 +32,18 @@ it('처음 여는 화면은 불러온 뒤에 본문으로 초점을 옮기고, �
     expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0)
   }
 })
+
+it('안드로이드 앱에서는 뒤로 가면 같은 화면이 창으로 바뀌고, 브라우저의 떠 있는 창은 열지 않는다', async () => {
+  const user = userEvent.setup()
+  const requestWindow = vi.fn(async () => window)
+  window.documentPictureInPicture = { requestWindow }
+  render(
+    <ServicesContext value={fakeServices({ android: {} }).services}>
+      <App />
+    </ServicesContext>,
+  )
+  await user.click(screen.getByRole('button', { name: '떠 있는 창 열기' }))
+  expect(screen.getByRole('dialog', { name: '떠 있는 창' })).toBeTruthy()
+  expect(requestWindow).not.toHaveBeenCalled()
+  Reflect.deleteProperty(window, 'documentPictureInPicture')
+})

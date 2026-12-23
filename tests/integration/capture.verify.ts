@@ -14,15 +14,18 @@ const onBoard = async () => {
 
 describe('Field Coverage', () => {
   it('capture_session', async () => {
-    expect(needs('capture_session')).toEqual(['state', 'profileId', 'preview', 'isBlack', 'board', 'candidates', 'minConfidence', 'relation'])
+    // 멈추거나 끊긴 이유와 읽지 못한 이유는 그 상태가 되어야 생긴다.
+    const reasons = ['lostReason', 'holdReason', 'problem']
+    const always = ['state', 'profileId', 'preview', 'sourceSize', 'region', 'isBlack', 'isCovered', 'board', 'candidates', 'minConfidence', 'relation']
+    expect(needs('capture_session').toSorted()).toEqual([...always, ...reasons].toSorted())
     const { services, user, frames } = await openApp('/capture')
     await user.click(await press('화면 선택'))
     await frames('BPPB')
     await user.click(await press('이 위치로 결과 확인'))
     await frames('BPPB')
     const session = services.capture.getSnapshot()
-    for (const field of needs('capture_session')) expect(session).toHaveProperty(field)
-    expect(session).toMatchObject({ state: 'syncing', isBlack: false, minConfidence: 1, relation: 'continues' })
+    for (const field of always) expect(session).toHaveProperty(field)
+    expect(session).toMatchObject({ state: 'syncing', isBlack: false, isCovered: false, minConfidence: 1, relation: 'continues' })
     // 읽은 값이 그대로 화면에 나온다.
     expect(screen.getByText('화면에서 4판을 읽었어요')).toBeTruthy()
     expect(screen.getByRole('button', { name: '1열 1행 뱅커' })).toBeTruthy()
@@ -66,6 +69,29 @@ describe('Field Coverage', () => {
     await startRecording(app, 'BPPB')
     expect(app.recorded()).toBe('BPPB')
     expect(app.services.recorder.getSnapshot().shoe!.id).toBe(shoe!.id)
+  })
+})
+
+describe('안드로이드', () => {
+  it('android_permission → /: 권한을 거절해도 기록판에서 직접 입력할 수 있다', async () => {
+    const { user, recorded } = await openApp('/capture', { android: { canOverlay: false } })
+    await user.click(await screen.findByRole('link', { name: '직접 입력하기' }))
+    await onBoard()
+    await user.click(screen.getByRole('button', { name: '뱅커' }))
+    expect(recorded()).toBe('B')
+  })
+
+  it('active_panel → /: 기록판에서도 멈춘 것을 알린다', async () => {
+    const app = await openApp('/capture', { android: {} })
+    await startRecording(app, 'BPPB')
+    await act(async () => app.shared.cover())
+    expect(app.services.capture.getSnapshot().isCovered).toBe(true)
+    await app.user.click(await screen.findByRole('link', { name: '기록판으로' }))
+    await onBoard()
+    const bar = within(screen.getByRole('region', { name: '자동 인식' }))
+    expect(bar.getByText('잠시 멈췄어요')).toBeTruthy()
+    await app.user.click(bar.getByRole('button', { name: '라이브 앱으로' }))
+    expect(app.services.android!.isFloating.getSnapshot()).toBe(true)
   })
 })
 

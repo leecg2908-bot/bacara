@@ -175,6 +175,21 @@
   flex-basis: 12rem;
 }
 
+/* 앱을 보는 동안의 안내는 길다. 휴대폰에서 로드를 밀어내지 않게 상태에 이어서 쓴다. */
+.capture-bar-away .capture-bar-status {
+  display: block;
+}
+
+.capture-bar-away .capture-status {
+  vertical-align: bottom;
+}
+
+.capture-bar-away p {
+  display: inline;
+  margin-inline-start: var(--space-2);
+  font: var(--label);
+}
+
 .capture-bar-hold {
   border-color: var(--warn);
   background: var(--warn);

@@ -55,9 +55,9 @@
   text-align: start;
 }
 
-/* 옆에 들어갈 자리가 모자라면 이름을 번호 아래로 내린다. */
+/* 옆에 들어갈 자리가 모자라면 이름을 번호 아래로 내린다. 안드로이드의 글자 크기 설정은 em과 rem은 두고 lh만 키운다. */
 .capture-step > :last-child {
-  flex: 1 1 4.5em;
+  flex: 1 1 2.6lh;
   align-self: center;
 }
 
@@ -87,8 +87,8 @@ button.capture-step:hover:not(:disabled) {
   display: grid;
   flex: none;
   place-items: center;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: max(1.5rem, 1lh + 2px);
+  height: max(1.5rem, 1lh + 2px);
   border: 1px solid currentcolor;
   border-radius: 50%;
 }

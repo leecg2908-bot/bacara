@@ -43,11 +43,12 @@ function addStylesheet(href: string) {
 }
 
 function Controls() {
-  const { isOpen, open, close } = useFloating()
+  const { isOpen, open, close, showApp } = useFloating()
   return (
     <>
       <button onClick={open}>열기</button>
       <button onClick={close}>닫기</button>
+      <button onClick={showApp}>본 창으로</button>
       <p>{isOpen ? '열려 있음' : '닫혀 있음'}</p>
     </>
   )
@@ -123,6 +124,14 @@ describe('열고 닫기', () => {
     await press('닫기')
     expect(target.close).toHaveBeenCalled()
     expect(screen.getByText('닫혀 있음')).toBeTruthy()
+  })
+
+  it('기록판이 있는 본 창을 앞으로 가져온다', async () => {
+    const focus = vi.spyOn(window, 'focus').mockImplementation(() => {})
+    show(async () => fakeWindow())
+    await press('본 창으로')
+    expect(focus).toHaveBeenCalledOnce()
+    focus.mockRestore()
   })
 
   it('앱이 사라지면 창도 닫는다', async () => {

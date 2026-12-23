@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ServicesContext } from '../../app/ServicesContext.ts'
+import { ToastProvider } from '../../layout/Toast.tsx'
 import { ShoeDetailScreen } from '../../screens/shoes/ShoeDetailScreen.tsx'
 import { fakeServices, shoeOf } from '../../testing/fakeServices.ts'
 import type { Demo } from '../DemoScreen.tsx'
@@ -15,7 +16,9 @@ function DetailDemo({ state }: { state: 'loading' | 'normal' | 'missing' }) {
   })
   return (
     <ServicesContext value={services}>
-      <ShoeDetailScreen shoeId={ID} />
+      <ToastProvider>
+        <ShoeDetailScreen shoeId={ID} />
+      </ToastProvider>
     </ServicesContext>
   )
 }

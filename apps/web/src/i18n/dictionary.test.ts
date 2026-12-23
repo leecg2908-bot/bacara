@@ -26,6 +26,11 @@ describe('사전', () => {
     }
   })
 
+  it.each([['ko', 'values-ko'], ['en', 'values'], ['zh-Hans', 'values-b+zh+Hans']] as const)('%s의 앱 이름은 안드로이드의 설정에 나오는 이름과 같다', (locale, folder) => {
+    const strings = readFileSync(join(import.meta.dirname, '../../../android/app/src/main/res', folder, 'strings.xml'), 'utf8')
+    expect(strings).toContain(`<string name="app_name">${dictionaries[locale].common.appName}</string>`)
+  })
+
   it('번역하지 않고 남겨 둔 문구가 없다', () => {
     for (const [key, text] of flatten(dictionaries.en)) expect(text, key).not.toMatch(/[가-힣]/)
     for (const [key, text] of flatten(dictionaries['zh-Hans'])) expect(text, key).not.toMatch(/[가-힣]/)

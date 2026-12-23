@@ -6,7 +6,8 @@
   width: min(100%, 70dvh * var(--ratio));
   aspect-ratio: var(--ratio);
   margin: 0 auto;
-  overflow: hidden;
+  /* hidden이면 크게 볼 때 상자 안이 스크롤되어 그림과 손잡이가 밀린다. */
+  overflow: clip;
   background: var(--surface);
 }
 
@@ -180,4 +181,60 @@
 
 .region-corner[data-corner='bottomLeft'] {
   rotate: 270deg;
+}
+
+/* 화살표 버튼으로 옮길 손잡이. 색이 아니라 굵기로 나타낸다. */
+.region-corner[data-selected] .region-under {
+  stroke-width: 9;
+}
+
+.region-corner[data-selected] .region-line {
+  stroke-width: 6;
+}
+
+.region-handle[data-handle='move'][aria-pressed='true'] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -7px;
+}
+
+/* 글자 한 줄과 버튼 한 줄. 로드 판을 찾은 뒤에 버튼이 나타나도 그림이 밀리지 않게 한다. */
+.region-pad-space {
+  min-height: calc(1lh + var(--space-2) + var(--touch));
+}
+
+.region-pad {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.region-pad > span {
+  flex: 1 0 100%;
+}
+
+.region-arrow {
+  width: var(--touch);
+  padding: 0;
+}
+
+.region-arrow svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.region-pad .button {
+  /* 320px에서도 한 줄에 들어간다. */
+  padding-inline: var(--space-2);
+  touch-action: manipulation;
+}
+
+.region-pad .button[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }

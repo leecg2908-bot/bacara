@@ -7,11 +7,11 @@ screen:
   route: /capture
   layout: main-sidebar
   auth: false
-  phase: P3                 # 안드로이드는 P4
+  phase: P3                 # phase가 P4인 컴포넌트는 안드로이드 앱에만 있다
 
 data_requirements:
   - resource: capture_session
-    needs: [state, profileId, preview, isBlack, board, candidates, minConfidence, relation]
+    needs: [state, lostReason, holdReason, profileId, preview, sourceSize, region, isBlack, isCovered, board, candidates, problem, minConfidence, relation]
   - resource: screen_profiles
     needs: [id, name, status, readTarget, columns, enabled]
   - resource: calibrations
@@ -31,14 +31,33 @@ components:
     events:
       - { on: click:done_step, do: 끝낸 단계로 돌아가기 }
 
+  - id: android_permission
+    type: section
+    position: main
+    phase: P4
+    function: 다른 앱 위에 표시하는 권한이 없으면 화면 선택보다 먼저 두 권한이 필요한 이유를 설명. 연결한 뒤에 권한이 꺼지면 지금 연결은 두고 다음 연결에서 다시 설명
+    data_source: { resource: device_status }
+    events:
+      - { on: click:open_settings, do: 시스템의 권한 설정 열기. 켜고 돌아오면 화면 선택으로 넘어감 }
+      - { on: click:manual, do: 기록판으로 이동. 권한 없이 직접 입력 }
+
   - id: screen_picker
     type: section
     position: main
-    function: 화면 선택 버튼과 "화면은 이 기기에서만 읽고 저장하지 않아요" 안내. 안드로이드는 권한이 필요한 이유를 먼저 설명
+    function: 화면 선택 버튼과 "화면은 이 기기에서만 읽고 저장하지 않아요" 안내. 안드로이드에서는 앱 하나만 공유하기를 권함
     data_source: { resource: device_status }
     events:
       - { on: click:select_screen, do: 브라우저나 안드로이드의 시스템 동의 창 열기 }
       - { on: cancel:system_prompt, do: 기록판으로 돌아가고 수동 입력 안내 }
+
+  - id: go_live
+    type: section
+    position: main
+    phase: P4
+    function: 화면을 골랐지만 라이브 화면을 아직 읽지 못했으면(첫 장면 전이거나 앱이 화면을 가림) 영역 맞추기 대신 라이브 앱으로 가라고 안내. 스스로 떠나지 않음
+    data_source: { resource: capture_session }
+    events:
+      - { on: click:go_live, do: 앱을 뒤로 보내고 떠 있는 창 띄우기 }
 
   - id: unsupported_notice
     type: alert
@@ -64,6 +83,8 @@ components:
     events:
       - { on: drag:corner, do: 영역을 바꾸고 바로 다시 읽기 }
       - { on: key:arrow, do: 1px 이동. Shift와 함께 누르면 10px }
+      - { on: click:corner, do: 화살표 버튼으로 옮길 손잡이 고르기 }
+      - { on: click:arrow, do: 고른 손잡이를 1px 이동. 10px씩을 켜면 10px }
       - { on: click:confirm_region, do: 영역 저장 후 결과 확인 단계로 이동 }
 
   - id: board_review
@@ -86,9 +107,22 @@ components:
       - { on: click:start_new_shoe, do: 현재 슈를 닫고 읽은 판으로 새 슈 시작 }
       - { on: click:replace_current, do: "replaceAll 명령으로 현재 슈의 판 교체. 되돌리기 가능" }
 
+  - id: active_panel
+    type: section
+    position: main
+    function: 자동 기록 중인 상태와 할 수 있는 일. 안드로이드에서 앱이 라이브 화면을 가려 멈췄으면 라이브 앱으로 돌아가라고 안내
+    data_source: { resource: capture_session }
+    events:
+      - { on: click:back, do: 기록판으로 이동 }
+      - { on: click:go_live, do: 앱을 뒤로 보내고 떠 있는 창 띄우기. 안드로이드에서 멈췄을 때만 }
+      - { on: click:adjust_again, do: 위치 맞추기 단계로 돌아가기 }
+      - { on: click:stop, do: 자동 인식 끄기 }
+
 connections:
   navigations:
     - { from: start_panel, to: / }
+    - { from: android_permission, to: / }
+    - { from: active_panel, to: / }
     - { from: unsupported_notice, to: / }
     - { from: screen_picker, to: / }
   shared_components: [legal_footer]
@@ -129,9 +163,26 @@ tests:
     then:
       - 저장된 영역을 적용하고 결과 확인 단계부터 시작
 
+  - name: 안드로이드에서 권한을 거절
+    covers: [US-04]
+    phase: P4
+    when: 다른 앱 위에 표시하는 권한을 켜지 않고 돌아옴
+    then:
+      - "\"허용하지 않아도 결과를 직접 입력할 수 있어요\" 표시"
+      - 다시 시도할 수 있고, 직접 입력하기를 누르면 기록판으로 이동
+
+  - name: 안드로이드에서 처음 연결
+    covers: [US-04]
+    phase: P4
+    when: 화면 전체를 고른 뒤 앱이 앞에 있음
+    then:
+      - 영역 맞추기 대신 라이브 앱으로 이동하라고 안내
+      - 라이브 화면을 받은 뒤 앱으로 돌아오면 마지막 라이브 화면으로 위치를 맞춤
+
 notes:
   - 대로를 읽고 집계와 중국점으로 검산한다 (02-trd.md 6.3).
   - 이미 왼쪽 열이 밀려난 화면에 처음 연결하면 순서를 복원할 수 없다. 다음 슈부터 연결하도록 안내한다.
   - 화면 선택 허용은 저장되지 않아 매번 다시 받아야 한다.
-  - 모서리 손잡이는 44×44px 이상이다.
+  - 모서리 손잡이는 44×44px 이상이다. 끌지 않고 누르기만으로도 옮길 수 있다.
+  - 휴대폰을 잠가서 끊겼으면 이유를 보여 주고 화면 선택부터 다시 한다.
   - 이 화면을 벗어나면 미리보기를 해제한다. 자동 기록 중인 캡처는 유지하고, 맞추던 중이면 연결을 끝내고 알린다.

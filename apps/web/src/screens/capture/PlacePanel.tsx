@@ -6,31 +6,42 @@ import { useI18n } from '../../i18n/useI18n.ts'
 export function PlacePanel() {
   const { t, format } = useI18n()
   const words = t.capture.place
-  const { capture } = useServices()
-  const { region, board, candidates, problem } = useCapture()
+  const { capture, android } = useServices()
+  const { region, board, candidates, problem, isCovered } = useCapture()
   const id = useId()
   const counts = board?.counts
   return (
     <section className="panel capture-section" aria-labelledby={id}>
       <h2 id={id}>{words.title}</h2>
       <p>{words.body}</p>
-      <p className="muted">{words.keys}</p>
+      <p className="muted">{android ? t.android.place.keys : words.keys}</p>
       <div className="capture-reading">
         <h3>{words.reading}</h3>
         {/* 0.5초마다 새로 읽지만 문구가 같으면 글자가 바뀌지 않아 화면 낭독기가 되풀이하지 않는다. */}
         <div aria-live="polite">
-          {counts && (
-            <p>
-              {format(t.board.count, { count: counts.total })} · <CountsText counts={counts} />
-            </p>
+          {isCovered ? (
+            <p>{t.android.place.covered}</p>
+          ) : (
+            <>
+              {counts && (
+                <p>
+                  {format(t.board.count, { count: counts.total })} · <CountsText counts={counts} />
+                </p>
+              )}
+              <p>{problem ? t.capture.problem[problem] : candidates.length > 0 && words.readable}</p>
+            </>
           )}
-          <p>{problem ? t.capture.problem[problem] : candidates.length > 0 && words.readable}</p>
         </div>
       </div>
       <div className="capture-actions">
         <button type="button" className="button button-primary" disabled={!region} onClick={() => capture.confirmRegion()}>
           {words.confirm}
         </button>
+        {android && isCovered && (
+          <button type="button" className="button" onClick={android.leave}>
+            {t.android.live.go}
+          </button>
+        )}
       </div>
     </section>
   )

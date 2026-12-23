@@ -13,7 +13,7 @@ export interface FakeCaptureOptions {
 
 type Store = <T>(initial: T) => Readable<T> & { set(value: T): void }
 
-const IDLE: FakeSession = { state: 'idle', isBlack: false, candidates: [], diff: [], shouldRealign: false }
+const IDLE: FakeSession = { state: 'idle', isHandPlaced: false, isBlack: false, isCovered: false, candidates: [], diff: [], shouldRealign: false }
 
 export function fakeCapture(options: FakeCaptureOptions, store: Store) {
   const session = store<FakeSession>({ ...IDLE, ...options.capture })
@@ -35,7 +35,7 @@ export function fakeCapture(options: FakeCaptureOptions, store: Store) {
       return 'started'
     },
     setProfile: (profileId) => patch({ profileId }),
-    setRegion: (region) => patch({ region }),
+    setRegion: (region) => patch({ region, isHandPlaced: true }),
     locate: async () => true,
     confirmRegion: () => patch({ state: 'syncing' }),
     adjustRegion: () => patch({ state: 'calibrating', holdReason: undefined, diff: [] }),

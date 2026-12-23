@@ -31,7 +31,7 @@ export function CaptureSection() {
 function SavedAreas() {
   const { t, format, dateTime } = useI18n()
   const words = t.settings
-  const { calibrations, profiles: profileStore } = useServices()
+  const { android, calibrations, profiles: profileStore } = useServices()
   const areas = useReadable(calibrations)
   const profiles = useReadable(profileStore)
   const toast = useToast()
@@ -40,7 +40,7 @@ function SavedAreas() {
   const id = useId()
 
   const restore = (area: Calibration) => {
-    void calibrations.save(area).catch(() => toast.show({ message: words.areaRestoreFailed }))
+    void calibrations.save(area).catch(() => toast.show({ message: (android ? t.android : words).areaRestoreFailed }))
     // 누른 되돌리기 버튼이 사라진다. 그사이 화면을 옮겼으면 그 화면의 본문으로 간다.
     const target = title.current ?? document.getElementById('content')
     target?.focus()

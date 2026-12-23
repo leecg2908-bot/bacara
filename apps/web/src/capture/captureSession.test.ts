@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createServices, type ServicesOptions } from '../state/createServices.ts'
 import { createFakeChannels, createFakeLocks, createIds, createManualTimer, until } from '../state/testing/fakes.ts'
 import { createCaptureSession } from './captureSession.ts'
-import { LOCATED, PROFILE_ID, boardOf, createFakeScreen, type Shown } from './testing/fakeScreen.ts'
+import { COVERED, LOCATED, PROFILE_ID, boardOf, createFakeScreen, type Shown } from './testing/fakeScreen.ts'
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -96,7 +96,7 @@ describe('화면 선택', () => {
     expect(await capture.selectScreen(PROFILE_ID)).toBe('blocked')
     screen.refuse = new DOMException('broken', 'NotReadableError')
     expect(await capture.selectScreen(PROFILE_ID)).toBe('failed')
-    expect(session()).toEqual({ state: 'idle', isBlack: false, candidates: [], diff: [], shouldRealign: false })
+    expect(session()).toEqual({ state: 'idle', isHandPlaced: false, isBlack: false, isCovered: false, candidates: [], diff: [], shouldRealign: false })
   })
 
   it('고르면 로드 판을 찾아 맞추고 읽은 값을 보여 준다. 기록은 바뀌지 않는다', async () => {
@@ -192,6 +192,28 @@ describe('영역 맞추기', () => {
     expect(session().region).toEqual(LOCATED)
   })
 
+  it('찾는 사이에 영역을 옮겼으면 늦게 온 답으로 덮지 않는다', async () => {
+    const { capture, share, screen, session } = await setup()
+    await share('BPP')
+    let answer: (region: Region) => void = () => {}
+    screen.located = new Promise<Region>((resolve) => {
+      answer = resolve
+    })
+    const searching = capture.locate()
+    const moved = { ...LOCATED, x: 0.3 }
+    capture.setRegion(moved)
+    answer({ ...LOCATED, x: 0.1 })
+    expect(await searching).toBe(false)
+    expect(session().region).toEqual(moved)
+  })
+
+  it('두 번 찾는 중이면 늦게 온 답도 찾은 것으로 알린다', async () => {
+    const { capture, share, screen } = await setup()
+    await share('BPP')
+    screen.located = { ...LOCATED, x: 0.1 }
+    expect(await Promise.all([capture.locate(), capture.locate()])).toEqual([true, true])
+  })
+
   it('공유하는 창의 크기가 바뀌면 로드 판을 다시 찾는다', async () => {
     const { capture, share, show, screen, session } = await setup()
     await share('BPP')
@@ -207,6 +229,35 @@ describe('영역 맞추기', () => {
     screen.located = null
     show('BPP', 2)
     expect(session()).toMatchObject({ state: 'syncing', region: moved, sourceSize: screen.size })
+  })
+
+  it('창의 크기가 잇달아 바뀌면 바뀔 때마다 바로 찾고, 찾지 못한 크기는 5초마다 다시 찾는다', async () => {
+    const { share, play, screen, session } = await setup()
+    await share('BPP')
+    for (const width of [1400, 1300, 1200]) {
+      screen.size = { width, height: 900 }
+      screen.located = { ...LOCATED, x: width / 10_000 }
+      await play('BPP', 0.5)
+      expect(session().region).toEqual(screen.located)
+    }
+    screen.size = { width: 1100, height: 900 }
+    screen.located = null
+    const { searches } = screen
+    await play('BPP', 9)
+    expect(screen.searches).toBe(searches + 2)
+  })
+
+  it('사용자가 직접 맞춘 자리인지 알린다', async () => {
+    const { capture, share, session, screen } = await setup()
+    await share('BPP')
+    expect(session().isHandPlaced).toBe(false)
+    capture.setRegion({ ...LOCATED, y: 0.4 })
+    expect(session().isHandPlaced).toBe(true)
+    capture.confirmRegion()
+    capture.adjustRegion()
+    expect(session()).toMatchObject({ state: 'calibrating', isHandPlaced: true })
+    expect(await capture.locate()).toBe(true)
+    expect(session()).toMatchObject({ region: screen.located, isHandPlaced: false })
   })
 
   it('검은 화면이 이어지면 알리고 결과 확인으로 넘어가지 않는다', async () => {
@@ -939,22 +990,372 @@ describe('화면을 읽지 못할 때', () => {
   })
 })
 
+describe('안드로이드에서 앱이나 떠 있는 창이 로드 판을 가릴 때', () => {
+  /** 0.5초마다 앱만 찍힌 장면을 보낸다. */
+  const cover = ({ screen, clock }: Pick<Awaited<ReturnType<typeof setup>>, 'screen' | 'clock'>, seconds: number) => {
+    for (let count = 0; count < seconds * 2; count += 1) {
+      clock.t += 500
+      screen.cover()
+    }
+  }
+
+  it('가려진 동안에는 기록도 확인 요청도 하지 않고, 비켜나면 이어서 기록한다', async () => {
+    const app = await setup()
+    await app.track(SAMPLE)
+    cover(app, 90)
+    expect(app.session()).toMatchObject({ state: 'tracking', isCovered: true })
+    expect(app.screen.searches).toBe(1)
+    app.show(`${SAMPLE}B`, 1)
+    expect(app.session().isCovered).toBe(false)
+    expect(app.record()).toBe(SAMPLE)
+    app.show(`${SAMPLE}B`, 0.5)
+    expect(app.record()).toBe(`${SAMPLE}B`)
+  })
+
+  it('가려지기 전에 읽던 결과와 그 뒤에 읽은 결과를 이어서 세지 않는다', async () => {
+    const app = await setup()
+    await app.track(SAMPLE)
+    app.show(`${SAMPLE}B`, 1)
+    cover(app, 0.5)
+    app.show(`${SAMPLE}B`, 1)
+    expect(app.record()).toBe(SAMPLE)
+    app.show(`${SAMPLE}B`, 0.5)
+    expect(app.record()).toBe(`${SAMPLE}B`)
+  })
+
+  it('확인 요청이 떠 있을 때 가려져도 요청은 그대로 둔다', async () => {
+    const app = await setup()
+    await app.track(SAMPLE)
+    app.show('PPPPPPPPBB', 7)
+    expect(app.session().state).toBe('hold')
+    cover(app, 40)
+    expect(app.session()).toMatchObject({ state: 'hold', isCovered: true })
+  })
+
+  it('앱을 보면서 화면과 같게 고치면 확인 요청을 거두고, 아직 다르면 그대로 둔다', async () => {
+    const app = await setup()
+    await app.track('BPP')
+    app.show('BBP', 7)
+    cover(app, 1)
+    const fix = (winner: Winner) => {
+      app.recorder.dispatch({ type: 'edit', roundId: app.rounds()[1]!.id, patch: { winner } })
+      cover(app, 1)
+    }
+    fix('tie')
+    expect(app.session().state).toBe('hold')
+    fix('banker')
+    expect(app.session()).toMatchObject({ state: 'tracking', isCovered: true, candidates: [], diff: [] })
+    app.show('BBPP')
+    expect(app.record()).toBe('BBPP')
+  })
+
+  it('화면을 고른 뒤 앱에 머무르면 라이브 화면이 보일 때까지 로드 판을 찾지 않는다', async () => {
+    const app = await setup()
+    expect(await app.capture.selectScreen(PROFILE_ID)).toBe('started')
+    cover(app, 10)
+    expect(app.session()).toMatchObject({ state: 'calibrating', isCovered: true })
+    expect(app.session().region).toBeUndefined()
+    expect(app.screen.searches).toBe(0)
+    app.show('BPP', 0.5)
+    await until(() => app.session().region !== undefined)
+    expect(app.session()).toMatchObject({ isCovered: false, region: LOCATED })
+  })
+
+  it('앱이 앞에 있는 채 시작하거나 위치를 다시 맞춰도 가려졌다는 표시가 끊기지 않는다', async () => {
+    const app = await setup()
+    await app.share('BPP')
+    app.capture.confirmRegion()
+    app.show('BPP')
+    cover(app, 0.5)
+    expect(await app.capture.confirmBoard(winnersOf('BPP'), 'continue')).toBeNull()
+    expect(app.session()).toMatchObject({ state: 'tracking', isCovered: true })
+    app.capture.adjustRegion()
+    expect(app.session()).toMatchObject({ state: 'calibrating', isCovered: true })
+  })
+
+  describe('화면을 돌리면', () => {
+    const TURNED: Region = { ...LOCATED, y: 0.1 }
+    /** 창은 돌리기 전의 자리를 덮고, 로드 판은 TURNED에 보인다. */
+    const after = (code: string) => (region: Region) => (region.y === TURNED.y ? boardOf(code) : COVERED)
+    const turn = ({ screen }: Pick<Awaited<ReturnType<typeof setup>>, 'screen'>, located: Region | null = TURNED) => {
+      screen.size = { width: 900, height: 1600 }
+      screen.located = located
+    }
+
+    it.each([SAMPLE, 'BPP'])('창이 앞 자리를 덮고 있어도 로드 판을 다시 찾아 이어서 기록한다 (%s)', async (code) => {
+      const app = await setup()
+      await app.track(code)
+      turn(app)
+      await app.play(after(`${code}B`), 12)
+      expect([app.record(), app.session().region, app.session().isCovered]).toEqual([`${code}B`, TURNED, false])
+    })
+
+    it.each([['BPP', ''], ['BPP', 'PPBB']])('기록(%s)과 이어지지 않는 옆 테이블(%s)로는 옮겨 가지 않고 확인을 요청한다', async (mine, other) => {
+      const app = await setup()
+      const told = vi.fn()
+      app.capture.onNewShoe(told)
+      await app.track(mine)
+      turn(app)
+      await app.play(after(other), 25)
+      expect([app.record(), app.session().state]).toEqual([mine, 'tracking'])
+      await app.play(after(other), 15)
+      expect([app.record(), app.session().state]).toEqual([mine, 'hold'])
+      expect(told).not.toHaveBeenCalled()
+    })
+
+    it.each([['', 'PB'], ['BP', 'BPPB'], ['BPPB', 'BPPBPBT'], ['BPPBPB', 'BPPBPBPPBBT']])(
+      '기록(%s)보다 여러 판 많으면(%s) 스스로 넣지 않고, 화면의 판을 보여 주며 확인을 요청한다',
+      async (mine, seen) => {
+        const app = await setup()
+        await app.track(mine)
+        turn(app)
+        await app.play(after(seen), 12)
+        expect(app.session()).toMatchObject({ state: 'hold', region: TURNED, candidates: [winnersOf(seen)] })
+        await app.play(after(`${seen}P`), 12)
+        expect(app.session()).toMatchObject({ state: 'hold', candidates: [winnersOf(`${seen}P`)] })
+        expect(app.record()).toBe(mine)
+
+        expect(await app.capture.resolveHold({ type: 'use-screen', winners: app.session().candidates[0]! })).toBeNull()
+        await app.play(after(`${seen}P`), 3)
+        expect([app.record(), app.session().state]).toEqual([`${seen}P`, 'tracking'])
+        // 확인한 뒤에는 앱을 보는 사이에 밀린 판도 스스로 넣는다.
+        cover(app, 60)
+        await app.play(after(`${seen}PBB`), 5)
+        expect([app.record(), app.session().state]).toEqual([`${seen}PBB`, 'tracking'])
+      },
+    )
+
+    it('30초 넘게 읽지 못한 뒤에 보여도 밀린 판을 보여 주며 묻고, 내 기록을 유지하면 위치를 맞추라고 권한다', async () => {
+      const app = await setup()
+      await app.track('BP')
+      turn(app, null)
+      await app.play(COVERED, 35)
+      expect(app.session()).toMatchObject({ state: 'hold', holdReason: 'low-confidence' })
+      app.screen.located = TURNED
+      await app.play(after('BPTP'), 10)
+      expect(app.session()).toMatchObject({ state: 'hold', holdReason: 'mismatch', candidates: [winnersOf('BPTP')], shouldRealign: false })
+      expect(await app.capture.resolveHold({ type: 'keep-mine' })).toBeNull()
+      await app.play(after('BPTP'), 10)
+      expect(app.session()).toMatchObject({ state: 'hold', candidates: [winnersOf('BPTP')], shouldRealign: true })
+      expect(app.record()).toBe('BP')
+    })
+
+    it.each(Array.from({ length: 10 }, (_, index) => index / 2))('새 판이 5초마다 나와서 읽어 보는 사이에 늘 바뀌어도 이어서 기록한다 (%s초)', async (early) => {
+      const app = await setup()
+      await app.track(SAMPLE)
+      turn(app)
+      const from = app.clock.t - early * 1000
+      const shown = () => `${SAMPLE}BPBPBPBP`.slice(0, SAMPLE.length + Math.floor((app.clock.t - from) / 5000))
+      await app.play((region) => (region.y === TURNED.y ? boardOf(shown()) : COVERED), 14)
+      expect([app.record().length >= shown().length - 1, app.session().state, app.session().region]).toEqual([true, 'tracking', TURNED])
+      expect(shown().startsWith(app.record())).toBe(true)
+    })
+
+    it.each([
+      ['BP', 'BPPB', 'mismatch'],
+      ['BPP', '', 'low-confidence'],
+      [SAMPLE, 'PBPBBPPBPB', 'low-confidence'],
+    ])('돌린 뒤에 옆 테이블이 옛 자리와 겹쳐 보여도 그쪽 판을 스스로 넣지 않는다 (%s, %s)', async (mine, other, reason) => {
+      const app = await setup()
+      await app.track(mine)
+      const near = { ...LOCATED, y: LOCATED.y + 0.02 }
+      turn(app, near)
+      await app.play((region) => (region.y === near.y ? boardOf(other) : COVERED), 40)
+      expect([app.record(), app.session().holdReason]).toEqual([mine, reason])
+    })
+
+    it('찾는 사이에 화면을 되돌렸으면 찾은 장면의 크기로 보고, 판이 적으면 옆 테이블로 옮겨 가지 않는다', async () => {
+      const app = await setup()
+      const { size } = app.screen
+      await app.track('BPP')
+      let answer: (region: Region) => void = () => {}
+      turn(app)
+      app.screen.located = new Promise((resolve) => {
+        answer = resolve
+      })
+      await app.play(COVERED, 4)
+      app.screen.size = size
+      app.screen.located = null
+      answer(TURNED)
+      // 답은 되돌린 뒤의 첫 장면보다 먼저 온다.
+      await tick()
+      await app.play(after('BPPB'), 12)
+      expect([app.record(), app.session().region]).toEqual(['BPP', LOCATED])
+    })
+
+    it('읽어 보던 옆 테이블을 창이 덮어도 내 테이블이 보이면 그 자리로 옮긴다', async () => {
+      const app = await setup()
+      await app.track(SAMPLE)
+      const beside = { ...LOCATED, y: 0.4 }
+      turn(app, beside)
+      await app.play(COVERED, 8)
+      expect(app.session()).toMatchObject({ region: beside, isCovered: true })
+      app.screen.located = TURNED
+      await app.play(after(`${SAMPLE}B`), 10)
+      expect([app.record(), app.session().region, app.session().isCovered]).toEqual([`${SAMPLE}B`, TURNED, false])
+    })
+
+    it('크기가 바뀌어 조금 어긋난 자리에서 다르게 읽히고 있어도 맞는 자리로 옮긴다', async () => {
+      const app = await setup()
+      await app.track('BPPB')
+      const near = { ...LOCATED, y: LOCATED.y + 0.02 }
+      turn(app, near)
+      await app.play((region) => boardOf(region.y === near.y ? 'BPPBP' : 'BPPP'), 10)
+      expect([app.record(), app.session().state, app.session().region]).toEqual(['BPPBP', 'tracking', near])
+    })
+
+    it.each([['BPP', 3.5], ['BPP', 5], ['BPP', 12], [SAMPLE, 3.5], [SAMPLE, 12]])('돌렸다가(%s, %s초) 되돌리면 원래 자리에서 이어서 기록한다', async (code, seconds) => {
+      const app = await setup()
+      const { size } = app.screen
+      await app.track(code)
+      turn(app)
+      await app.play(after(code), seconds)
+      app.screen.size = size
+      app.screen.located = LOCATED
+      await app.play((region) => (region.y === LOCATED.y ? boardOf(`${code}B`) : COVERED), 12)
+      expect([app.record(), app.session().region, app.session().isCovered]).toEqual([`${code}B`, LOCATED, false])
+    })
+
+    it.each([SAMPLE, 'BP'])('새 자리를 찾기 전에 자동 기록을 시작해도 찾아서 이어 간다 (%s)', async (code) => {
+      const app = await setup()
+      await app.share(code)
+      app.capture.confirmRegion()
+      app.show(code)
+      turn(app, null)
+      await app.play(COVERED, 1)
+      expect(await app.capture.confirmBoard(winnersOf(code), 'continue')).toBeNull()
+      app.screen.located = TURNED
+      await app.play(after(`${code}B`), 12)
+      expect([app.record(), app.session().region]).toEqual([`${code}B`, TURNED])
+    })
+
+    it('창이 가렸다고 알리던 중이면 새 자리를 찾을 때까지 안내를 남긴다', async () => {
+      const app = await setup()
+      await app.track(SAMPLE)
+      await app.play(COVERED, 3)
+      turn(app, null)
+      await app.play(COVERED, 10)
+      expect(app.session()).toMatchObject({ state: 'tracking', isCovered: true })
+      app.screen.located = TURNED
+      await app.play(after(`${SAMPLE}B`), 8)
+      expect([app.record(), app.session().isCovered]).toEqual([`${SAMPLE}B`, false])
+    })
+
+    it('앱을 보는 사이에 돌렸으면 돌아온 뒤에 창이 가렸다고 하지 않는다', async () => {
+      const app = await setup()
+      await app.track(SAMPLE)
+      cover(app, 5)
+      turn(app, null)
+      await app.play(COVERED, 1)
+      expect(app.session()).toMatchObject({ state: 'tracking', isCovered: false })
+    })
+
+    it('새 자리도 창이 덮으면 옮겨 달라고 하고, 비켜나면 이어서 기록한다', async () => {
+      const app = await setup()
+      await app.track(SAMPLE)
+      turn(app)
+      await app.play(COVERED, 40)
+      expect(app.session()).toMatchObject({ state: 'tracking', isCovered: true, region: TURNED })
+      await app.play(after(`${SAMPLE}B`), 5)
+      expect(app.record()).toBe(`${SAMPLE}B`)
+    })
+
+    it('로드 판이 없는 화면이면 창이 가렸다고 하지 않고 30초 뒤에 확인을 요청한다', async () => {
+      const app = await setup()
+      await app.track(SAMPLE)
+      turn(app, null)
+      await app.play(COVERED, 31)
+      expect(app.session()).toMatchObject({ state: 'hold', holdReason: 'low-confidence', isCovered: false })
+    })
+
+    it('아직 찾지 못했어도 앱을 보는 동안에는 멈춘 것으로 보이고 확인을 요청하지 않는다', async () => {
+      const app = await setup()
+      await app.track(SAMPLE)
+      turn(app, null)
+      await app.play(COVERED, 2)
+      cover(app, 60)
+      expect(app.session()).toMatchObject({ state: 'tracking', isCovered: true })
+    })
+
+    it('결과를 확인하는 중이면 로드 판이 늦게 나타나도 찾아서 옮긴다', async () => {
+      const app = await setup()
+      await app.share('BPP')
+      app.capture.confirmRegion()
+      app.show('BPP')
+      turn(app, null)
+      await app.play(COVERED, 2)
+      app.screen.located = TURNED
+      await app.play(after('BPPB'), 8)
+      expect(app.session()).toMatchObject({ state: 'syncing', isCovered: false, region: TURNED, candidates: [winnersOf('BPPB')] })
+      const { searches } = app.screen
+      await app.play(after('BPPB'), 20)
+      expect(app.screen.searches).toBe(searches)
+    })
+
+    it('직접 맞춘 자리는 화면의 크기가 그대로일 때만 직접 맞춘 것으로 본다', async () => {
+      const app = await setup()
+      const { size } = app.screen
+      await app.share(SAMPLE)
+      app.capture.setRegion({ ...LOCATED, y: 0.4 })
+      app.show(SAMPLE)
+      expect(app.session().isHandPlaced).toBe(true)
+      turn(app, null)
+      await app.play(COVERED, 1)
+      expect(app.session().isHandPlaced).toBe(false)
+      app.screen.size = size
+      await app.play(SAMPLE, 1)
+      expect(app.session().isHandPlaced).toBe(true)
+
+      app.capture.confirmRegion()
+      app.show(SAMPLE)
+      expect(await app.capture.confirmBoard(app.session().candidates[0] ?? [], 'continue')).toBeNull()
+      turn(app, null)
+      await app.play(COVERED, 35)
+      app.capture.adjustRegion()
+      expect(app.session()).toMatchObject({ state: 'calibrating', isHandPlaced: false })
+    })
+
+    it('찾지 못해 직접 맞춘 자리는 그 뒤에 찾은 자리로 바꾸지 않는다', async () => {
+      const app = await setup()
+      await app.share('BPP')
+      turn(app, null)
+      await app.play(null, 2)
+      const byHand = { ...LOCATED, y: 0.4 }
+      app.capture.setRegion(byHand)
+      app.screen.located = TURNED
+      await app.play(null, 20)
+      expect(app.session().region).toEqual(byHand)
+    })
+  })
+
+  it('휴대폰을 잠그면 연결이 끊긴 것으로 알린다', async () => {
+    const app = await setup()
+    await app.track(SAMPLE)
+    app.screen.end('locked')
+    expect(app.session()).toMatchObject({ state: 'lost', lostReason: 'locked', lastSeenAt: app.clock.t })
+    expect(app.record()).toBe(SAMPLE)
+  })
+})
+
 describe('화면에 로드 판이 둘 이상 보일 때', () => {
   const FAR: Region = { ...LOCATED, y: 0.1 }
   const NEAR: Region = { ...LOCATED, y: 0.45 }
 
-  /** 내 테이블은 LOCATED에, 다른 테이블은 FAR에 있는 화면. 가려진 테이블은 null */
+  /** 테이블에 보이는 판. 라이브 앱의 창에 가려 찾을 수 없으면 null, 떠 있는 창이 덮었지만 찾을 수는 있으면 COVERED */
+  type Panel = string | null | typeof COVERED
+
+  /** 내 테이블은 LOCATED에, 다른 테이블은 FAR에 있는 화면 */
   async function setupTables() {
     const kit = await setup()
     const { screen, play } = kit
     /** 실제 찾기처럼 보이는 로드 판 가운데 가까운 것을 돌려준다. */
-    const watch = async (mine: string | null, other: string | null, seconds: number, places = { mine: LOCATED, other: FAR }) => {
+    const watch = async (mine: Panel, other: Panel, seconds: number, places = { mine: LOCATED, other: FAR }) => {
       const visible = [mine === null ? [] : [places.mine], other === null ? [] : [places.other]].flat()
       const away = (region: Region, near: Region) => Math.hypot(region.x - near.x, region.y - near.y)
       screen.located = (near) => visible.toSorted((a, b) => (near ? away(a, near) - away(b, near) : 0))[0] ?? null
       await play((region) => {
-        const code = region.y === places.mine.y ? mine : region.y === places.other.y ? other : null
-        return code === null ? { ...boardOf(''), counts: null } : boardOf(code)
+        const panel = region.y === places.mine.y ? mine : region.y === places.other.y ? other : null
+        return panel === null ? { ...boardOf(''), counts: null } : typeof panel === 'string' ? boardOf(panel) : panel
       }, seconds)
     }
     return { ...kit, watch }
@@ -1007,6 +1408,28 @@ describe('화면에 로드 판이 둘 이상 보일 때', () => {
     // 그 뒤로는 옮긴 자리가 기준이다.
     await watch(null, null, 8, { mine: NEAR, other: FAR })
     expect(screen.near).toEqual(NEAR)
+  })
+
+  it('읽어 보러 간 자리를 떠 있는 창이 덮고 있어도 내 테이블이 다시 보이면 돌아온다', async () => {
+    const { track, watch, record, session } = await setupTables()
+    await track('BPPBPB')
+    await watch(null, COVERED, 8)
+    expect(session()).toMatchObject({ region: FAR, isCovered: true })
+    await watch('BPPBPBB', COVERED, 8)
+    expect([record(), session().region, session().isCovered]).toEqual(['BPPBPBB', LOCATED, false])
+  })
+
+  it('로드 판이 떠 있는 창 밑으로 옮겨 갔으면 그 자리에 머무르고, 창이 비키면 이어서 기록한다', async () => {
+    const { track, watch, record, session } = await setupTables()
+    const places = { mine: NEAR, other: FAR }
+    await track('BPPBPB')
+    await watch(COVERED, null, 8, places)
+    for (let count = 0; count < 20; count += 1) {
+      await watch(COVERED, null, 1, places)
+      expect(session()).toMatchObject({ region: NEAR, isCovered: true })
+    }
+    await watch('BPPBPBP', null, 5, places)
+    expect([record(), session().region]).toEqual(['BPPBPBP', NEAR])
   })
 
   it('지금 자리에서 읽히는 동안에는 기록과 달라도 떨어진 자리로 옮기지 않는다', async () => {

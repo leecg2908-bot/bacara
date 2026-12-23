@@ -3,22 +3,24 @@ import { shoesToJson } from '@scoreboard/core'
 import { useCapture, useDevice, useReadable, useRecorder, useServices } from '../app/ServicesContext.ts'
 import { applyAppUpdate, appUpdateReady } from '../appUpdate.ts'
 import { CaptureStatus } from '../components/CaptureStatus.tsx'
-import { downloadFile, fileName } from '../downloadFile.ts'
+import { fileName } from '../downloadFile.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { Link, useLocation } from '../router.tsx'
+import { useSaveFile } from '../useSaveFile.ts'
 import { useKeepFocus } from './keepFocus.ts'
 import './alerts.css'
 
 export function SaveErrorAlert() {
   const { t, shoeName } = useI18n()
-  const { recorder } = useServices()
+  const { android, recorder } = useServices()
   const { shoe } = useRecorder()
+  const saveFile = useSaveFile()
   if (useDevice().saveState !== 'failed') return null
   return (
     <div className="alert alert-danger" role="alert">
       <div>
         <strong>{t.common.save.errorTitle}</strong>
-        <p>{t.common.save.errorBody}</p>
+        <p>{android ? t.android.notSaved : t.common.save.errorBody}</p>
       </div>
       <div className="alert-actions">
         <button type="button" className="button" onClick={() => void recorder.retrySave()}>
@@ -28,7 +30,7 @@ export function SaveErrorAlert() {
           <button
             type="button"
             className="button"
-            onClick={() => downloadFile(fileName(shoeName(shoe), 'json'), shoesToJson([shoe]), 'application/json')}
+            onClick={() => saveFile(fileName(shoeName(shoe), 'json'), shoesToJson([shoe]), 'application/json')}
           >
             {t.common.save.exportJson}
           </button>

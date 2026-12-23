@@ -1,0 +1,120 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FromWorker, ToWorker } from '../capture/protocol.ts'
+import type { SettingsStore } from '../state/types.ts'
+import { createAndroidApp, type NativeBridge } from './androidApp.ts'
+
+class FakeWorker {
+  static made: FakeWorker[] = []
+  onmessage: ((event: { data: FromWorker }) => void) | null = null
+  onerror: (() => void) | null = null
+  posted: ToWorker[] = []
+  terminate = vi.fn()
+  constructor() {
+    FakeWorker.made.push(this)
+  }
+  postMessage(message: ToWorker) {
+    this.posted.push(message)
+  }
+}
+
+const preview = {} as MediaStream
+const target = {} as OffscreenCanvas
+const settings = { getSnapshot: () => ({ locale: 'en' }) } as SettingsStore
+
+beforeEach(() => {
+  FakeWorker.made = []
+  vi.stubGlobal('Worker', FakeWorker)
+  vi.stubGlobal('document', { createElement: () => ({ captureStream: () => preview, transferControlToOffscreen: () => target }) })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+/** 앱 대신 답한다. 거절할 이유를 주면 그 이유로 거절한다. */
+async function setup(answers: Record<string, unknown> = {}) {
+  const calls: Array<[method: string, options: unknown]> = []
+  const listeners: Record<string, (value: never) => void> = {}
+  const bridge = {
+    async nativePromise(_: string, method: string, options: object) {
+      calls.push([method, options])
+      const answer = answers[method] ?? { status: { isFloating: false, canOverlay: false, name: 'Baccarat Scoreboard' }, start: { id: 7 } }[method]
+      if (answer instanceof Error) throw answer
+      return answer
+    },
+    addListener: (_: string, event: string, listener: (value: never) => void) => void (listeners[event] = listener),
+  } as NativeBridge
+  const app = await createAndroidApp(bridge, settings)
+  calls.length = 0
+  const tell = (event: string, value: object) => listeners[event]?.(value as never)
+  return { app, calls, tell, events: { onReading: vi.fn(), onEnd: vi.fn() } }
+}
+const refusal = (code: string) => Object.assign(new Error(code), { code })
+
+describe('안드로이드 앱의 창과 권한', () => {
+  it('떠 있는 창으로 바뀐 것과 설정에서 바꾼 권한을 따라간다', async () => {
+    const { app, tell } = await setup()
+    expect(app.name).toBe('Baccarat Scoreboard')
+    expect([app.isFloating.getSnapshot(), app.canOverlay.getSnapshot()]).toEqual([false, false])
+    tell('surface', { isFloating: true, canOverlay: true })
+    expect([app.isFloating.getSnapshot(), app.canOverlay.getSnapshot()]).toEqual([true, true])
+  })
+
+  it('비켜 갈 로드 판의 자리를 비율로 알려 준다', async () => {
+    const { app, calls } = await setup()
+    app.moveWindow({ x: 0, y: 0.5, width: 1, height: 0.25 })
+    app.moveWindow(undefined)
+    expect(calls).toEqual([['moveWindow', { board: '0,0.5,1,0.25' }], ['moveWindow', { board: undefined }]])
+  })
+})
+
+describe('안드로이드 화면 공유', () => {
+  it('고른 언어로 알림 문구를 주고, 장면은 Worker가 받게 한다', async () => {
+    const { app, calls, events } = await setup()
+    const reader = await app.openScreen(events)
+    expect(calls).toEqual([['start', { title: 'Reading the screen', stop: 'Stop' }]])
+    expect(reader.preview).toBe(preview)
+    expect(FakeWorker.made[0]?.posted).toEqual([{ type: 'native', preview: target }])
+  })
+
+  it('멈추면 이 캡처만 끝낸다', async () => {
+    const { app, calls, events } = await setup()
+    const reader = await app.openScreen(events)
+    reader.stop()
+    expect(calls.at(-1)).toEqual(['stop', { id: 7 }])
+    expect(FakeWorker.made[0]?.terminate).toHaveBeenCalledOnce()
+    expect(events.onEnd).not.toHaveBeenCalled()
+  })
+
+  it.each(['locked', 'system', 'user'] as const)('앱이 %s로 끝났다고 하면 그 이유를 한 번만 알린다', async (reason) => {
+    const { app, tell, events } = await setup()
+    await app.openScreen(events)
+    tell('ended', { reason })
+    tell('ended', { reason })
+    expect(events.onEnd).toHaveBeenCalledExactlyOnceWith(reason)
+  })
+
+  it('동의하지 않으면 브라우저와 같은 오류로, 시작하지 못하면 그 오류로 거절한다', async () => {
+    const { app, events } = await setup({ start: refusal('cancelled') })
+    await expect(app.openScreen(events)).rejects.toMatchObject({ name: 'NotAllowedError' })
+    const failed = await setup({ start: refusal('failed') })
+    await expect(failed.app.openScreen(events)).rejects.toMatchObject({ code: 'failed' })
+    expect(FakeWorker.made).toHaveLength(0)
+  })
+
+  it('Worker를 만들지 못하면 시작한 캡처를 끝낸다', async () => {
+    const { app, calls, events } = await setup()
+    vi.stubGlobal('Worker', class { constructor() { throw new Error('blocked') } })
+    await expect(app.openScreen(events)).rejects.toThrow('blocked')
+    expect(calls.at(-1)).toEqual(['stop', { id: 7 }])
+  })
+})
+
+describe('파일 저장', () => {
+  it.each([
+    [undefined, 'saved'],
+    [refusal('cancelled'), 'cancelled'],
+    [refusal('failed'), 'failed'],
+  ])('%s이면 %s', async (answer, result) => {
+    const { app, calls } = await setup({ saveFile: answer })
+    expect(await app.saveFile('기록.json', '{}', 'application/json')).toBe(result)
+    expect(calls).toEqual([['saveFile', { name: '기록.json', content: '{}', type: 'application/json' }]])
+  })
+})

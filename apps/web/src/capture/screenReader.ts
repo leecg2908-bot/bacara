@@ -1,6 +1,6 @@
-// 브라우저 화면 공유 한 번의 수명. 트랙과 Worker를 여기서 만들고 stop()에서 모두 정리한다.
+// 화면 공유 한 번의 수명. 트랙과 Worker를 여기서 만들고 stop()에서 모두 정리한다.
 import type { FrameEndReason, Region } from '@scoreboard/vision'
-import type { FromWorker, ReadTarget, ScreenReading, ToWorker } from './protocol.ts'
+import type { FoundPanel, FromWorker, ReadTarget, ScreenReading, ToWorker } from './protocol.ts'
 
 export type { ReadTarget } from './protocol.ts'
 
@@ -14,7 +14,7 @@ export interface ScreenReader {
   preview: MediaStream
   read(target: ReadTarget): void
   /** 화면에서 로드 판을 찾는다. 찾지 못했거나 멈췄으면 null */
-  locate(profileId: string, near?: Region): Promise<Region | null>
+  locate(profileId: string, near?: Region): Promise<FoundPanel | null>
   stop(): void
 }
 
@@ -30,6 +30,71 @@ declare class CaptureController {
   setFocusBehavior(behavior: 'no-focus-change'): void
 }
 
+interface Source {
+  preview: MediaStream
+  /** 화면 공유를 끝낸다. 한 번만 부른다. */
+  release(): void
+  /** 대체 방식에서 Worker가 다음 장면을 달라고 할 때마다 부른다. */
+  grab?(): Promise<void>
+}
+
+/** 화면이 어디서 오든 Worker 하나로 읽고, 어떻게 끝나든 화면과 Worker를 함께 놓는다. */
+export function connectWorker(events: ScreenEvents, { preview, release, grab }: Source) {
+  const worker = new Worker(new URL('./screen.worker.ts', import.meta.url), { type: 'module' })
+  let stopped = false
+  let searchCount = 0
+  const searches = new Map<number, (found: FoundPanel | null) => void>()
+  const send = (message: ToWorker, transfer: Transferable[] = []) => worker.postMessage(message, transfer)
+
+  function stop() {
+    if (stopped) return
+    stopped = true
+    release()
+    worker.terminate()
+    for (const resolve of searches.values()) resolve(null)
+    searches.clear()
+  }
+  /** 앱이 멈추지 않았는데 끝났다. */
+  function end(reason: FrameEndReason) {
+    if (stopped) return
+    stop()
+    events.onEnd(reason)
+  }
+
+  worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
+    if (stopped) return
+    switch (data.type) {
+      case 'reading':
+        return events.onReading(data.reading)
+      case 'located':
+        searches.get(data.id)?.(data.found)
+        return void searches.delete(data.id)
+      case 'grab':
+        return void grab?.().catch(() => end('error'))
+      case 'ended':
+        return end('user')
+      case 'error':
+        return end('error')
+    }
+  }
+  worker.onerror = () => end('error')
+
+  const reader: ScreenReader = {
+    preview,
+    read: (target) => send({ type: 'read', target }),
+    locate(profileId, near) {
+      if (stopped) return Promise.resolve(null)
+      const id = ++searchCount
+      return new Promise((resolve) => {
+        searches.set(id, resolve)
+        send({ type: 'locate', id, profileId, near })
+      })
+    },
+    stop,
+  }
+  return { reader, send, end, isStopped: () => stopped }
+}
+
 export const openBrowserScreen: OpenScreen = async (events) => {
   const controller = typeof CaptureController === 'undefined' ? undefined : new CaptureController()
   // 고른 창으로 넘어가지 않고 이 화면에 남아 영역을 맞추게 한다.
@@ -37,27 +102,12 @@ export const openBrowserScreen: OpenScreen = async (events) => {
   const wanted = { video: true, audio: false, selfBrowserSurface: 'exclude', controller }
   const stream = await navigator.mediaDevices.getDisplayMedia(wanted)
 
-  let worker: Worker | null = null
+  let link: ReturnType<typeof connectWorker> | null = null
   let video: HTMLVideoElement | null = null
   let isGrabbing = false
-  let stopped = false
-  let searchCount = 0
-  const searches = new Map<number, (region: Region | null) => void>()
-  const send = (message: ToWorker, transfer: Transferable[] = []) => worker?.postMessage(message, transfer)
-
-  function stop() {
-    if (stopped) return
-    stopped = true
+  const release = () => {
     for (const one of stream.getTracks()) one.stop()
     if (video) video.srcObject = null
-    worker?.terminate()
-    for (const resolve of searches.values()) resolve(null)
-    searches.clear()
-  }
-  function end(reason: FrameEndReason) {
-    if (stopped) return
-    stop()
-    events.onEnd(reason)
   }
 
   try {
@@ -69,31 +119,14 @@ export const openBrowserScreen: OpenScreen = async (events) => {
       isGrabbing = true
       try {
         const bitmap = await createImageBitmap(video)
-        if (stopped) bitmap.close()
+        if (isStopped()) bitmap.close()
         else send({ type: 'bitmap', bitmap }, [bitmap])
       } finally {
         isGrabbing = false
       }
     }
-
-    worker = new Worker(new URL('./screen.worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
-      if (stopped) return
-      switch (data.type) {
-        case 'reading':
-          return events.onReading(data.reading)
-        case 'located':
-          searches.get(data.id)?.(data.region)
-          return void searches.delete(data.id)
-        case 'grab':
-          return void grab().catch(() => end('error'))
-        case 'ended':
-          return end('user')
-        case 'error':
-          return end('error')
-      }
-    }
-    worker.onerror = () => end('error')
+    link = connectWorker(events, { preview: stream, release, grab })
+    const { reader, send, end, isStopped } = link
     track.addEventListener('ended', () => end('user'))
     track.addEventListener('mute', () => send({ type: 'muted', muted: true }))
     track.addEventListener('unmute', () => send({ type: 'muted', muted: false }))
@@ -109,23 +142,11 @@ export const openBrowserScreen: OpenScreen = async (events) => {
       const { readable } = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 })
       send({ type: 'stream', readable }, [readable])
     }
-    if (stopped) throw new Error('준비하는 사이에 공유가 끝났습니다.')
+    if (isStopped()) throw new Error('준비하는 사이에 공유가 끝났습니다.')
+    return reader
   } catch (error) {
-    stop()
+    if (link) link.reader.stop()
+    else release()
     throw error
-  }
-
-  return {
-    preview: stream,
-    read: (target) => send({ type: 'read', target }),
-    locate(profileId, near) {
-      if (stopped) return Promise.resolve(null)
-      const id = ++searchCount
-      return new Promise((resolve) => {
-        searches.set(id, resolve)
-        send({ type: 'locate', id, profileId, near })
-      })
-    },
-    stop,
   }
 }

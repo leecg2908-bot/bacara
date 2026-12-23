@@ -1,7 +1,8 @@
 // 화면 테스트와 데모에서 쓰는 가짜 데이터 계층. 저장하지 않고 메모리에만 둔다.
 import { applyLedger, createLedger } from '@scoreboard/core'
 import type { DeviceStatus, LedgerCommand, Round, Settings, Shoe, SyncStatus } from '@scoreboard/core'
-import type { AccountState, Readable, Recorder, RecorderSnapshot, Services } from '../state/types.ts'
+import { dictionaries } from '../i18n/dictionary.ts'
+import type { AccountState, AndroidApp, Readable, Recorder, RecorderSnapshot, Services } from '../state/types.ts'
 import { fakeCapture, type FakeCaptureOptions } from './fakeCapture.ts'
 
 export function store<T>(initial: T): Readable<T> & { set(value: T): void } {
@@ -68,7 +69,15 @@ const defaultDevice: DeviceStatus = {
   platform: 'desktop-web',
 }
 
+/** 화면을 그릴 때 쓰는 앱의 상태. 넣으면 안드로이드 앱으로 그린다. */
+export interface FakeAndroid {
+  name?: string
+  isFloating?: boolean
+  canOverlay?: boolean
+}
+
 interface FakeOptions extends FakeCaptureOptions {
+  android?: FakeAndroid
   shoes?: Shoe[]
   settings?: Partial<Settings>
   device?: Partial<DeviceStatus>
@@ -83,7 +92,22 @@ export function fakeServices(options: FakeOptions = {}) {
   const active = () => shoes.find((shoe) => shoe.status === 'active' && shoe.deletedAt === undefined) ?? null
   const shoeListeners = new Set<() => void>()
   const settings = store<Settings>({ ...defaultSettings, ...options.settings })
-  const device = store<DeviceStatus>({ ...defaultDevice, ...options.device })
+  const device = store<DeviceStatus>({ ...defaultDevice, ...(options.android && { platform: 'android' }), ...options.device })
+  const isFloating = store(options.android?.isFloating ?? false)
+  const canOverlay = store(options.android?.canOverlay ?? true)
+  const android: AndroidApp | null = options.android
+    ? {
+        name: options.android.name ?? dictionaries[settings.getSnapshot().locale].common.appName,
+        isFloating,
+        canOverlay,
+        allowOverlay: () => canOverlay.set(true),
+        leave: () => isFloating.set(true),
+        openApp: () => isFloating.set(false),
+        closeWindow: () => isFloating.set(false),
+        moveWindow: () => {},
+        saveFile: async () => 'saved',
+      }
+    : null
   const account = store<AccountState>(options.account ?? { status: 'signed-out' })
   const syncStatus = store<SyncStatus>(options.sync ?? { state: options.account?.status === 'signed-in' ? 'idle' : 'off', pendingCount: 0 })
   const screen = fakeCapture(options, store)
@@ -160,6 +184,7 @@ export function fakeServices(options: FakeOptions = {}) {
 
   const services: Services = {
     ...screen.services,
+    android,
     settings: { getSnapshot: settings.getSnapshot, subscribe: settings.subscribe, update: async (value) => settings.set({ ...settings.getSnapshot(), ...value }) },
     device: {
       getSnapshot: device.getSnapshot,

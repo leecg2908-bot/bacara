@@ -274,6 +274,11 @@ describe('선택', () => {
     expect(session.getSnapshot().state).toBe('calibrating')
     expect(address()).toBe('/capture')
   })
+
+  it('안드로이드에서는 라이브 창 대신 라이브 앱을 보라고 한다', () => {
+    open({ holdReason: 'low-confidence' }, { android: {} })
+    expect(panel().getByText(/라이브 앱에 로드 판이 보이는지/)).toBeTruthy()
+  })
 })
 
 describe('반영하지 못했을 때', () => {

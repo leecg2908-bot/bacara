@@ -5,6 +5,7 @@ import { useCapture, useReadable, useServices } from '../../app/ServicesContext.
 import { useI18n } from '../../i18n/useI18n.ts'
 import { CORNERS, ROWS, WHOLE, contains, edgesIn, gridPath, handlePoint, moveHandle, viewAround } from './regionGeometry.ts'
 import type { Handle, Size } from './regionGeometry.ts'
+import { RegionPad } from './RegionPad.tsx'
 import { ScreenView } from './ScreenView.tsx'
 
 const ARROWS: Partial<Record<string, readonly [x: number, y: number]>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
@@ -18,6 +19,7 @@ export function RegionEditor() {
   const profile = useReadable(profiles).find(({ id }) => id === profileId)
   const [isDragging, setDragging] = useState(false)
   const { view, isZoomed, toggle, center } = useView(isDragging)
+  const [handle, setHandle] = useState<Handle>('topLeft')
   const [search, setSearch] = useState<'busy' | 'found' | 'missed' | null>(null)
   const placed = region && sourceSize && profile ? { region, source: sourceSize, profile } : null
 
@@ -30,13 +32,14 @@ export function RegionEditor() {
   const locate = async () => {
     setSearch('busy')
     const found = await capture.locate()
-    setSearch(found ? 'found' : 'missed')
+    // 찾는 사이에 직접 옮겼으면 그 자리를 그대로 둔다.
+    setSearch((now) => (now !== 'busy' ? now : found ? 'found' : 'missed'))
     if (found) center()
   }
   const move = (next: Region) => {
     capture.setRegion(next)
     // 직접 옮긴 뒤에는 찾아서 맞춘 자리가 아니다.
-    setSearch((now) => (now === 'busy' ? now : null))
+    setSearch(null)
   }
 
   return (
@@ -53,8 +56,14 @@ export function RegionEditor() {
           </>
         )}
       </div>
+      {/* 미리보기는 옮기는 동안 높이가 바뀔 수 있다. 누르던 버튼이 밀리지 않게 그 위에 둔다. */}
+      <div className="region-pad-space">
+        {placed && (
+          <RegionPad handle={handle} point={handlePoint(placed.region, handle, placed.source)} onMove={(by) => move(moveHandle(placed.region, handle, by, placed.source))} />
+        )}
+      </div>
       <ScreenView view={view} label={t.capture.preview}>
-        {placed && <RegionFrame {...placed} view={view} onChange={move} onDrag={setDragging} />}
+        {placed && <RegionFrame {...placed} view={view} selected={handle} onSelect={setHandle} onChange={move} onDrag={setDragging} />}
       </ScreenView>
       <p role="status" className="muted region-status">
         {!placed || search === 'busy' ? words.searching : search === 'found' ? words.found : search === 'missed' ? words.notFound : ''}
@@ -93,6 +102,9 @@ interface RegionFrameProps {
   source: Size
   profile: ScreenProfile
   view: Region
+  /** 화살표 버튼으로 옮길 손잡이 */
+  selected: Handle
+  onSelect: (handle: Handle) => void
   onChange: (region: Region) => void
   onDrag: (isDragging: boolean) => void
 }
@@ -108,8 +120,9 @@ interface Drag {
   scale: number
 }
 
-function RegionFrame({ region, source, profile, view, onChange, onDrag }: RegionFrameProps) {
+function RegionFrame({ region, source, profile, view, selected, onSelect, onChange, onDrag }: RegionFrameProps) {
   const { t, format } = useI18n()
+  const { android } = useServices()
   const words = t.capture.place
   const [drag, setDrag] = useState<Drag | null>(null)
   const keysId = useId()
@@ -119,6 +132,8 @@ function RegionFrame({ region, source, profile, view, onChange, onDrag }: Region
     const width = event.currentTarget.parentElement?.getBoundingClientRect().width
     if (drag || event.button !== 0 || !width) return
     event.currentTarget.setPointerCapture(event.pointerId)
+    // 사파리는 마우스로 누른 버튼에 초점을 주지 않아 onFocus가 오지 않는다.
+    onSelect(handle)
     setDrag({ handle, pointerId: event.pointerId, x: event.clientX, y: event.clientY, region, scale: (view.width * source.width) / width })
     onDrag(true)
   }
@@ -147,7 +162,7 @@ function RegionFrame({ region, source, profile, view, onChange, onDrag }: Region
       <PanelGrid profile={profile} />
       {/* 안내는 옆 칸에 글로 있으므로 여기서는 손잡이의 설명으로만 쓴다. */}
       <p id={keysId} hidden>
-        {words.keys}
+        {android ? t.android.place.keys : words.keys}
       </p>
       {(['move', ...CORNERS] as const).map((handle) => (
         <button
@@ -157,6 +172,8 @@ function RegionFrame({ region, source, profile, view, onChange, onDrag }: Region
           data-handle={handle}
           aria-label={format(words.position, { handle: words[handle], ...handlePoint(region, handle, source) })}
           aria-describedby={keysId}
+          aria-pressed={handle === selected}
+          onFocus={() => onSelect(handle)}
           onPointerDown={(event) => grab(event, handle)}
           onPointerMove={pull}
           onPointerUp={release}
@@ -165,7 +182,7 @@ function RegionFrame({ region, source, profile, view, onChange, onDrag }: Region
         />
       ))}
       {CORNERS.map((corner) => (
-        <svg key={corner} className="region-corner" data-corner={corner} viewBox="0 0 20 20" aria-hidden="true">
+        <svg key={corner} className="region-corner" data-corner={corner} data-selected={corner === selected || undefined} viewBox="0 0 20 20" aria-hidden="true">
           <path className="region-under" d="M2.5 20V2.5H20" />
           <path className="region-line" d="M2.5 20V2.5H20" />
         </svg>

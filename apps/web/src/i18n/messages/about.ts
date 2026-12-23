@@ -49,6 +49,8 @@ export const about = defineMessages({
       koreanFont: '한국어와 영어 글꼴',
       chineseFont: '중국어 간체 글꼴',
       library: '화면 라이브러리',
+      androidShell: '안드로이드 앱의 틀',
+      androidLibrary: '안드로이드 기본 라이브러리',
     },
   },
   en: {
@@ -99,6 +101,8 @@ export const about = defineMessages({
       koreanFont: 'Font for Korean and English',
       chineseFont: 'Font for Simplified Chinese',
       library: 'User interface library',
+      androidShell: 'Frame of the Android app',
+      androidLibrary: 'Android base libraries',
     },
   },
   'zh-Hans': {
@@ -149,6 +153,8 @@ export const about = defineMessages({
       koreanFont: '韩文和英文字体',
       chineseFont: '简体中文字体',
       library: '界面库',
+      androidShell: '安卓应用框架',
+      androidLibrary: '安卓基础库',
     },
   },
 })

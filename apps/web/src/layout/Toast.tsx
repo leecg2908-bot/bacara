@@ -1,5 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useReadable, useServices } from '../app/ServicesContext.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import './toast.css'
 
@@ -14,6 +15,8 @@ interface ToastOptions {
   auto?: boolean
 }
 
+const NEVER = { getSnapshot: () => false, subscribe: () => () => {} }
+
 const ToastContext = createContext<{ show(options: ToastOptions): void } | null>(null)
 
 export function useToast() {
@@ -25,6 +28,8 @@ export function useToast() {
 /** 화면을 옮겨도 남아 있도록 라우터 바깥에 둔다. 한 번에 하나만 보여 준다. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useI18n()
+  const { android } = useServices()
+  const isAway = useReadable(android?.isFloating ?? NEVER)
   const [toast, setToast] = useState<(ToastOptions & { key: number }) | null>(null)
   const [held, setHeld] = useState(false)
   const current = useRef<ToastOptions | null>(null)
@@ -57,11 +62,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     present(options)
   }, [present])
 
+  // 안드로이드에서 떠 있는 창이 앱을 덮은 사이에 저절로 뜬 알림은 돌아와야 보이므로 시간을 세지 않는다.
+  const isPaused = held || (isAway && toast?.auto === true)
   useEffect(() => {
-    if (!toast || held) return
+    if (!toast || isPaused) return
     const timer = setTimeout(() => finish(false), TOAST_MS)
     return () => clearTimeout(timer)
-  }, [toast, held, finish])
+  }, [toast, isPaused, finish])
 
   const value = useMemo(() => ({ show }), [show])
   return (

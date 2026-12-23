@@ -2,15 +2,18 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { Round } from '@scoreboard/core'
 import { useCapture, useDevice, useReadable, useServices } from '../../app/ServicesContext.ts'
 import { CaptureStatus } from '../../components/CaptureStatus.tsx'
+import { useLostText } from '../../components/useLostText.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { AppShell } from '../../layout/AppShell.tsx'
 import { keepFocus } from '../../layout/keepFocus.ts'
 import { useToast } from '../../layout/Toast.tsx'
 import { navigate } from '../../router.tsx'
-import type { StartMode } from '../../state/types.ts'
+import type { Readable, StartMode } from '../../state/types.ts'
 import { undoReplace } from '../../state/undoReplace.ts'
 import { ActivePanel } from './ActivePanel.tsx'
+import { AndroidPermission } from './AndroidPermission.tsx'
 import { BoardReview } from './BoardReview.tsx'
+import { GoLivePanel } from './GoLivePanel.tsx'
 import { PlacePanel } from './PlacePanel.tsx'
 import { ProfileSelect } from './ProfileSelect.tsx'
 import { RegionEditor } from './RegionEditor.tsx'
@@ -21,17 +24,24 @@ import { StepIndicator } from './StepIndicator.tsx'
 import { UnsupportedNotice } from './UnsupportedNotice.tsx'
 import './capture.css'
 
-type View = 'browser' | 'off' | 'pick' | 'black' | 'place' | 'check' | 'active'
+type View = 'browser' | 'off' | 'permission' | 'pick' | 'black' | 'live' | 'place' | 'check' | 'active'
 
-const STEPS = { browser: 1, off: 1, pick: 1, black: 1, place: 2, check: 3, active: null } as const
+const STEPS = { browser: 1, off: 1, permission: 1, pick: 1, black: 1, live: 2, place: 2, check: 3, active: null } as const
+
+/** 옆 칸에 놓을 것이 없는 단계 */
+const ALONE: readonly View[] = ['browser', 'permission', 'live', 'active']
+/** 브라우저에는 다른 앱 위에 표시하는 권한이 없다. */
+const ALWAYS: Readable<boolean> = { getSnapshot: () => true, subscribe: () => () => {} }
 
 /** S-02 화면 연결: 화면 선택 → 위치 맞추기 → 결과 확인 */
 export function CaptureScreen() {
   const { t } = useI18n()
-  const { capture } = useServices()
+  const { capture, android } = useServices()
   const { canCapture } = useDevice()
-  const { state, lostReason, isBlack } = useCapture()
+  const { state, lostReason, isBlack, isCovered, sourceSize, board } = useCapture()
   const { profiles, profile, setProfile } = useProfile()
+  const mayFloat = useReadable(android?.canOverlay ?? ALWAYS)
+  const lostText = useLostText()
 
   const view: View = !canCapture
     ? 'browser'
@@ -40,12 +50,16 @@ export function CaptureScreen() {
       : !profile?.enabled
         ? 'off'
         : state === 'idle' || state === 'lost'
-          ? 'pick'
+          ? mayFloat
+            ? 'pick'
+            : 'permission'
           : isBlack
             ? 'black'
-            : state === 'calibrating'
-              ? 'place'
-              : 'check'
+            : android && (!sourceSize || (isCovered && !board))
+              ? 'live'
+              : state === 'calibrating'
+                ? 'place'
+                : 'check'
   const { pick, select, finish } = useConnection(view, profile?.id)
   useFocusOnChange(view)
 
@@ -67,24 +81,22 @@ export function CaptureScreen() {
               </button>
             </UnsupportedNotice>
           )}
-          {view === 'pick' && (
-            <>
-              {lostReason && (
-                <div className="alert alert-danger" role="alert">
-                  <div>
-                    <CaptureStatus state="lost" />
-                    <p>{t.auto.lost[lostReason]}</p>
-                  </div>
-                </div>
-              )}
-              <ScreenPicker state={pick} onSelect={select} />
-            </>
+          {lostReason && (view === 'permission' || view === 'pick') && (
+            <div className="alert alert-danger" role="alert">
+              <div>
+                <CaptureStatus state="lost" />
+                <p>{lostText(lostReason)}</p>
+              </div>
+            </div>
           )}
+          {view === 'permission' && android && <AndroidPermission appName={android.name} onOpen={android.allowOverlay} />}
+          {view === 'pick' && <ScreenPicker state={pick} onSelect={select} />}
+          {view === 'live' && android && <GoLivePanel onGo={android.leave} />}
           {view === 'place' && <RegionEditor />}
           {view === 'check' && <BoardReview />}
           {view === 'active' && <ActivePanel />}
         </div>
-        {view !== 'browser' && view !== 'active' && (
+        {!ALONE.includes(view) && (
           <div className="capture-side">
             {view === 'place' && <PlacePanel />}
             {view === 'check' ? <StartPanel onStarted={finish} /> : profileSelect}

@@ -5,7 +5,7 @@ export interface Size {
   width: number
   height: number
 }
-interface Point {
+export interface Point {
   x: number
   y: number
 }
