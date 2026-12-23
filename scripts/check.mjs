@@ -1,4 +1,4 @@
-// 서로 의존하지 않는 검사를 동시에 실행하고, 끝난 뒤 실패한 것의 출력만 보여 준다.
+// 서로 의존하지 않는 검사를 동시에 실행하고, 실패한 것의 출력과 건너뛴 시험의 수만 보여 준다.
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -20,6 +20,8 @@ const results = await Promise.all(
         child.on('close', (code) => {
           const seconds = ((Date.now() - started) / 1000).toFixed(1)
           console.log(`${code === 0 ? '통과' : '실패'}  ${name} (${seconds}초)`)
+          // 통과했어도 건너뛴 시험은 알린다. 녹화 영상이 없으면 인식 회귀 시험을 건너뛴다.
+          if (code === 0) for (const line of output.split('\n')) if (line.includes(' skipped')) console.log(`      ${line.trim()}`)
           done({ name, ok: code === 0, output, seconds })
         })
       }),
