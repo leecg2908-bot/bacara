@@ -18,9 +18,16 @@ const sample = Array.from({ length: 30 }, (_, index) =>
   }),
 )
 
-function ListDemo({ state }: { state: 'loading' | 'empty' | 'normal' | 'error' }) {
+const account = { status: 'signed-in', email: 'me@example.com' } as const
+const SYNC = {
+  synced: { state: 'idle', pendingCount: 0, lastSyncedAt: START },
+  syncing: { state: 'syncing', pendingCount: 3 },
+  syncFailed: { state: 'failed', pendingCount: 3 },
+} as const
+
+function ListDemo({ state, sync }: { state: 'loading' | 'empty' | 'normal' | 'error'; sync?: keyof typeof SYNC }) {
   const [services] = useState(() => {
-    const fake = fakeServices({ shoes: state === 'normal' ? sample : [] }).services
+    const fake = fakeServices({ shoes: state === 'normal' ? sample : [], ...(sync && { account, sync: SYNC[sync] }) }).services
     if (state === 'loading') fake.shoes.list = () => new Promise(() => {})
     if (state === 'error') fake.shoes.list = () => Promise.reject(new Error('demo'))
     return fake
@@ -40,5 +47,8 @@ export const demo: Demo = {
     empty: () => <ListDemo key="empty" state="empty" />,
     normal: () => <ListDemo key="normal" state="normal" />,
     error: () => <ListDemo key="error" state="error" />,
+    synced: () => <ListDemo key="synced" state="normal" sync="synced" />,
+    syncing: () => <ListDemo key="syncing" state="normal" sync="syncing" />,
+    syncFailed: () => <ListDemo key="syncFailed" state="normal" sync="syncFailed" />,
   },
 }

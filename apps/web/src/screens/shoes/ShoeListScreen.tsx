@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Shoe } from '@scoreboard/core'
 import { useDevice } from '../../app/ServicesContext.ts'
+import { features } from '../../features.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { AppShell } from '../../layout/AppShell.tsx'
 import { Link, navigate, useLocation } from '../../router.tsx'
@@ -9,6 +10,7 @@ import { inRange, readRange, writeRange } from './dateRange.ts'
 import type { DateRange } from './dateRange.ts'
 import { LoadFailure } from './LoadFailure.tsx'
 import { ShoeRows } from './ShoeRows.tsx'
+import { SyncBar } from './SyncBar.tsx'
 import { useDeleteShoe } from './useDeleteShoe.ts'
 import { useStored } from './useStored.ts'
 import './shoeList.css'
@@ -19,6 +21,7 @@ export function ShoeListScreen() {
   const { t } = useI18n()
   return (
     <AppShell title={t.shoes.title} records>
+      {features.account && <SyncBar />}
       <ShoeList />
     </AppShell>
   )
