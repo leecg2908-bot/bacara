@@ -249,10 +249,13 @@ export type LedgerCommand =
 6. **대조:** 6.3의 규칙으로 추가, 유지, 대기, 확인 요청 중 하나를 고른다.
 
 ```ts
+/** 브라우저의 ImageData와 모양이 같다. vision은 DOM 타입을 쓸 수 없어 따로 정의한다 */
+export interface FrameImage { readonly width: number; readonly height: number; readonly data: Uint8ClampedArray }
+
 export interface FrameSource {
   start(): Promise<void>
   stop(): void
-  onFrame(cb: (frame: ImageData, at: number) => void): void
+  onFrame(cb: (frame: FrameImage, at: number) => void): void
   onEnd(cb: (reason: 'user' | 'system' | 'error') => void): void
 }
 

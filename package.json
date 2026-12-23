@@ -19,7 +19,11 @@
     "test:watch": "vitest",
     "build": "npm run build --workspace @scoreboard/web",
     "test:e2e": "playwright test",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "check:architecture": "node scripts/check-architecture.mjs",
+    "check:licenses": "node scripts/check-licenses.mjs",
+    "check:functions": "tsc -p functions/tsconfig.json && wrangler pages functions build functions --outdir .wrangler/functions-check",
+    "dev:functions": "npm run build && wrangler pages dev"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
