@@ -5,5 +5,6 @@
 | [nine-road-baccarat-lab](https://github.com/tony070926-sudo/nine-road-baccarat-lab) (커밋 a5e2bb3) | 로드 계산, 로드 표시 요소, CSV 내보내기, 경계 검사 스크립트의 구조 | MIT | `LICENSES/nine-road-baccarat-lab.txt` |
 | [Pretendard](https://github.com/orioncactus/pretendard) 1.3.9 | 한국어와 영어 글꼴 | OFL-1.1 | `LICENSES/pretendard.txt` |
 | [Noto Sans SC](https://github.com/notofonts/noto-cjk) (Fontsource 5.3.2) | 중국어 간체 글꼴. 중국어를 고를 때만 불러온다 | OFL-1.1 | `LICENSES/noto-sans-sc.txt` |
+| [React](https://github.com/facebook/react) 19.3.1 (react, react-dom, scheduler 0.28.0) | 화면 라이브러리. 배포 결과물에 들어간다 | MIT | `LICENSES/react.txt` |
 
 가져온 파일에는 첫 줄 주석으로 원본 경로를 적는다. 이미지, 소리, 글꼴을 추가하면 이 표에 출처와 라이선스를 적는다.
