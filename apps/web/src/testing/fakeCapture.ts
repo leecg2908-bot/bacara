@@ -20,6 +20,7 @@ export function fakeCapture(options: FakeCaptureOptions, store: Store) {
   const calibrations = store<readonly Calibration[]>(options.calibrations ?? [])
   const profiles = store<readonly ScreenProfile[]>(options.profiles ?? SCREEN_PROFILES)
   const newShoeListeners = new Set<(undo: () => Promise<void>) => void>()
+  let savedAreas = 0
   const patch = (value: Partial<FakeSession>) => session.set({ ...session.getSnapshot(), ...value })
   const start = async () => {
     session.set({ ...IDLE, state: 'tracking', profileId: session.getSnapshot().profileId })
@@ -56,7 +57,7 @@ export function fakeCapture(options: FakeCaptureOptions, store: Store) {
   const calibrationStore: CalibrationStore = {
     getSnapshot: calibrations.getSnapshot,
     subscribe: calibrations.subscribe,
-    save: async (area) => calibrations.set([{ ...area, id: `area-${calibrations.getSnapshot().length + 1}`, savedAt: Date.now() }, ...calibrations.getSnapshot()]),
+    save: async (area) => calibrations.set([{ ...area, id: `area-${(savedAreas += 1)}`, savedAt: Date.now() }, ...calibrations.getSnapshot()]),
     remove: async (id) => calibrations.set(calibrations.getSnapshot().filter((area) => area.id !== id)),
   }
   const profileStore: ProfileStore = { getSnapshot: profiles.getSnapshot, subscribe: profiles.subscribe, refresh: async () => {} }

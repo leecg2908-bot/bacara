@@ -19,7 +19,7 @@ export interface CalibrationController extends CalibrationStore {
 
 type Size = Calibration['sourceSize']
 
-/** 창 크기를 바꿀 때마다 하나씩 늘어나므로 최근 것만 남긴다. */
+/** 창 모양을 바꿀 때마다 하나씩 늘어나므로 최근 것만 남긴다. */
 const MAX_SAVED = 10
 /** 창 크기를 조금 바꾼 정도는 같은 비율로 본다. */
 const RATIO_TOLERANCE = 0.02
@@ -43,16 +43,12 @@ function isCalibration(value: unknown): value is Calibration {
   )
 }
 
-const sameSize = (a: Size, b: Size) => a.width === b.width && a.height === b.height
+const fits = (one: Calibration, profileId: string, { width, height }: Size) =>
+  one.profileId === profileId && Math.abs((one.sourceSize.width / one.sourceSize.height) * (height / width) - 1) <= RATIO_TOLERANCE
 
 /** 이 화면에 그대로 쓸 수 있는 영역. saved는 최근에 저장한 것부터 */
-export function findCalibration(saved: readonly Calibration[], profileId: string, size: Size): Calibration | undefined {
-  const ratio = size.width / size.height
-  const usable = saved.filter(
-    (one) => one.profileId === profileId && Math.abs(one.sourceSize.width / one.sourceSize.height / ratio - 1) <= RATIO_TOLERANCE,
-  )
-  return usable.find((one) => sameSize(one.sourceSize, size)) ?? usable[0]
-}
+export const findCalibration = (saved: readonly Calibration[], profileId: string, size: Size): Calibration | undefined =>
+  saved.find((one) => fits(one, profileId, size))
 
 export async function createCalibrationStore({ db, now, newId, createChannel = browserChannel }: CalibrationStoreOptions): Promise<CalibrationController> {
   const list = createValue<readonly Calibration[]>([])
@@ -83,8 +79,7 @@ export async function createCalibrationStore({ db, now, newId, createChannel = b
 
     async save({ profileId, region, sourceSize }) {
       const created: Calibration = { id: newId(), profileId, region, sourceSize, savedAt: now() }
-      const withCreated = (rows: readonly Calibration[]) =>
-        [created, ...rows.filter((row) => row.profileId !== profileId || !sameSize(row.sourceSize, sourceSize))].slice(0, MAX_SAVED)
+      const withCreated = (rows: readonly Calibration[]) => [created, ...rows.filter((row) => !fits(row, profileId, sourceSize))].slice(0, MAX_SAVED)
       updates += 1
       list.set(withCreated(list.getSnapshot()))
       if (!db) return
@@ -100,10 +95,9 @@ export async function createCalibrationStore({ db, now, newId, createChannel = b
     },
 
     async remove(id) {
+      if (db) await transact(db, ['calibrations'], 'readwrite', (tx) => requestResult(tx.objectStore('calibrations').delete(id)))
       updates += 1
       list.set(list.getSnapshot().filter((row) => row.id !== id))
-      if (!db) return
-      await transact(db, ['calibrations'], 'readwrite', (tx) => requestResult(tx.objectStore('calibrations').delete(id)))
       notify()
     },
 

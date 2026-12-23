@@ -32,22 +32,28 @@ describe('화면 영역 저장', () => {
     expect(saved[1]).toEqual({ id: expect.any(String), profileId: 'a', region: REGION, sourceSize: { width: 1600, height: 900 }, savedAt: 101 })
   })
 
-  it('같은 프로필과 화면 크기로 다시 맞추면 바꾼다', async () => {
+  // 비율이 같으면 크기가 달라도 같은 영역을 쓰므로, 둘 다 남기면 하나를 지워도 다음 연결에서 다시 맞추지 않는다.
+  it('같은 프로필과 가로세로 비율로 다시 맞추면 바꾼다', async () => {
     const { make } = await setup()
     const store = await make()
     await store.save(area())
-    await store.save(area({ region: { ...REGION, x: 0.3 } }))
+    await store.save(area({ region: { ...REGION, x: 0.3 }, sourceSize: { width: 1280, height: 720 } }))
     await store.save(area({ profileId: 'b' }))
-    expect((await make()).getSnapshot().map(({ profileId, region }) => [profileId, region.x])).toEqual([['b', 0.1], ['a', 0.3]])
+    await store.save(area({ sourceSize: { width: 900, height: 1600 } }))
+    expect((await make()).getSnapshot().map(({ profileId, region, sourceSize }) => [profileId, region.x, sourceSize.width])).toEqual([
+      ['a', 0.1, 900],
+      ['b', 0.1, 1600],
+      ['a', 0.3, 1280],
+    ])
   })
 
-  it('창 크기를 자주 바꿔도 최근 10개만 남긴다', async () => {
+  it('창 모양을 자주 바꿔도 최근 10개만 남긴다', async () => {
     const { make } = await setup()
     const store = await make()
-    for (let width = 1001; width <= 1012; width += 1) await store.save(area({ sourceSize: { width, height: 500 } }))
+    for (let width = 1000; width <= 2100; width += 100) await store.save(area({ sourceSize: { width, height: 500 } }))
     const widths = (await make()).getSnapshot().map((one) => one.sourceSize.width)
     expect(widths).toHaveLength(10)
-    expect([widths[0], widths[9]]).toEqual([1012, 1003])
+    expect([widths[0], widths[9]]).toEqual([2100, 1200])
   })
 
   it('지우면 다른 탭에서도 사라진다', async () => {
@@ -58,6 +64,21 @@ describe('화면 영역 저장', () => {
     await there.remove(there.getSnapshot()[0]?.id ?? '')
     await until(() => here.getSnapshot().length === 0)
     expect((await make()).getSnapshot()).toEqual([])
+  })
+
+  it('기기에서 지우지 못하면 목록에도 그대로 둔다', async () => {
+    const { make } = await setup()
+    const store = await make()
+    await store.save(area())
+    const saved = store.getSnapshot()
+    const broken = vi.spyOn(IDBObjectStore.prototype, 'delete').mockImplementation(() => {
+      throw new DOMException('broken', 'UnknownError')
+    })
+    await expect(store.remove(saved[0]?.id ?? '')).rejects.toThrow()
+    expect(store.getSnapshot()).toEqual(saved)
+    broken.mockRestore()
+    await store.remove(saved[0]?.id ?? '')
+    expect(store.getSnapshot()).toEqual([])
   })
 
   it('형식이 맞지 않는 저장 값은 버린다', async () => {
@@ -113,12 +134,6 @@ describe('저장된 영역 고르기', () => {
     // 비율로 저장했으므로 두 크기에서 화면의 같은 곳이다.
     expect([REGION.x * 1600, REGION.x * 1280]).toEqual([160, 128])
     expect(findCalibration(list, 'a', { width: 1283, height: 720 })?.id).toBe('wide')
-  })
-
-  it('크기가 같은 것을 먼저, 없으면 비율이 같은 것 중 최근 것을 고른다', () => {
-    const list = [saved('recent', 1600, 900), saved('same', 1280, 720), saved('other', 1280, 720, 'b')]
-    expect(findCalibration(list, 'a', { width: 1280, height: 720 })?.id).toBe('same')
-    expect(findCalibration(list, 'a', { width: 1920, height: 1080 })?.id).toBe('recent')
   })
 
   it('비율이나 프로필이 다르면 쓰지 않는다', () => {

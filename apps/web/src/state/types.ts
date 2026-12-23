@@ -97,8 +97,9 @@ export interface ProfileStore extends Readable<readonly ScreenProfile[]> {
   refresh(): Promise<void>
 }
 
+/** 최근에 저장한 것부터 준다. */
 export interface CalibrationStore extends Readable<readonly Calibration[]> {
-  /** 같은 프로필과 화면 크기의 영역은 하나만 남긴다. */
+  /** 같은 프로필과 가로세로 비율의 영역은 하나만 남긴다. */
   save(calibration: Pick<Calibration, 'profileId' | 'region' | 'sourceSize'>): Promise<void>
   remove(id: string): Promise<void>
 }
