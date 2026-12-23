@@ -1,0 +1,246 @@
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Round } from '@scoreboard/core'
+import { createFakeChannels, createIds, until } from '../state/testing/fakes.ts'
+import { openDb, requestResult, transact } from './db.ts'
+import { createShoeStore, NotWriterError } from './shoeStore.ts'
+
+afterEach(() => vi.restoreAllMocks())
+
+const round = (id: string): Round => ({
+  id, winner: 'banker', playerPair: false, bankerPair: false, source: 'manual', recordedAt: 1,
+})
+
+async function setup() {
+  const db = await openDb('t', new IDBFactory())
+  const clock = { t: 1000 }
+  const channels = createFakeChannels()
+  const newId = createIds()
+  const make = () =>
+    createShoeStore({ db, now: () => ++clock.t, newId, undoWindowMs: 8000, createChannel: channels })
+  const outbox = () =>
+    transact(db, ['outbox'], 'readonly', (tx) => requestResult(tx.objectStore('outbox').getAll()))
+  const raw = () => transact(db, ['shoes'], 'readonly', (tx) => requestResult(tx.objectStore('shoes').getAll()))
+  const put = (value: unknown) =>
+    transact(db, ['shoes'], 'readwrite', async (tx) => {
+      await requestResult(tx.objectStore('shoes').put(value))
+    })
+  return { db, clock, store: make(), make, outbox, raw, put }
+}
+
+const failPutsTo = (storeName: string) => {
+  const original = IDBObjectStore.prototype.put
+  return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
+    if (this.name === storeName) throw new DOMException('full', 'QuotaExceededError')
+    return original.apply(this, args)
+  })
+}
+
+describe('create, save, close, reopen', () => {
+  it('create는 기록 중이던 슈를 닫고 둘 다 outbox에 남긴다', async () => {
+    const { store, outbox } = await setup()
+    const first = await store.create()
+    const second = await store.create()
+    expect((await store.get(first.id))?.status).toBe('closed')
+    expect((await store.getActive())?.id).toBe(second.id)
+    expect((await store.list()).map((s) => s.id)).toEqual([second.id, first.id])
+    expect((await outbox()).map((e) => e.shoeId).sort()).toEqual([first.id, second.id].sort())
+  })
+
+  it('save는 판과 갱신 시각을 저장하고 outbox는 슈마다 최신 것만 남긴다', async () => {
+    const { store, outbox } = await setup()
+    const shoe = await store.create()
+    const saved = await store.save({ ...shoe, rounds: [round('r1')] })
+    expect(saved.updatedAt).toBeGreaterThan(shoe.updatedAt)
+    expect((await store.get(shoe.id))?.rounds).toEqual([round('r1')])
+    expect(await outbox()).toEqual([{ shoeId: shoe.id, op: 'put', revision: 0, queuedAt: expect.any(Number) }])
+  })
+
+  it('save는 이름, 상태, 숨김 표시를 바꾸지 않고 revision을 낮추지 않는다', async () => {
+    const { store, put } = await setup()
+    const stale = await store.create()
+    await put({ ...stale, revision: 3 })
+    await store.rename(stale.id, '새 이름')
+    await store.close(stale.id)
+    await store.hide(stale.id)
+    const saved = await store.save({ ...stale, rounds: [round('r1')] })
+    expect(saved).toMatchObject({ title: '새 이름', status: 'closed', revision: 3 })
+    expect(saved.deletedAt).toBeDefined()
+    expect(saved.rounds).toHaveLength(1)
+  })
+
+  it('reopen하면 기록 중이던 다른 슈가 닫힌다', async () => {
+    const { store } = await setup()
+    const first = await store.create()
+    const second = await store.create()
+    expect((await store.reopen(first.id))?.status).toBe('active')
+    expect((await store.get(second.id))?.status).toBe('closed')
+    expect((await store.getActive())?.id).toBe(first.id)
+  })
+
+  it('없는 슈나 숨긴 슈의 reopen은 아무것도 바꾸지 않는다', async () => {
+    const { store } = await setup()
+    const first = await store.create()
+    const second = await store.create()
+    await store.hide(first.id)
+    expect(await store.reopen(first.id)).toBeUndefined()
+    expect(await store.reopen('00000000-0000-4000-8000-999999999999')).toBeUndefined()
+    expect((await store.getActive())?.id).toBe(second.id)
+  })
+
+  it('제목은 공백을 자르고 60 코드 포인트로 제한한다', async () => {
+    const { store } = await setup()
+    const shoe = await store.create()
+    await store.rename(shoe.id, `  ${'🎲'.repeat(70)}  `)
+    expect((await store.get(shoe.id))?.title).toBe('🎲'.repeat(60))
+  })
+})
+
+describe('hide, restore, purge', () => {
+  it('hide는 목록에서만 빼고 outbox를 바꾸지 않는다', async () => {
+    const { store, outbox, raw } = await setup()
+    const shoe = await store.create()
+    const before = await outbox()
+    const [record] = await raw()
+    await store.hide(shoe.id)
+    expect(await store.list()).toEqual([])
+    expect(await store.getActive()).toBeUndefined()
+    expect(await outbox()).toEqual(before)
+    const [hidden] = await raw()
+    expect(hidden).toEqual({ ...record, deletedAt: expect.any(Number) })
+  })
+
+  it('숨긴 슈는 되돌리기 시간이 끝난 뒤에만 outbox에 들어간다', async () => {
+    const { store, outbox, clock, put } = await setup()
+    const shoe = await store.create()
+    await put({ ...shoe, revision: 2 })
+    await store.hide(shoe.id)
+    const hiddenAt = clock.t
+    clock.t = hiddenAt + 7000
+    await store.purgeExpired()
+    expect(await outbox()).not.toContainEqual(expect.objectContaining({ op: 'delete' }))
+    clock.t = hiddenAt + 8000
+    await store.purgeExpired()
+    expect(await outbox()).toEqual([expect.objectContaining({ shoeId: shoe.id, op: 'delete', revision: 2 })])
+    expect(await store.get(shoe.id)).toBeUndefined()
+  })
+
+  it('서버에 없는 슈를 purge하면 outbox 항목도 지운다', async () => {
+    const { store, outbox, raw } = await setup()
+    const shoe = await store.create()
+    await store.hide(shoe.id)
+    await store.purge(shoe.id)
+    expect(await raw()).toEqual([])
+    expect(await outbox()).toEqual([])
+  })
+
+  it('restore한 슈는 늦게 온 purge에 지워지지 않는다', async () => {
+    const { store } = await setup()
+    const shoe = await store.create()
+    await store.hide(shoe.id)
+    await store.restore(shoe.id)
+    await store.purge(shoe.id)
+    expect((await store.getActive())?.id).toBe(shoe.id)
+  })
+
+  it('숨긴 기록 중 슈는 새 슈를 만들 때 닫히지만 outbox에는 넣지 않는다', async () => {
+    const { store, outbox, raw, put } = await setup()
+    const shoe = await store.create()
+    await put({ ...shoe, deletedAt: 5 })
+    const before = (await outbox()).find((e) => e.shoeId === shoe.id)
+    await store.create()
+    expect((await raw()).find((s) => s.id === shoe.id)?.status).toBe('closed')
+    expect((await outbox()).find((e) => e.shoeId === shoe.id)).toEqual(before)
+  })
+})
+
+describe('트랜잭션 실패', () => {
+  it.each(['outbox', 'shoes'])('%s 쓰기가 실패하면 shoes와 outbox가 모두 그대로다', async (name) => {
+    const { store, outbox, raw } = await setup()
+    const shoe = await store.create()
+    const shoes = await raw()
+    const entries = await outbox()
+    failPutsTo(name)
+    await expect(store.save({ ...shoe, rounds: [round('r1')] })).rejects.toThrow()
+    await expect(store.create()).rejects.toThrow()
+    await expect(store.rename(shoe.id, 'x')).rejects.toThrow()
+    vi.restoreAllMocks()
+    expect(await raw()).toEqual(shoes)
+    expect(await outbox()).toEqual(entries)
+  })
+
+  it('DB가 없으면 모든 작업이 거절된다', async () => {
+    const store = createShoeStore({ db: null, now: () => 1, newId: createIds(), undoWindowMs: 8000 })
+    await expect(store.list()).rejects.toThrow()
+    await expect(store.create()).rejects.toThrow()
+  })
+})
+
+describe('깨진 값', () => {
+  it('읽을 수 없는 항목은 건너뛰고 나머지를 돌려준다', async () => {
+    const { store, put, raw } = await setup()
+    const good = await store.create()
+    const broken = '00000000-0000-4000-8000-000000000999'
+    await put({ id: broken, status: 'active', startedAt: 99999, updatedAt: 1, rounds: 'oops' })
+    expect((await store.list()).map((s) => s.id)).toEqual([good.id])
+    expect((await store.getActive())?.id).toBe(good.id)
+    expect(await store.get(broken)).toBeUndefined()
+    await store.create()
+    expect(await raw()).toHaveLength(3)
+  })
+
+  it('저장 형식에 맞지 않는 슈는 저장하지 않는다', async () => {
+    const { store } = await setup()
+    const shoe = await store.create()
+    await expect(store.save({ ...shoe, rounds: [round('한글 ID')] })).rejects.toThrow()
+  })
+})
+
+describe('기록 권한 토큰과 recorder용 저장', () => {
+  it('새 토큰이 나온 뒤의 옛 토큰 저장은 거절한다', async () => {
+    const { store, make } = await setup()
+    const shoe = await store.create()
+    const old = await store.takeFence()
+    await make().takeFence()
+    await expect(store.saveRecorded({ ...shoe, rounds: [round('r1')] }, { isNew: false, fence: old })).rejects.toThrow(
+      NotWriterError,
+    )
+    expect((await store.get(shoe.id))?.rounds).toEqual([])
+  })
+
+  it('지워진 슈를 되살리지 않는다', async () => {
+    const { store } = await setup()
+    const shoe = await store.create()
+    const fence = await store.takeFence()
+    await store.clearAll()
+    expect(await store.saveRecorded(shoe, { isNew: false, fence })).toBeNull()
+    expect(await store.list()).toEqual([])
+  })
+})
+
+describe('알림', () => {
+  it('이 탭과 다른 탭에 알린다', async () => {
+    const { store, make } = await setup()
+    const other = make()
+    const here = vi.fn()
+    const there = vi.fn()
+    store.subscribe(here)
+    const unsubscribe = other.subscribe(there)
+    await store.create()
+    expect(here).toHaveBeenCalled()
+    await until(() => there.mock.calls.length > 0)
+    unsubscribe()
+  })
+
+  it('BroadcastChannel이 없어도 같은 탭에는 알린다', async () => {
+    const { db } = await setup()
+    const store = createShoeStore({
+      db, now: () => 1, newId: createIds(), undoWindowMs: 1, createChannel: () => null,
+    })
+    const listener = vi.fn()
+    store.subscribe(listener)
+    await store.create()
+    expect(listener).toHaveBeenCalledOnce()
+  })
+})
+
