@@ -51,6 +51,11 @@
   outline: none;
 }
 
+/* 키보드로 내려갈 때 초점이 아래에 붙은 탭이나 입력 패널 뒤로 숨지 않게 한다. */
+:where(.shell-main, .shell-footer) :where(a, button, input, select, summary, [tabindex]) {
+  scroll-margin-bottom: calc(var(--bottom-bar, 0px) + var(--space-4));
+}
+
 .nav-top a,
 .nav-bottom a,
 .menu-list a {
