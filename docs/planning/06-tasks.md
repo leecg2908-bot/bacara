@@ -70,92 +70,92 @@ flowchart TD
   P0-T0.2 --> P0-T1.3["P0-T1.3 PC 캡처 시험 페이지"]
 ```
 
-### [ ] P0-T0.1: 저장소 초기화
+### [x] P0-T0.1: 저장소 초기화
 - **담당**: frontend-specialist
 - **의존성**: 없음
 - **파일**: `.gitignore`, `package.json`, `LICENSES/nine-road-baccarat-lab.txt`, `ATTRIBUTION.md`
 - **스펙**: 첫 커밋 전에 `.gitignore`부터 만든다. `*.mp4`, `worktree/`, `.dev.vars`, `.env*`, `node_modules/`, `dist/`, `.wrangler/`를 제외한다. npm 작업 공간으로 `apps/web`, `packages/core`, `packages/vision`을 만들고 기준 저장소의 MIT 원문을 `LICENSES/`에 보관한다
 - **근거**: TRD 2장, 3장
 - **완료 조건**:
-  - [ ] `git status`에 `evolution-speed-baccarat.mp4`가 보이지 않음 (104MB이고 잔액과 닉네임이 찍혀 있음)
-  - [ ] `npm install`이 Node 24에서 성공
+  - [x] `git status`에 `evolution-speed-baccarat.mp4`가 보이지 않음 (104MB이고 잔액과 닉네임이 찍혀 있음)
+  - [x] `npm install`이 Node 24에서 성공
 - **병렬**: 없음
 
-### [ ] P0-T0.2: 빌드와 테스트 도구 설정
+### [x] P0-T0.2: 빌드와 테스트 도구 설정
 - **담당**: frontend-specialist
 - **의존성**: P0-T0.1
 - **파일**: `tsconfig*.json`, `vitest.config.ts`, `playwright.config.ts`, `eslint.config.js`, `apps/web/`
 - **스펙**: React 19, TypeScript 6, Vite 8 빈 앱과 Vitest, Playwright, axe, ESLint를 설정한다. `strict`와 `noUncheckedIndexedAccess`를 켜고 Vitest가 `*.test.ts(x)`와 `*.verify.ts`를 모두 읽게 한다
 - **근거**: TRD 1장, 코딩 규칙 3장
 - **완료 조건**:
-  - [ ] `npm run check`가 타입 검사, 린트, 테스트, 빌드를 모두 실행
-  - [ ] 빈 화면 E2E 1개 통과
+  - [x] `npm run check`가 타입 검사, 린트, 테스트, 빌드를 모두 실행
+  - [x] 빈 화면 E2E 1개 통과
 - **병렬**: 없음
 
-### [ ] P0-T0.3: 패키지 경계와 라이선스 검사, CI
+### [x] P0-T0.3: 패키지 경계와 라이선스 검사, CI
 - **담당**: backend-specialist
 - **의존성**: P0-T0.2
 - **파일**: `scripts/check-architecture.mjs`, `scripts/check-licenses.mjs`, `.github/workflows/ci.yml`
 - **스펙**: 기준 저장소의 `scripts/check-architecture.mjs`를 새 패키지 경계에 맞게 고친다. 의존성 라이선스 허용 목록 검사와 GitHub Actions를 추가한다
 - **근거**: 코딩 규칙 2장, 9장
 - **완료 조건**:
-  - [ ] `packages/core`에서 React를 가져오면 검사가 실패함을 확인
-  - [ ] GPL·LGPL 의존성을 넣으면 검사가 실패함을 확인
+  - [x] `packages/core`에서 React를 가져오면 검사가 실패함을 확인
+  - [x] GPL·LGPL 의존성을 넣으면 검사가 실패함을 확인
 - **병렬**: P0-T0.4, P0-T0.5, P0-T1.3
 
-### [ ] P0-T0.4: 서버 골격
+### [x] P0-T0.4: 서버 골격
 - **담당**: backend-specialist
 - **의존성**: P0-T0.2
-- **파일**: `wrangler.jsonc`, `functions/api/v1/health.ts`, `functions/tsconfig.json`
+- **파일**: `wrangler.jsonc`, `functions/api/v1/health.ts`, `functions/tsconfig.json`, `tests/functions/health.test.ts`
 - **스펙**: Pages Functions와 D1 로컬 실행 환경을 만든다. 기준 저장소의 `wrangler.jsonc`는 복사하지 않고 새로 쓴다
 - **근거**: TRD 3장
 - **완료 조건**:
-  - [ ] 원저작자의 Cloudflare 계정 ID, 프로젝트명, D1 ID가 저장소에 하나도 없음
-  - [ ] 로컬에서 `/api/v1/health`가 200을 반환
+  - [x] 원저작자의 Cloudflare 계정 ID, 프로젝트명, D1 ID가 저장소에 하나도 없음
+  - [x] 로컬에서 `/api/v1/health`가 200을 반환
 - **병렬**: P0-T0.3, P0-T0.5, P0-T1.3
 
-### [ ] P0-T0.5: 공통 타입 계약
+### [x] P0-T0.5: 공통 타입 계약
 - **담당**: backend-specialist
 - **의존성**: P0-T0.2
 - **파일**: `packages/core/src/types.ts`, `packages/vision/src/types.ts`
 - **스펙**: `Round`, `Shoe`, `LedgerCommand`, `AskRoadResult`, `FrameSource`, `ScreenProfile`, `BoardSnapshot`, `CaptureState`를 정의한다. 명세에서 추가한 `Shoe.conflictOf`, `Shoe.deletedAt`, `ScreenProfile.readTarget`과 페어 점 위치를 포함한다
 - **근거**: TRD 5장, 6.2, `specs/shared/types.yaml`, G-01, G-02, G-06
 - **완료 조건**:
-  - [ ] `specs/domain/resources.yaml`의 모든 필드가 타입에 있음
+  - [x] `specs/domain/resources.yaml`의 모든 필드가 타입에 있음
 - **병렬**: P0-T0.3, P0-T0.4, P0-T1.3
 
-### [ ] P0-T1.1: 샘플 영상 정답 데이터
+### [x] P0-T1.1: 샘플 영상 정답 데이터
 - **담당**: test-specialist
 - **의존성**: P0-T0.5
 - **파일**: `fixtures/evolution-speed-mobile/shoe-01.json`
 - **스펙**: `evolution-speed-baccarat.mp4`의 판별 결과를 JSON으로 만든다. 새로 끝난 34판은 **결과 배너**를 보고 적는다. 대로를 보고 적으면 대로 판독기를 검증할 수 없다. 영상 시작 전에 끝난 판은 `verified: false`로 구분한다
 - **근거**: TRD 6.6의 1~2번
 - **완료 조건**:
-  - [ ] 마지막 화면의 판 수와 B/P/T 횟수가 정답과 일치
-  - [ ] JSON에 잔액, 닉네임, 주소가 없음
+  - [x] 마지막 화면의 판 수와 B/P/T 횟수가 정답과 일치
+  - [x] JSON에 잔액, 닉네임, 주소가 없음
 - **병렬**: 없음
 
-### [ ] P0-T1.2: 시험 판독기와 결과 보고서
+### [x] P0-T1.2: 시험 판독기와 결과 보고서
 - **담당**: backend-specialist
 - **의존성**: P0-T1.1
 - **파일**: `scripts/p0/read-video.ts`, `docs/validation/p0-result.md`
 - **스펙**: 영상 파일에서 대로와 구슬판을 읽어 정답과 비교하는 개발용 스크립트를 만들고 결과를 보고서로 남긴다. 보고서 맨 앞에 판정 값 네 개를 둔다. `d02`는 2026-12-23에 사용자가 승인했으므로 `approved`, 나머지 `pc_capture`, `android_capture`, `recent_footage`는 `pending`이다. 이 값은 사람이 확인한 뒤에만 바꾼다
 - **근거**: TRD 6.6의 3번, G-01
 - **완료 조건**:
-  - [ ] 구슬판과 대로의 결과를 따로 보고
-  - [ ] 색 기준을 맞춘 영상과 확인용 영상이 같다는 한계를 적음
-  - [ ] 영상에 나오지 않아 확인하지 못한 모양(꺾인 줄, 화면 밀림, 연속 타이)을 적음
+  - [x] 구슬판과 대로의 결과를 따로 보고
+  - [x] 색 기준을 맞춘 영상과 확인용 영상이 같다는 한계를 적음
+  - [x] 영상에 나오지 않아 확인하지 못한 모양(꺾인 줄, 화면 밀림, 연속 타이)을 적음
 - **병렬**: 없음
 
-### [ ] P0-T1.3: PC 캡처 시험 페이지
+### [x] P0-T1.3: PC 캡처 시험 페이지
 - **담당**: frontend-specialist
 - **의존성**: P0-T0.2
-- **파일**: `apps/web/src/dev/CaptureProbe.tsx`
+- **파일**: `apps/web/capture-probe.html`, `apps/web/src/dev/`
 - **스펙**: 화면을 공유받아 검은 화면 여부, 초당 처리 장수, 메모리를 30분 동안 기록하는 개발 전용 페이지를 만든다. 영상은 저장하지 않고 숫자만 보여 준다
 - **근거**: TRD 6.4, 6.6의 4번
 - **완료 조건**:
-  - [ ] 운영 빌드에 이 페이지가 포함되지 않음
-  - [ ] 화면을 숨긴 탭에서도 처리 장수를 기록
+  - [x] 운영 빌드에 이 페이지가 포함되지 않음
+  - [x] 화면을 숨긴 탭에서도 처리 장수를 기록
 - **병렬**: P0-T0.3, P0-T0.4, P0-T0.5
 
 ---
@@ -1188,7 +1188,7 @@ flowchart TD
 ### [ ] P5-R1-T1: 서버 DB 스키마
 - **담당**: backend-specialist
 - **의존성**: P0-T0.4
-- **파일**: `functions/api/v1/_lib/schema.test.ts` → `migrations/0001_initial.sql`
+- **파일**: `tests/functions/api/v1/_lib/schema.test.ts` → `migrations/0001_initial.sql`
 - **스펙**: DB 설계 3장의 SQL로 첫 마이그레이션을 만들고 로컬 D1에서 실행한다
 - **근거**: DB 설계 3장
 - **완료 조건**:
@@ -1203,7 +1203,7 @@ flowchart TD
 - **리소스**: `login` (server)
 - **엔드포인트**: `POST /api/v1/auth/code`, `POST /api/v1/auth/verify`, `POST /api/v1/auth/logout`
 - **필드**: email, code, attemptsRemaining, expiresAt
-- **파일**: `functions/api/v1/auth/auth.test.ts` → `functions/api/v1/auth/`
+- **파일**: `tests/functions/api/v1/auth/auth.test.ts` → `functions/api/v1/auth/`
 - **스펙**: 코드 발송, 확인, 로그아웃과 요청 제한을 만든다. 메일 발송은 인터페이스로 분리하고 개발 환경에서는 가짜 발송기를 쓴다
 - **근거**: TRD 7장, 8장
 - **완료 조건**:
@@ -1222,7 +1222,7 @@ flowchart TD
 - **리소스**: `account` (server)
 - **엔드포인트**: `GET /api/v1/me`, `DELETE /api/v1/me`
 - **필드**: email, locale, plan
-- **파일**: `functions/api/v1/me.test.ts` → `functions/api/v1/me.ts`
+- **파일**: `tests/functions/api/v1/me.test.ts` → `functions/api/v1/me.ts`
 - **스펙**: 계정 조회와 삭제를 만든다. 이용 권한 행이 없으면 `free`로 본다
 - **근거**: TRD 7장, DB 설계 7~8장
 - **완료 조건**:
@@ -1238,7 +1238,7 @@ flowchart TD
 - **리소스**: `shoes` (synced)
 - **엔드포인트**: `GET /api/v1/shoes`, `PUT /api/v1/shoes/:id`, `DELETE /api/v1/shoes/:id`
 - **필드**: id, title, status, rounds, startedAt, updatedAt, revision, schemaVersion, deletedAt
-- **파일**: `functions/api/v1/shoes/shoes.test.ts` → `functions/api/v1/shoes/`
+- **파일**: `tests/functions/api/v1/shoes/shoes.test.ts` → `functions/api/v1/shoes/`
 - **스펙**: 변경분 조회, 저장, 삭제 표시를 만든다. 저장할 때 이전 `revision`을 비교한다. `conflictOf`는 기기에만 두는 값이므로 받지도 저장하지도 않는다
 - **근거**: TRD 7장, DB 설계 5장
 - **완료 조건**:
