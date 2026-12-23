@@ -323,7 +323,7 @@ flowchart TD
   P2-S7-T2 --> P2-S7-V["P2-S7-V 안내와 약관 연결점 검증"]
 ```
 
-### [ ] P2-R1-T1: 슈 기기 저장
+### [x] P2-R1-T1: 슈 기기 저장
 - **담당**: backend-specialist
 - **의존성**: P1-R3-T1, P1-R5-T1
 - **리소스**: `shoes` (synced)
@@ -332,14 +332,14 @@ flowchart TD
 - **스펙**: IndexedDB에 `shoes`, `settings`, `calibrations`, `outbox`를 만든다. 슈 저장과 `outbox` 기록은 한 트랜잭션으로 처리한다. create, close, reopen, rename, hide, restore, purge를 제공한다
 - **근거**: DB 설계 6장, G-05
 - **완료 조건**:
-  - [ ] 저장 중 오류가 나면 `shoes`와 `outbox` 모두 바뀌지 않음
-  - [ ] reopen하면 기록 중이던 다른 슈가 닫힘
-  - [ ] 숨긴 슈는 되돌리기 시간이 끝난 뒤에만 `outbox`에 들어감
+  - [x] 저장 중 오류가 나면 `shoes`와 `outbox` 모두 바뀌지 않음
+  - [x] reopen하면 기록 중이던 다른 슈가 닫힘
+  - [x] 숨긴 슈는 되돌리기 시간이 끝난 뒤에만 `outbox`에 들어감
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P2-R4-T1
 
-### [ ] P2-R2-T1: 설정 저장
+### [x] P2-R2-T1: 설정 저장
 - **담당**: backend-specialist
 - **의존성**: P2-R1-T1
 - **리소스**: `settings` (local)
@@ -348,13 +348,13 @@ flowchart TD
 - **스펙**: 설정 7종을 저장하고 기본값을 제공한다. 전체 내보내기와 기기 기록 삭제를 포함한다
 - **근거**: `specs/domain/resources.yaml` settings
 - **완료 조건**:
-  - [ ] 확인 요청 소리의 기본값은 꺼짐
-  - [ ] 기기 기록을 지워도 언어와 설정은 유지
+  - [x] 확인 요청 소리의 기본값은 꺼짐
+  - [x] 기기 기록을 지워도 언어와 설정은 유지
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P2-R3-T1
 
-### [ ] P2-R3-T1: 저장 상태와 기록 권한
+### [x] P2-R3-T1: 저장 상태와 기록 권한
 - **담당**: backend-specialist
 - **의존성**: P2-R1-T1
 - **리소스**: `device_status` (runtime)
@@ -363,69 +363,69 @@ flowchart TD
 - **스펙**: 저장 중, 저장됨, 실패를 구분하고 Web Locks로 한 탭만 기록하게 한다. 화면 공유와 떠 있는 창 지원 여부, 연결 상태를 알려 준다. 기준 저장소의 `tableLease.ts`를 참고한다
 - **근거**: TRD 5장, 사용자 플로우 9장
 - **완료 조건**:
-  - [ ] 저장에 실패하면 "저장됨"이 되지 않음
-  - [ ] 다른 탭이 권한을 가져가면 기존 탭은 읽기 전용
+  - [x] 저장에 실패하면 "저장됨"이 되지 않음
+  - [x] 다른 탭이 권한을 가져가면 기존 탭은 읽기 전용
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P2-R2-T1
 
-### [ ] P2-R4-T1: 3개 언어 문구
+### [x] P2-R4-T1: 3개 언어 문구
 - **담당**: frontend-specialist
 - **의존성**: P0-T0.3
 - **파일**: `apps/web/src/i18n/dictionary.test.ts` → `apps/web/src/i18n/`
 - **스펙**: `ko`, `en`, `zh-Hans` 사전 객체를 만든다. 빠진 번역은 타입 오류가 되게 한다. 중국어 글꼴은 중국어를 고를 때만 불러온다
 - **근거**: TRD 10장, 디자인 시스템 3장, 8장
 - **완료 조건**:
-  - [ ] 한 언어에서 키를 빼면 타입 검사가 실패
-  - [ ] 예측, 추천, 승률에 해당하는 표현이 고지문 밖에 있으면 테스트 실패
+  - [x] 한 언어에서 키를 빼면 타입 검사가 실패
+  - [x] 예측, 추천, 승률에 해당하는 표현이 고지문 밖에 있으면 테스트 실패
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P2-R1-T1
 
-### [ ] P2-S0-T1: 공통 틀과 디자인 토큰
+### [x] P2-S0-T1: 공통 틀과 디자인 토큰
 - **담당**: frontend-specialist
 - **의존성**: P2-R4-T1, P2-R2-T1
 - **파일**: `apps/web/src/layout/AppShell.test.tsx` → `apps/web/src/layout/`, `apps/web/src/styles/tokens.css`
 - **스펙**: 색, 글꼴, 간격 토큰과 라우터, 주 메뉴, 하단 고지, 되돌리기 알림, 저장 오류 알림을 만든다. 나중 단계 화면으로 가는 링크는 기능 표시값으로 숨긴다. 개발 전용 `/demo` 경로를 만든다
 - **근거**: 디자인 시스템 2~4장, `specs/shared/components.yaml`
 - **완료 조건**:
-  - [ ] 본문 대비 4.5:1 이상
-  - [ ] 휴대폰에서는 메뉴가 아래, 기록판에서만 위
-  - [ ] Tailwind를 쓰지 않고 토큰 변수만 사용
-  - [ ] 운영 빌드에 `/demo`가 없음
+  - [x] 본문 대비 4.5:1 이상
+  - [x] 휴대폰에서는 메뉴가 아래, 기록판에서만 위
+  - [x] Tailwind를 쓰지 않고 토큰 변수만 사용
+  - [x] 운영 빌드에 `/demo`가 없음
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/p2-s0-t1` (loading, empty, normal, error)
 - **병렬**: 없음
 
-### [ ] P2-S0-T2: 로드 표시 컴포넌트
+### [x] P2-S0-T2: 로드 표시 컴포넌트
 - **담당**: frontend-specialist
 - **의존성**: P2-S0-T1, P1-R1-T1, P1-R2-T1
 - **파일**: `apps/web/src/components/RoadBoard.test.tsx` → `apps/web/src/components/RoadBoard.tsx`, `AskRoadRows.tsx`
 - **스펙**: `road_board`와 `ask_road_rows`를 만든다. 로드별 모양, 최신 열로 이동, 예상 칸 점멸, 화면 낭독기 요약을 포함한다
 - **근거**: 디자인 시스템 5~7장, 9장
 - **완료 조건**:
-  - [ ] 직접 옮긴 뒤에는 자동으로 이동하지 않고 "최신으로" 표시
-  - [ ] 값이 없는 問路는 회색 줄
-  - [ ] 동작 줄이기에서는 점멸 대신 점선
+  - [x] 직접 옮긴 뒤에는 자동으로 이동하지 않고 "최신으로" 표시
+  - [x] 값이 없는 問路는 회색 줄
+  - [x] 동작 줄이기에서는 점멸 대신 점선
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/p2-s0-t2` (empty, 12판, 80판, 긴 꼬리)
 - **병렬**: P2-S0-T3, P2-S5-T1
 
-### [ ] P2-S0-T3: 오프라인 실행
+### [x] P2-S0-T3: 오프라인 실행
 - **담당**: frontend-specialist
 - **의존성**: P2-S0-T1
 - **파일**: `tests/e2e/offline.spec.ts` → `apps/web/src/sw.ts`
 - **스펙**: 서비스 워커로 앱과 약관 본문을 저장해 인터넷 없이도 열리게 한다. 새 버전은 기록 중에 강제로 적용하지 않는다
 - **근거**: 사용자 플로우 9장
 - **완료 조건**:
-  - [ ] 오프라인에서 기록하고 새로고침해도 기록 유지
+  - [x] 오프라인에서 기록하고 새로고침해도 기록 유지
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P2-S0-T2, P2-S5-T1
 
-### [ ] P2-S1-T1: 기록판 표시
+### [x] P2-S1-T1: 기록판 표시
 - **담당**: frontend-specialist
 - **의존성**: P2-S0-T2, P2-R3-T1, P1-R4-T1
 - **화면**: S-01 기록판 (`/`)
@@ -435,14 +435,14 @@ flowchart TD
 - **스펙**: 상태 줄, 읽기 전용 안내, 로드 5개, 問路, 집계를 배치한다. 휴대폰과 PC 배치를 모두 만든다
 - **근거**: `specs/screens/scoreboard.yaml`
 - **완료 조건**:
-  - [ ] 360×740px 첫 화면에 로드 5개와 問路가 모두 보임
-  - [ ] 첫 판 전에는 안내 문구 표시
+  - [x] 360×740px 첫 화면에 로드 5개와 問路가 모두 보임
+  - [x] 첫 판 전에는 안내 문구 표시
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/scoreboard` (loading, empty, normal, 저장 실패, 읽기 전용)
 - **병렬**: P2-S3-T1, P2-S4-T1, P2-S7-T1
 
-### [ ] P2-S1-T2: 기록판 입력과 수정
+### [x] P2-S1-T2: 기록판 입력과 수정
 - **담당**: frontend-specialist
 - **의존성**: P2-S1-T1
 - **화면**: S-01 기록판 (`/`)
@@ -452,55 +452,55 @@ flowchart TD
 - **스펙**: 결과 버튼, 페어 토글, 되돌리기, 단축키, 새 슈와 대화상자 M-01, M-02, M-03을 만든다
 - **근거**: `specs/screens/scoreboard.yaml`, `specs/shared/components.yaml` dialogs
 - **완료 조건**:
-  - [ ] 연속으로 빠르게 10번 눌러도 10판 모두 기록
-  - [ ] 글을 입력하는 칸에서는 단축키가 동작하지 않음
-  - [ ] M-01 연령 기준은 임시값이며 출시 전 확정 표시를 남김
+  - [x] 연속으로 빠르게 10번 눌러도 10판 모두 기록
+  - [x] 글을 입력하는 칸에서는 단축키가 동작하지 않음
+  - [x] M-01 연령 기준은 임시값이며 출시 전 확정 표시를 남김
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/scoreboard` (페어 켜짐, 왼손 배치)
 - **병렬**: P2-S3-T2, P2-S7-T2
 
-### [ ] P2-S1-T3: 기록판 통합 테스트
+### [x] P2-S1-T3: 기록판 통합 테스트
 - **담당**: test-specialist
 - **의존성**: P2-S1-T2, P2-R1-T1
 - **화면**: S-01 기록판 (`/`)
 - **파일**: `tests/e2e/scoreboard.spec.ts`
 - **시나리오**: `specs/screens/scoreboard.yaml`의 `tests` (When/Then은 명세를 따른다)
-  - [ ] 한 번 눌러 기록 (US-01)
-  - [ ] 問路가 실제 카지노 화면과 같음 (US-03)
-  - [ ] 지난 판 수정 (US-02)
-  - [ ] 저장 실패를 숨기지 않음 (US-01)
+  - [x] 한 번 눌러 기록 (US-01)
+  - [x] 問路가 실제 카지노 화면과 같음 (US-03)
+  - [x] 지난 판 수정 (US-02)
+  - [x] 저장 실패를 숨기지 않음 (US-01)
 - **완료 조건**:
-  - [ ] 80판이 있는 슈에서 입력 후 100ms 안에 갱신
-  - [ ] axe 위반 0건
+  - [x] 80판이 있는 슈에서 입력 후 100ms 안에 갱신
+  - [x] axe 위반 0건
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P2-S3-V, P2-S4-T2, P2-S5-T2, P2-S7-V
 
-### [ ] P2-S1-V: 기록판 연결점 검증
+### [x] P2-S1-V: 기록판 연결점 검증
 - **담당**: test-specialist
 - **의존성**: P2-S1-T3
 - **화면**: S-01 기록판 (`/`)
 - **파일**: `tests/integration/scoreboard.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `shoes`.[id, title, status, startedAt] 존재
-  - [ ] Field Coverage: `rounds`.[id, winner, playerPair, bankerPair, source, recordedAt] 존재
-  - [ ] Field Coverage: `roads`.[beadPlate, bigRoad, eye, small, cockroach] 존재
-  - [ ] Field Coverage: `ask_road`.[banker, player, previewCells] 존재
-  - [ ] Field Coverage: `shoe_stats`.[roundCount, bankerCount, playerCount, tieCount, bankerPairCount, playerPairCount] 존재
-  - [ ] Field Coverage: `device_status`.[saveState, isWriter, canCapture, canFloat, platform] 존재
-  - [ ] Field Coverage: `settings`.[markStyle, haptics, leftHanded, shortcutsEnabled, holdSound, onboardingAcceptedAt] 존재
-  - [ ] Navigation: `action_bar` → `/capture` 버튼은 P3 전까지 숨김
-  - [ ] Navigation: `action_bar` → 떠 있는 창 버튼은 P3 전까지 숨김
-  - [ ] Navigation: `main_nav` → `/shoes` 이동
-  - [ ] Navigation: `main_nav` → `/settings` 이동
-  - [ ] 대화상자: `first_visit`, `edit_round`, `new_shoe` 열기와 닫기
-  - [ ] 공통 컴포넌트: `main_nav`, `legal_footer`, `road_board`, `ask_road_rows`, `result_buttons`, `save_error`, `undo_toast` 표시
+  - [x] Field Coverage: `shoes`.[id, title, status, startedAt] 존재
+  - [x] Field Coverage: `rounds`.[id, winner, playerPair, bankerPair, source, recordedAt] 존재
+  - [x] Field Coverage: `roads`.[beadPlate, bigRoad, eye, small, cockroach] 존재
+  - [x] Field Coverage: `ask_road`.[banker, player, previewCells] 존재
+  - [x] Field Coverage: `shoe_stats`.[roundCount, bankerCount, playerCount, tieCount, bankerPairCount, playerPairCount] 존재
+  - [x] Field Coverage: `device_status`.[saveState, isWriter, canCapture, canFloat, platform] 존재
+  - [x] Field Coverage: `settings`.[markStyle, haptics, leftHanded, shortcutsEnabled, holdSound, onboardingAcceptedAt] 존재
+  - [x] Navigation: `action_bar` → `/capture` 버튼은 P3 전까지 숨김
+  - [x] Navigation: `action_bar` → 떠 있는 창 버튼은 P3 전까지 숨김
+  - [x] Navigation: `main_nav` → `/shoes` 이동
+  - [x] Navigation: `main_nav` → `/settings` 이동
+  - [x] 대화상자: `first_visit`, `edit_round`, `new_shoe` 열기와 닫기
+  - [x] 공통 컴포넌트: `main_nav`, `legal_footer`, `road_board`, `ask_road_rows`, `result_buttons`, `save_error`, `undo_toast` 표시
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P2-S4-V, P2-S5-V
 
-### [ ] P2-S3-T1: 슈 기록 화면
+### [x] P2-S3-T1: 슈 기록 화면
 - **담당**: frontend-specialist
 - **의존성**: P2-S0-T2, P2-R1-T1, P1-R4-T1
 - **화면**: S-03 슈 기록 (`/shoes`)
@@ -510,42 +510,42 @@ flowchart TD
 - **스펙**: 날짜 필터, 슈 목록, 삭제와 되돌리기를 만든다. 작은 대로를 줄마다 표시한다
 - **근거**: `specs/screens/shoe-list.yaml`
 - **완료 조건**:
-  - [ ] 슈 300개에서도 보이는 줄만 그림
+  - [x] 슈 300개에서도 보이는 줄만 그림
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/shoe-list` (loading, empty, normal, error)
 - **병렬**: P2-S1-T1, P2-S4-T1, P2-S7-T1
 
-### [ ] P2-S3-T2: 슈 기록 통합 테스트
+### [x] P2-S3-T2: 슈 기록 통합 테스트
 - **담당**: test-specialist
 - **의존성**: P2-S3-T1
 - **화면**: S-03 슈 기록 (`/shoes`)
 - **파일**: `tests/e2e/shoe-list.spec.ts`
 - **시나리오**: `specs/screens/shoe-list.yaml`의 `tests` (When/Then은 명세를 따른다)
-  - [ ] 지난 슈 찾기 (US-08)
-  - [ ] 삭제와 되돌리기 (US-08)
-  - [ ] 기록 없음 (US-08)
+  - [x] 지난 슈 찾기 (US-08)
+  - [x] 삭제와 되돌리기 (US-08)
+  - [x] 기록 없음 (US-08)
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P2-S1-T2, P2-S7-T2
 
-### [ ] P2-S3-V: 슈 기록 연결점 검증
+### [x] P2-S3-V: 슈 기록 연결점 검증
 - **담당**: test-specialist
 - **의존성**: P2-S3-T2, P2-S4-T1
 - **화면**: S-03 슈 기록 (`/shoes`)
 - **파일**: `tests/integration/shoe-list.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `shoes`.[id, title, status, startedAt, updatedAt, deletedAt, conflictOf] 존재
-  - [ ] Field Coverage: `shoe_stats`.[roundCount, bankerCount, playerCount, tieCount] 존재
-  - [ ] Field Coverage: `roads`.[bigRoad] 존재
-  - [ ] Navigation: `shoe_row` → `/shoes/:shoeId` 이동
-  - [ ] Navigation: `shoe_list` → `/` 이동
-  - [ ] 공통 컴포넌트: `main_nav`, `legal_footer`, `save_error`, `undo_toast` 표시
+  - [x] Field Coverage: `shoes`.[id, title, status, startedAt, updatedAt, deletedAt, conflictOf] 존재
+  - [x] Field Coverage: `shoe_stats`.[roundCount, bankerCount, playerCount, tieCount] 존재
+  - [x] Field Coverage: `roads`.[bigRoad] 존재
+  - [x] Navigation: `shoe_row` → `/shoes/:shoeId` 이동
+  - [x] Navigation: `shoe_list` → `/` 이동
+  - [x] 공통 컴포넌트: `main_nav`, `legal_footer`, `save_error`, `undo_toast` 표시
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P2-S1-T3, P2-S4-T2, P2-S5-T2, P2-S7-V
 
-### [ ] P2-S4-T1: 슈 상세 화면
+### [x] P2-S4-T1: 슈 상세 화면
 - **담당**: frontend-specialist
 - **의존성**: P2-S0-T2, P2-R1-T1, P1-R4-T1
 - **화면**: S-04 슈 상세 (`/shoes/:shoeId`)
@@ -555,45 +555,45 @@ flowchart TD
 - **스펙**: 되짚기 슬라이더, 읽기 전용 로드, 판별 목록, 이름 변경, 내보내기, 이어서 기록, 삭제를 만든다
 - **근거**: `specs/screens/shoe-detail.yaml`, G-05
 - **완료 조건**:
-  - [ ] 슬라이더를 움직여도 저장된 기록이 바뀌지 않음
+  - [x] 슬라이더를 움직여도 저장된 기록이 바뀌지 않음
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/shoe-detail` (loading, normal, 없는 슈)
 - **병렬**: P2-S1-T1, P2-S3-T1, P2-S7-T1
 
-### [ ] P2-S4-T2: 슈 상세 통합 테스트
+### [x] P2-S4-T2: 슈 상세 통합 테스트
 - **담당**: test-specialist
 - **의존성**: P2-S4-T1, P2-S1-T2
 - **화면**: S-04 슈 상세 (`/shoes/:shoeId`)
 - **파일**: `tests/e2e/shoe-detail.spec.ts`
 - **시나리오**: `specs/screens/shoe-detail.yaml`의 `tests` (When/Then은 명세를 따른다)
-  - [ ] 지난 시점 되짚기 (US-08)
-  - [ ] 내보내기 (US-08)
-  - [ ] 이어서 기록 (US-08)
-  - [ ] 없는 슈 (US-08)
+  - [x] 지난 시점 되짚기 (US-08)
+  - [x] 내보내기 (US-08)
+  - [x] 이어서 기록 (US-08)
+  - [x] 없는 슈 (US-08)
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P2-S1-T3, P2-S3-V, P2-S5-T2, P2-S7-V
 
-### [ ] P2-S4-V: 슈 상세 연결점 검증
+### [x] P2-S4-V: 슈 상세 연결점 검증
 - **담당**: test-specialist
 - **의존성**: P2-S4-T2
 - **화면**: S-04 슈 상세 (`/shoes/:shoeId`)
 - **파일**: `tests/integration/shoe-detail.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `shoes`.[id, title, status, startedAt, updatedAt, conflictOf] 존재
-  - [ ] Field Coverage: `rounds`.[id, winner, playerPair, bankerPair, source, recordedAt] 존재
-  - [ ] Field Coverage: `roads`.[beadPlate, bigRoad, eye, small, cockroach] 존재
-  - [ ] Field Coverage: `ask_road`.[banker, player, previewCells] 존재
-  - [ ] Field Coverage: `shoe_stats`.[roundCount, bankerCount, playerCount, tieCount, bankerPairCount, playerPairCount] 존재
-  - [ ] Navigation: `shoe_actions` → `/` 이동
-  - [ ] Navigation: `shoe_actions` → `/shoes` 이동
-  - [ ] 공통 컴포넌트: `main_nav`, `legal_footer`, `road_board`, `ask_road_rows`, `save_error`, `undo_toast` 표시
+  - [x] Field Coverage: `shoes`.[id, title, status, startedAt, updatedAt, conflictOf] 존재
+  - [x] Field Coverage: `rounds`.[id, winner, playerPair, bankerPair, source, recordedAt] 존재
+  - [x] Field Coverage: `roads`.[beadPlate, bigRoad, eye, small, cockroach] 존재
+  - [x] Field Coverage: `ask_road`.[banker, player, previewCells] 존재
+  - [x] Field Coverage: `shoe_stats`.[roundCount, bankerCount, playerCount, tieCount, bankerPairCount, playerPairCount] 존재
+  - [x] Navigation: `shoe_actions` → `/` 이동
+  - [x] Navigation: `shoe_actions` → `/shoes` 이동
+  - [x] 공통 컴포넌트: `main_nav`, `legal_footer`, `road_board`, `ask_road_rows`, `save_error`, `undo_toast` 표시
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P2-S1-V, P2-S5-V
 
-### [ ] P2-S5-T1: 설정 화면
+### [x] P2-S5-T1: 설정 화면
 - **담당**: frontend-specialist
 - **의존성**: P2-S0-T1, P2-R1-T1
 - **화면**: S-05 설정 (`/settings`)
@@ -603,46 +603,46 @@ flowchart TD
 - **스펙**: 언어와 표시 문자, 입력, 데이터, 링크 영역을 만든다. 자동 인식 영역은 P3-S5-T1에서 추가한다
 - **근거**: `specs/screens/settings.yaml`
 - **완료 조건**:
-  - [ ] 기기 기록 삭제 전에 슈 수와 되돌릴 수 없음을 표시
+  - [x] 기기 기록 삭제 전에 슈 수와 되돌릴 수 없음을 표시
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/settings` (normal, 진동 없는 기기)
 - **병렬**: P2-S0-T2, P2-S0-T3
 
-### [ ] P2-S5-T2: 설정 통합 테스트
+### [x] P2-S5-T2: 설정 통합 테스트
 - **담당**: test-specialist
 - **의존성**: P2-S5-T1, P2-S1-T2
 - **화면**: S-05 설정 (`/settings`)
 - **파일**: `tests/e2e/settings.spec.ts`
 - **시나리오**: `specs/screens/settings.yaml`의 `tests` (When/Then은 명세를 따른다)
-  - [ ] 언어 바꾸기 (COMMON)
-  - [ ] 표시 문자는 언어와 별개 (COMMON)
-  - [ ] 전체 내보내기 (US-08)
-  - [ ] 기기 기록 삭제 (COMMON)
+  - [x] 언어 바꾸기 (COMMON)
+  - [x] 표시 문자는 언어와 별개 (COMMON)
+  - [x] 전체 내보내기 (US-08)
+  - [x] 기기 기록 삭제 (COMMON)
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P2-S1-T3, P2-S3-V, P2-S4-T2, P2-S7-V
 
-### [ ] P2-S5-V: 설정 연결점 검증
+### [x] P2-S5-V: 설정 연결점 검증
 - **담당**: test-specialist
 - **의존성**: P2-S5-T2, P2-S7-T1
 - **화면**: S-05 설정 (`/settings`)
 - **파일**: `tests/integration/settings.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `settings`.[locale, markStyle, haptics, leftHanded, shortcutsEnabled, holdSound] 존재
-  - [ ] Field Coverage: `shoes`.[id] 존재
-  - [ ] Field Coverage: `device_status`.[platform] 존재
-  - [ ] Navigation: `main_nav` → `/` 이동
-  - [ ] Navigation: `link_list` → `/account` 버튼은 P5 전까지 숨김
-  - [ ] Navigation: `link_list` → `/about` 이동
-  - [ ] Navigation: `link_list` → `/terms` 이동
-  - [ ] Navigation: `link_list` → `/privacy` 이동
-  - [ ] 공통 컴포넌트: `main_nav`, `legal_footer` 표시
+  - [x] Field Coverage: `settings`.[locale, markStyle, haptics, leftHanded, shortcutsEnabled, holdSound] 존재
+  - [x] Field Coverage: `shoes`.[id] 존재
+  - [x] Field Coverage: `device_status`.[platform] 존재
+  - [x] Navigation: `main_nav` → `/` 이동
+  - [x] Navigation: `link_list` → `/account` 버튼은 P5 전까지 숨김
+  - [x] Navigation: `link_list` → `/about` 이동
+  - [x] Navigation: `link_list` → `/terms` 이동
+  - [x] Navigation: `link_list` → `/privacy` 이동
+  - [x] 공통 컴포넌트: `main_nav`, `legal_footer` 표시
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P2-S1-V, P2-S4-V
 
-### [ ] P2-S7-T1: 안내와 약관 화면
+### [x] P2-S7-T1: 안내와 약관 화면
 - **담당**: frontend-specialist
 - **의존성**: P2-S0-T2
 - **화면**: S-07 안내와 약관 (`/about`)
@@ -652,38 +652,38 @@ flowchart TD
 - **스펙**: 읽는 법, 예측하지 않는다는 고지, 약관 틀, 오픈소스 고지를 만든다. 약관 본문은 "검토 전 초안"으로 표시하고 P6에서 바꾼다
 - **근거**: `specs/screens/about.yaml`, TRD 3장
 - **완료 조건**:
-  - [ ] 기준 저장소의 MIT 원문과 글꼴 라이선스 표시
-  - [ ] 중국점의 색이 뱅커와 플레이어가 아니라는 설명 포함
+  - [x] 기준 저장소의 MIT 원문과 글꼴 라이선스 표시
+  - [x] 중국점의 색이 뱅커와 플레이어가 아니라는 설명 포함
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/about` (normal)
 - **병렬**: P2-S1-T1, P2-S3-T1, P2-S4-T1
 
-### [ ] P2-S7-T2: 안내와 약관 통합 테스트
+### [x] P2-S7-T2: 안내와 약관 통합 테스트
 - **담당**: test-specialist
 - **의존성**: P2-S7-T1, P2-S0-T3
 - **화면**: S-07 안내와 약관 (`/about`)
 - **파일**: `tests/e2e/about.spec.ts`
 - **시나리오**: `specs/screens/about.yaml`의 `tests` (When/Then은 명세를 따른다)
-  - [ ] 바로 접속 (COMMON)
-  - [ ] 필수 고지 (COMMON)
-  - [ ] 오프라인 (COMMON)
+  - [x] 바로 접속 (COMMON)
+  - [x] 필수 고지 (COMMON)
+  - [x] 오프라인 (COMMON)
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P2-S1-T2, P2-S3-T2
 
-### [ ] P2-S7-V: 안내와 약관 연결점 검증
+### [x] P2-S7-V: 안내와 약관 연결점 검증
 - **담당**: test-specialist
 - **의존성**: P2-S7-T2
 - **화면**: S-07 안내와 약관 (`/about`)
 - **파일**: `tests/integration/about.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `settings`.[locale] 존재
-  - [ ] Navigation: `doc_tabs` → `/about` 이동
-  - [ ] Navigation: `doc_tabs` → `/terms` 이동
-  - [ ] Navigation: `doc_tabs` → `/privacy` 이동
-  - [ ] Navigation: `back_button` → `/` 이동
-  - [ ] 공통 컴포넌트: `main_nav`, `legal_footer` 표시
+  - [x] Field Coverage: `settings`.[locale] 존재
+  - [x] Navigation: `doc_tabs` → `/about` 이동
+  - [x] Navigation: `doc_tabs` → `/terms` 이동
+  - [x] Navigation: `doc_tabs` → `/privacy` 이동
+  - [x] Navigation: `back_button` → `/` 이동
+  - [x] 공통 컴포넌트: `main_nav`, `legal_footer` 표시
 - **Worktree**: `worktree/phase-2-manual`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P2-S1-T3, P2-S3-V, P2-S4-T2, P2-S5-T2
