@@ -745,7 +745,7 @@ flowchart TD
 - **근거**: PRD 9장
 - **완료 조건**:
   - [ ] `d02: approved`, `pc_capture: pass`, `android_capture: pass`, `recent_footage: pass`
-- **진행**: 스크립트를 만들어 2026-12-23에 실행했고 **실패했다.** `d02`만 충족. 나머지 세 값(H-02, H-03)이 채워질 때까지 P3와 P4를 시작하지 않는다
+- **진행**: 스크립트를 만들어 2026-12-23에 실행했고 **실패했다.** `d02`만 충족. 사용자가 남은 태스크를 이어서 구현해 달라고 해서, 녹화와 실제 화면이 필요 없는 부분을 먼저 만들었다. 관문 값은 그대로 두었고, 통과하기 전에는 `scripts/release-guard.mjs`가 운영 배포를 막는다. 실제 화면이 검게 잡히면 아래 구현은 쓰지 못할 수 있다
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: 없음
