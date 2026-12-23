@@ -1,0 +1,70 @@
+// 슈 저장과 삭제 표시. 모든 쿼리에 user_id를 넣으므로 남의 슈는 없는 슈와 같다.
+import { decodeSyncShoe, encodeRounds } from '@scoreboard/core'
+import { requireSecret } from '../_lib/crypto.ts'
+import { ApiError, json, noContent, readObject, route, type Context } from '../_lib/http.ts'
+import { enforceLimit, limits } from '../_lib/rateLimit.ts'
+import { requireSession } from '../_lib/session.ts'
+
+const SHOE_BODY_BYTES = 128 * 1024
+
+async function writer({ request, env, params }: Context) {
+  const { userId } = await requireSession(env.DB, request)
+  await enforceLimit(env.DB, requireSecret(env), `user:${userId}`, limits.syncWritePerUser)
+  return { userId, id: String(params.id) }
+}
+
+export const onRequest = route({
+  async PUT(context) {
+    const { userId, id } = await writer(context)
+    const { request, env } = context
+    const decoded = decodeSyncShoe(await readObject(request, SHOE_BODY_BYTES))
+    // 삭제 표시는 DELETE로만 한다.
+    if (!decoded.ok || decoded.value.id !== id || decoded.value.deletedAt !== undefined) {
+      throw new ApiError('INVALID_SHOE')
+    }
+    const { title, status, rounds, startedAt, revision, schemaVersion } = decoded.value
+    const roundsJson = JSON.stringify(encodeRounds(rounds))
+    const updatedAt = Date.now()
+
+    // revision 비교와 쓰기를 한 문장으로 한다. 바뀐 행이 없으면 충돌이다.
+    const statement =
+      revision === 0
+        ? env.DB.prepare(
+            `INSERT INTO shoes (user_id, id, title, status, rounds_json, round_count, schema_version,
+                                revision, started_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+             ON CONFLICT (user_id, id) DO NOTHING RETURNING revision`,
+          ).bind(userId, id, title, status, roundsJson, rounds.length, schemaVersion, startedAt, updatedAt)
+        : env.DB.prepare(
+            `UPDATE shoes SET title = ?, status = ?, rounds_json = ?, round_count = ?,
+               revision = revision + 1, updated_at = ?
+             WHERE user_id = ? AND id = ? AND revision = ? AND deleted_at IS NULL RETURNING revision`,
+          ).bind(title, status, roundsJson, rounds.length, updatedAt, userId, id, revision)
+    const saved = await statement.first<{ revision: number }>()
+    if (!saved) throw new ApiError('REVISION_CONFLICT')
+    return json({ revision: saved.revision, updatedAt })
+  },
+
+  async DELETE(context) {
+    const { userId, id } = await writer(context)
+    const { request, env } = context
+    const revision = new URL(request.url).searchParams.get('revision') ?? ''
+    if (!/^\d{1,15}$/.test(revision)) throw new ApiError('INVALID_REQUEST')
+
+    const now = Date.now()
+    const deleted = await env.DB.prepare(
+      `UPDATE shoes SET deleted_at = ?1, updated_at = ?1, revision = revision + 1
+       WHERE user_id = ?2 AND id = ?3 AND revision = ?4 AND deleted_at IS NULL RETURNING revision`,
+    )
+      .bind(now, userId, id, Number(revision))
+      .first()
+    if (deleted) return noContent()
+
+    // 이미 지웠거나 내 슈에 없으면 성공이다.
+    const live = await env.DB.prepare('SELECT 1 FROM shoes WHERE user_id = ? AND id = ? AND deleted_at IS NULL')
+      .bind(userId, id)
+      .first()
+    if (live) throw new ApiError('REVISION_CONFLICT')
+    return noContent()
+  },
+})
