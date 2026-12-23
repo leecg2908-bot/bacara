@@ -42,6 +42,15 @@ const developmentExceptions = [
   },
 ]
 
+// 배포물에 넣는 글꼴. OFL은 글꼴 파일에만 적용되고 앱 코드에는 영향이 없다. 원문을 LICENSES/에 둔다.
+const fontExceptions = [
+  {
+    licenses: ['OFL-1.1'],
+    reason: '화면 글꼴. 글꼴 파일만 배포하고 라이선스 원문을 함께 싣는다.',
+    packages: ['pretendard', '@fontsource-variable/noto-sans-sc'],
+  },
+]
+
 /** SPDX 식을 판단한다. OR는 하나, AND는 모두 허용돼야 한다. 읽을 수 없는 식은 거절한다. */
 function isAllowed(expression, licenses) {
   const tokens = expression.match(/\(|\)|[^\s()]+/g) ?? []
@@ -125,7 +134,8 @@ function check() {
 
     for (const expression of expressions) {
       if (isAllowed(expression, allowed)) continue
-      const exception = development && developmentExceptions.find((item) => item.packages.includes(name))
+      const group = [...fontExceptions, ...(development ? developmentExceptions : [])]
+      const exception = group.find((item) => item.packages.includes(name))
       if (exception && isAllowed(expression, new Set([...allowed, ...exception.licenses]))) {
         usedExceptions.push({ name, expression, reason: exception.reason })
         continue
@@ -144,7 +154,8 @@ if (errors.length > 0) {
 } else {
   for (const reason of new Set(usedExceptions.map((item) => item.reason))) {
     const names = usedExceptions.filter((item) => item.reason === reason).map((item) => item.name)
-    console.log(`개발 도구 예외 ${names.length}개: ${reason}`)
+    const label = fontExceptions.some((item) => item.reason === reason) ? '글꼴' : '개발 도구'
+    console.log(`${label} 예외 ${names.length}개: ${reason}`)
   }
   console.log(`License checks passed (${count} packages).`)
 }

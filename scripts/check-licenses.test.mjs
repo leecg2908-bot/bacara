@@ -70,6 +70,15 @@ describe.concurrent('check-licenses', () => {
     expect((await run({ [path]: { license: 'LGPL-3.0-or-later', ...flags } })).status).toBe(1)
   })
 
+  it('이름을 적은 글꼴은 배포에 들어가도 OFL만 통과한다', async () => {
+    const { run } = project()
+    const passed = await run({ 'node_modules/pretendard': { license: 'OFL-1.1' } })
+    expect(passed).toMatchObject({ status: 0 })
+    expect(passed.output).toContain('글꼴 예외 1개')
+    expect((await run({ 'node_modules/pretendard': { license: 'GPL-3.0-only' } })).status).toBe(1)
+    expect((await run({ 'node_modules/other-font': { license: 'OFL-1.1' } })).status).toBe(1)
+  })
+
   it('중첩된 경로의 설치되지 않은 선택 의존성도 lock 파일로 검사한다', async () => {
       const { run } = project()
     const result = await run({ 'node_modules/a/node_modules/b': { license: 'GPL-3.0-only', optional: true } })
