@@ -1185,19 +1185,19 @@ flowchart TD
   P5-S3-T2 --> P5-T1.1
 ```
 
-### [ ] P5-R1-T1: 서버 DB 스키마
+### [x] P5-R1-T1: 서버 DB 스키마
 - **담당**: backend-specialist
 - **의존성**: P0-T0.4
 - **파일**: `tests/functions/api/v1/_lib/schema.test.ts` → `migrations/0001_initial.sql`
 - **스펙**: DB 설계 3장의 SQL로 첫 마이그레이션을 만들고 로컬 D1에서 실행한다
 - **근거**: DB 설계 3장
 - **완료 조건**:
-  - [ ] 로컬 D1에서 생성, 충돌 감지, 계정 삭제 연동 확인. 기획 때는 SQLite에서만 확인했음
+  - [x] 로컬 D1에서 생성, 충돌 감지, 계정 삭제 연동 확인. 기획 때는 SQLite에서만 확인했음
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: 없음
 
-### [ ] P5-R2-T1: 로그인 API
+### [x] P5-R2-T1: 로그인 API
 - **담당**: backend-specialist
 - **의존성**: P5-R1-T1
 - **리소스**: `login` (server)
@@ -1207,16 +1207,16 @@ flowchart TD
 - **스펙**: 코드 발송, 확인, 로그아웃과 요청 제한을 만든다. 메일 발송은 인터페이스로 분리하고 개발 환경에서는 가짜 발송기를 쓴다
 - **근거**: TRD 7장, 8장
 - **완료 조건**:
-  - [ ] 코드 원문이 DB와 로그에 없음
-  - [ ] 가입 여부와 관계없이 응답이 같음
-  - [ ] 5회 실패하면 올바른 코드도 거절
-  - [ ] `Origin`이 다르면 거절
+  - [x] 코드 원문이 DB와 로그에 없음
+  - [x] 가입 여부와 관계없이 응답이 같음
+  - [x] 5회 실패하면 올바른 코드도 거절
+  - [x] `Origin`이 다르면 거절
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: RED → GREEN → REFACTOR
 - **헌법**: `docs/planning/07-coding-convention.md` 7장, `02-trd.md` 7~8장, `~/.claude/constitutions/common/uuid.md`
 - **병렬**: 없음
 
-### [ ] P5-R3-T1: 계정 API
+### [x] P5-R3-T1: 계정 API
 - **담당**: backend-specialist
 - **의존성**: P5-R2-T1
 - **리소스**: `account` (server)
@@ -1226,13 +1226,13 @@ flowchart TD
 - **스펙**: 계정 조회와 삭제를 만든다. 이용 권한 행이 없으면 `free`로 본다
 - **근거**: TRD 7장, DB 설계 7~8장
 - **완료 조건**:
-  - [ ] 삭제하면 세션, 슈, 이용 권한이 모두 사라짐
+  - [x] 삭제하면 세션, 슈, 이용 권한이 모두 사라짐
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: RED → GREEN → REFACTOR
 - **헌법**: `docs/planning/07-coding-convention.md` 7장, `02-trd.md` 7~8장, `~/.claude/constitutions/common/uuid.md`
 - **병렬**: P5-R4-T1
 
-### [ ] P5-R4-T1: 슈 동기화 API
+### [x] P5-R4-T1: 슈 동기화 API
 - **담당**: backend-specialist
 - **의존성**: P5-R2-T1, P1-R5-T1
 - **리소스**: `shoes` (synced)
@@ -1242,15 +1242,15 @@ flowchart TD
 - **스펙**: 변경분 조회, 저장, 삭제 표시를 만든다. 저장할 때 이전 `revision`을 비교한다. `conflictOf`는 기기에만 두는 값이므로 받지도 저장하지도 않는다
 - **근거**: TRD 7장, DB 설계 5장
 - **완료 조건**:
-  - [ ] `revision`이 다르면 409
-  - [ ] 다른 사용자의 슈는 조회도 변경도 불가
-  - [ ] 시각이 같은 행 51개를 나눠 가져와도 빠지지 않음
+  - [x] `revision`이 다르면 409
+  - [x] 다른 사용자의 슈는 조회도 변경도 불가
+  - [x] 시각이 같은 행 51개를 나눠 가져와도 빠지지 않음
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: RED → GREEN → REFACTOR
 - **헌법**: `docs/planning/07-coding-convention.md` 7장, `02-trd.md` 7~8장, `~/.claude/constitutions/common/uuid.md`
 - **병렬**: P5-R3-T1
 
-### [ ] P5-R5-T1: 동기화 엔진
+### [x] P5-R5-T1: 동기화 엔진
 - **담당**: backend-specialist
 - **의존성**: P5-R4-T1, P2-R1-T1, P2-R3-T1
 - **리소스**: `sync_status` (runtime)
@@ -1259,14 +1259,14 @@ flowchart TD
 - **스펙**: `outbox`를 보내고 변경분을 받는다. 충돌하면 서버 슈를 원래 ID로 두고 기기 슈를 `conflictOf`가 있는 사본으로 저장한다
 - **근거**: TRD 7장, DB 설계 5~6장, G-02
 - **완료 조건**:
-  - [ ] 두 기기에서 같은 슈를 고쳐도 판이 하나도 사라지지 않음
-  - [ ] 커서보다 5초 앞에서 다시 받아도 중복되지 않음
-  - [ ] 로그아웃해도 기기 기록 유지
+  - [x] 두 기기에서 같은 슈를 고쳐도 판이 하나도 사라지지 않음
+  - [x] 커서보다 5초 앞에서 다시 받아도 중복되지 않음
+  - [x] 로그아웃해도 기기 기록 유지
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: 없음
 
-### [ ] P5-S6-T1: 계정 화면
+### [x] P5-S6-T1: 계정 화면
 - **담당**: frontend-specialist
 - **의존성**: P5-R3-T1, P5-R5-T1, P2-S0-T1
 - **화면**: S-06 계정 (`/account`)
@@ -1276,49 +1276,49 @@ flowchart TD
 - **스펙**: 이메일, 코드 입력, 계정 정보, 로그아웃, 계정 삭제를 만들고 설정의 계정 링크를 켠다
 - **근거**: `specs/screens/account.yaml`
 - **완료 조건**:
-  - [ ] 로그인이 만료돼도 기록은 계속할 수 있음
+  - [x] 로그인이 만료돼도 기록은 계속할 수 있음
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/account` (이메일, 코드, 코드 오류, 로그인됨)
 - **병렬**: P5-S3-T1
 
-### [ ] P5-S6-T2: 계정 통합 테스트
+### [x] P5-S6-T2: 계정 통합 테스트
 - **담당**: test-specialist
 - **의존성**: P5-S6-T1
 - **화면**: S-06 계정 (`/account`)
 - **파일**: `tests/e2e/account.spec.ts`
 - **시나리오**: `specs/screens/account.yaml`의 `tests` (When/Then은 명세를 따른다)
-  - [ ] 로그인하면 기기 기록이 올라감 (US-09)
-  - [ ] 코드 5회 실패 (US-09)
-  - [ ] 로그아웃해도 기록 유지 (US-09)
-  - [ ] 계정 삭제 (US-09)
+  - [x] 로그인하면 기기 기록이 올라감 (US-09)
+  - [x] 코드 5회 실패 (US-09)
+  - [x] 로그아웃해도 기록 유지 (US-09)
+  - [x] 계정 삭제 (US-09)
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P5-S3-T2
 
-### [ ] P5-S6-V: 계정 연결점 검증
+### [x] P5-S6-V: 계정 연결점 검증
 - **담당**: test-specialist
 - **의존성**: P5-S6-T2
 - **화면**: S-06 계정 (`/account`)
 - **파일**: `tests/integration/account.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `login`.[email, code, attemptsRemaining, expiresAt] 존재
-  - [ ] Endpoint: `POST /api/v1/auth/code` 응답 정상
-  - [ ] Endpoint: `POST /api/v1/auth/verify` 응답 정상
-  - [ ] Endpoint: `POST /api/v1/auth/logout` 응답 정상 + 로그인 없으면 401
-  - [ ] Field Coverage: `account`.[email, plan] 존재
-  - [ ] Endpoint: `GET /api/v1/me` 응답 정상 + 로그인 없으면 401
-  - [ ] Endpoint: `DELETE /api/v1/me` 응답 정상 + 로그인 없으면 401
-  - [ ] Auth: `account`는 로그인한 경우에만 요청
-  - [ ] Field Coverage: `sync_status`.[state, lastSyncedAt, pendingCount] 존재
-  - [ ] Navigation: `account_info` → `/shoes` 이동
-  - [ ] Navigation: `main_nav` → `/settings` 이동
-  - [ ] 공통 컴포넌트: `main_nav`, `legal_footer` 표시
+  - [x] Field Coverage: `login`.[email, code, attemptsRemaining, expiresAt] 존재
+  - [x] Endpoint: `POST /api/v1/auth/code` 응답 정상
+  - [x] Endpoint: `POST /api/v1/auth/verify` 응답 정상
+  - [x] Endpoint: `POST /api/v1/auth/logout` 응답 정상 + 로그인 없으면 401
+  - [x] Field Coverage: `account`.[email, plan] 존재
+  - [x] Endpoint: `GET /api/v1/me` 응답 정상 + 로그인 없으면 401
+  - [x] Endpoint: `DELETE /api/v1/me` 응답 정상 + 로그인 없으면 401
+  - [x] Auth: `account`는 로그인한 경우에만 요청
+  - [x] Field Coverage: `sync_status`.[state, lastSyncedAt, pendingCount] 존재
+  - [x] Navigation: `account_info` → `/shoes` 이동
+  - [x] Navigation: `main_nav` → `/settings` 이동
+  - [x] 공통 컴포넌트: `main_nav`, `legal_footer` 표시
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P5-S3-V, P5-T1.1
 
-### [ ] P5-S3-T1: 슈 기록에 동기화 표시 추가
+### [x] P5-S3-T1: 슈 기록에 동기화 표시 추가
 - **담당**: frontend-specialist
 - **의존성**: P5-R5-T1, P2-S3-T1
 - **화면**: S-03 슈 기록 (`/shoes`)
@@ -1328,49 +1328,49 @@ flowchart TD
 - **스펙**: 동기화 상태 줄과 충돌 사본 표시를 추가한다
 - **근거**: `specs/screens/shoe-list.yaml`
 - **완료 조건**:
-  - [ ] 실패해도 "기록은 이 기기에 있어요" 표시
+  - [x] 실패해도 "기록은 이 기기에 있어요" 표시
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/shoe-list` (꺼짐, 동기화 중, 실패, 충돌)
 - **병렬**: P5-S6-T1
 
-### [ ] P5-S3-T2: 슈 기록 동기화 통합 테스트
+### [x] P5-S3-T2: 슈 기록 동기화 통합 테스트
 - **담당**: test-specialist
 - **의존성**: P5-S3-T1, P5-S6-T1
 - **화면**: S-03 슈 기록 (`/shoes`)
 - **파일**: `tests/e2e/shoe-list.spec.ts`
 - **시나리오**: `specs/screens/shoe-list.yaml`의 `tests` (When/Then은 명세를 따른다)
-  - [ ] 충돌한 슈 (US-09)
+  - [x] 충돌한 슈 (US-09)
 - **완료 조건**:
-  - [ ] 브라우저 두 개로 같은 계정을 사용
+  - [x] 브라우저 두 개로 같은 계정을 사용
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P5-S6-T2
 
-### [ ] P5-S3-V: 슈 기록 동기화 연결점 검증
+### [x] P5-S3-V: 슈 기록 동기화 연결점 검증
 - **담당**: test-specialist
 - **의존성**: P5-S3-T2
 - **화면**: S-03 슈 기록 (`/shoes`)
 - **파일**: `tests/integration/shoe-list.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `sync_status`.[state, lastSyncedAt, pendingCount] 존재
-  - [ ] Navigation: `sync_bar` → `/account` 이동
-  - [ ] Endpoint: `GET /api/v1/shoes` 응답 정상 + 로그인 없으면 401
-  - [ ] Endpoint: `PUT /api/v1/shoes/:id` 응답 정상 + 로그인 없으면 401
-  - [ ] Endpoint: `DELETE /api/v1/shoes/:id` 응답 정상 + 로그인 없으면 401
+  - [x] Field Coverage: `sync_status`.[state, lastSyncedAt, pendingCount] 존재
+  - [x] Navigation: `sync_bar` → `/account` 이동
+  - [x] Endpoint: `GET /api/v1/shoes` 응답 정상 + 로그인 없으면 401
+  - [x] Endpoint: `PUT /api/v1/shoes/:id` 응답 정상 + 로그인 없으면 401
+  - [x] Endpoint: `DELETE /api/v1/shoes/:id` 응답 정상 + 로그인 없으면 401
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P5-S6-V, P5-T1.1
 
-### [ ] P5-T1.1: 보안 점검
+### [x] P5-T1.1: 보안 점검
 - **담당**: test-specialist
 - **의존성**: P5-S6-T2, P5-S3-T2
 - **파일**: `tests/security/api.test.ts`, `docs/validation/security.md`
 - **스펙**: 권한, 세션, 요청 제한, 비밀값, 로그를 점검하고 실패 사례를 테스트로 남긴다
 - **근거**: TRD 8장, 코딩 규칙 7장, 10장
 - **완료 조건**:
-  - [ ] 모든 슈 쿼리에 `user_id` 조건이 있음
-  - [ ] 오류 보고에 이메일, 슈 내용, 화면 이미지가 없음
+  - [x] 모든 슈 쿼리에 `user_id` 조건이 있음
+  - [x] 오류 보고에 이메일, 슈 내용, 화면 이미지가 없음
 - **Worktree**: `worktree/phase-5-sync`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P5-S6-V, P5-S3-V

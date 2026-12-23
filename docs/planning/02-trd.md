@@ -424,11 +424,15 @@ export interface BoardSnapshot {
 | DELETE | `/api/v1/me` | 계정과 서버 기록 삭제 | 필요 |
 | GET | `/api/v1/shoes?cursor=` | 바뀐 슈 목록 | 필요 |
 | PUT | `/api/v1/shoes/:id` | 슈 저장. 이전 `revision` 필수 | 필요 |
-| DELETE | `/api/v1/shoes/:id` | 슈 삭제 표시 | 필요 |
+| DELETE | `/api/v1/shoes/:id?revision=` | 슈 삭제 표시. 이전 `revision` 필수 | 필요 |
 
 오류는 `{ "error": { "code": "REVISION_CONFLICT", "message": "..." } }` 형식이다. 화면은 `code`로 번역 문구를 고른다.
 
-**충돌:** `revision`이 다르면 409를 반환한다. 앱은 서버 슈를 원래 ID로 두고, 기기 슈를 새 ID의 사본으로 저장한다. 판을 자동으로 합치지 않는다.
+**충돌:** `revision`이 다르면 409를 반환한다. 앱은 서버 슈를 원래 ID로 두고, 기기 슈를 새 ID의 사본으로 저장한다. 판을 자동으로 합치지 않는다. 사본 표시는 충돌을 처리한 기기에만 남는다.
+
+**커서:** `<updatedAt>` 또는 `<updatedAt>_<슈 ID>` 형식이다. 응답은 `{ shoes, nextCursor, hasMore }`이고 한 번에 50개까지 준다. 시각이 같은 슈가 빠지지 않게 앱은 커서보다 5초 앞에서 다시 받고, 이미 받은 `revision`은 건너뛴다.
+
+**보내는 때:** 바뀐 뒤 잠시 기다렸다 보내고, 앱을 다시 열거나 인터넷이 연결될 때, "지금 동기화"를 누를 때도 보낸다. 로그인하지 않았으면 요청하지 않는다.
 
 ## 8. 보안과 개인정보
 
