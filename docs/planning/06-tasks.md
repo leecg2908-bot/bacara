@@ -745,6 +745,7 @@ flowchart TD
 - **근거**: PRD 9장
 - **완료 조건**:
   - [ ] `d02: approved`, `pc_capture: pass`, `android_capture: pass`, `recent_footage: pass`
+- **진행**: 스크립트를 만들어 2026-12-23에 실행했고 **실패했다.** `d02`만 충족. 나머지 세 값(H-02, H-03)이 채워질 때까지 P3와 P4를 시작하지 않는다
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: 없음
@@ -1404,16 +1405,16 @@ flowchart TD
   P6-T1.4 --> P6-T1.5
 ```
 
-### [ ] P6-T1.1: 전체 점검
+### [x] P6-T1.1: 전체 점검
 - **담당**: test-specialist
 - **의존성**: P2-S1-V, P2-S3-V, P2-S4-V, P2-S5-V, P2-S7-V, P5-T1.1
 - **파일**: `tests/e2e/release.spec.ts`, `docs/validation/release-qa.md`
 - **스펙**: 3개 언어, 접근성, 성능을 화면 전체에서 점검한다
 - **근거**: TRD 9장, 11장
 - **완료 조건**:
-  - [ ] 4G 휴대폰 조건에서 LCP 2.5초 이하
-  - [ ] 200% 확대에서 입력 버튼과 상태가 잘리지 않음
-  - [ ] 키보드만으로 모든 기능 사용
+  - [x] 4G 휴대폰 조건에서 LCP 2.5초 이하
+  - [x] 200% 확대에서 입력 버튼과 상태가 잘리지 않음
+  - [x] 키보드만으로 모든 기능 사용
 - **Worktree**: `worktree/phase-6-release`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P6-T1.2, P6-T1.3, P6-T1.4
@@ -1439,7 +1440,8 @@ flowchart TD
 - **근거**: PRD 8장 R1~R3
 - **완료 조건**:
   - [ ] 3개 언어 모두 시행일이 있음
-  - [ ] 초안 표시가 남아 있으면 배포 점검이 실패
+  - [x] 초안 표시가 남아 있으면 배포 점검이 실패
+- **진행**: 규칙 시험과 배포 점검은 만들었다. 검토받은 문구(H-06)를 기다린다
 - **Worktree**: `worktree/phase-6-release`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P6-T1.1, P6-T1.2, P6-T1.4
@@ -1453,6 +1455,7 @@ flowchart TD
 - **완료 조건**:
   - [ ] 미리보기와 운영이 서로 다른 D1과 비밀값을 사용
   - [ ] 미리보기 환경 배포와 동작 확인 성공
+- **진행**: 스크립트와 시험은 만들었다. 실제 D1과 비밀값(H-05)이 없어 미리보기 배포는 하지 못했다
 - **Worktree**: `worktree/phase-6-release`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P6-T1.1, P6-T1.2, P6-T1.3
@@ -1466,6 +1469,7 @@ flowchart TD
 - **완료 조건**:
   - [ ] 법률 검토 완료 근거가 있음
   - [ ] 남은 위험과 되돌리는 방법을 적음
+- **진행**: 문서를 만들었고 지금 판정은 "배포할 수 없음"이다
 - **Worktree**: `worktree/phase-6-release`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: 없음
