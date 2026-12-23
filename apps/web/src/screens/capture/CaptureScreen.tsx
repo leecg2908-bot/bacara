@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { Round } from '@scoreboard/core'
 import { useCapture, useDevice, useReadable, useServices } from '../../app/ServicesContext.ts'
 import { CaptureStatus } from '../../components/CaptureStatus.tsx'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { AppShell } from '../../layout/AppShell.tsx'
+import { keepFocus } from '../../layout/keepFocus.ts'
 import { useToast } from '../../layout/Toast.tsx'
 import { navigate } from '../../router.tsx'
 import type { StartMode } from '../../state/types.ts'
+import { undoReplace } from '../../state/undoReplace.ts'
 import { ActivePanel } from './ActivePanel.tsx'
 import { BoardReview } from './BoardReview.tsx'
 import { PlacePanel } from './PlacePanel.tsx'
@@ -125,6 +127,7 @@ function useConnection(view: View, profileId: string | undefined) {
 
   useEffect(() => void profiles.refresh(), [profiles])
 
+  const tellLeft = useEffectEvent(() => toast.show({ message: t.capture.left }))
   useEffect(() => {
     isHere.current = true
     return () => {
@@ -132,7 +135,10 @@ function useConnection(view: View, profileId: string | undefined) {
       // StrictMode는 화면을 떼었다가 바로 다시 붙인다. 정말 벗어났는지 잠깐 뒤에 확인한다.
       setTimeout(() => {
         const { state } = capture.getSnapshot()
-        if (!isHere.current && (isWaiting.current || state === 'calibrating' || state === 'syncing')) capture.stop()
+        const isUnfinished = state === 'calibrating' || state === 'syncing'
+        if (isHere.current || !(isUnfinished || isWaiting.current)) return
+        capture.stop()
+        if (isUnfinished) tellLeft()
       }, 0)
     }
   }, [capture])
@@ -157,17 +163,7 @@ function useConnection(view: View, profileId: string | undefined) {
     navigate('/')
     // 새 슈로 시작한 것은 앱 공통 알림이 알린다.
     if (mode === 'continue') toast.show({ message: t.capture.start.started })
-    if (mode !== 'replace') return
-    const replaced = recorder.getSnapshot().shoe
-    toast.show({
-      message: t.capture.start.replaced,
-      onUndo: () => {
-        const { shoe } = recorder.getSnapshot()
-        if (!shoe || shoe.id !== replaced?.id) return
-        // 그사이에 새 판이 더해졌으면 마지막 변경만 취소해서는 바꾸기 전으로 돌아가지 않는다.
-        recorder.dispatch(shoe.rounds === replaced.rounds ? { type: 'undo' } : { type: 'replaceAll', rounds: before })
-      },
-    })
+    if (mode === 'replace') toast.show({ message: t.capture.start.replaced, onUndo: undoReplace(recorder, before) })
   }
 
   return { pick: pick.state, select: () => void select(), finish }
@@ -181,9 +177,4 @@ function useFocusOnChange(view: View) {
     window.scrollTo(0, 0)
     keepFocus()
   }, [view])
-}
-
-/** 누른 버튼이 사라지거나 막혀 초점을 잃었으면 본문에 둔다. */
-function keepFocus() {
-  if (document.activeElement === document.body) document.getElementById('content')?.focus({ preventScroll: true })
 }

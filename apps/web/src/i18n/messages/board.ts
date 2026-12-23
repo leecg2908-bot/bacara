@@ -9,7 +9,7 @@ export const board = defineMessages({
     recorded: '{number}판 {winner} 기록',
     undone: '되돌렸어요. 지금 {count}판',
     limit: '한 슈에는 {limit}판까지 기록할 수 있어요. 새 슈를 시작해 주세요.',
-    input: { title: '결과 입력', readOnly: '다른 탭에서 기록하는 동안에는 입력할 수 없어요', shortcuts: '단축키 B, P, T 입력, Z 되돌리기' },
+    input: { title: '결과 입력', shortcuts: '단축키 B, P, T 입력, Z 되돌리기' },
     stats: { title: '집계' },
     help: {
       open: '중국점 색의 뜻 보기',
@@ -43,9 +43,6 @@ export const board = defineMessages({
       insert: '이 앞에 판 추가',
       insertConfirm: '추가',
       unsaved: '바꾼 내용이 있어요. 저장하거나 취소하면 다른 판으로 갈 수 있어요.',
-      saved: '{number}판을 고쳤어요',
-      removed: '{number}판을 삭제했어요. 되돌리기로 살릴 수 있어요',
-      inserted: '{number}판을 추가했어요',
     },
     welcome: {
       title: '시작하기 전에',
@@ -64,7 +61,7 @@ export const board = defineMessages({
     recorded: 'Round {number}, {winner} recorded',
     undone: 'Undone. {count} rounds now',
     limit: 'A shoe can hold up to {limit} rounds. Please start a new shoe.',
-    input: { title: 'Enter result', readOnly: 'You cannot enter results while another tab is recording', shortcuts: 'Keys B, P, T to enter, Z to undo' },
+    input: { title: 'Enter result', shortcuts: 'Keys B, P, T to enter, Z to undo' },
     stats: { title: 'Count' },
     help: {
       open: 'What the derived road colors mean',
@@ -98,9 +95,6 @@ export const board = defineMessages({
       insert: 'Add a round before this',
       insertConfirm: 'Add',
       unsaved: 'You have changes. Save or cancel them to move to another round.',
-      saved: 'Round {number} updated',
-      removed: 'Round {number} deleted. Use Undo to bring it back',
-      inserted: 'Round {number} added',
     },
     welcome: {
       title: 'Before you start',
@@ -119,7 +113,7 @@ export const board = defineMessages({
     recorded: '已记录第{number}局 {winner}',
     undone: '已撤销，现在共{count}局',
     limit: '每靴最多可记录{limit}局。请开始新靴。',
-    input: { title: '输入结果', readOnly: '其他标签页正在记录，此处无法输入', shortcuts: '快捷键 B、P、T 输入，Z 撤销' },
+    input: { title: '输入结果', shortcuts: '快捷键 B、P、T 输入，Z 撤销' },
     stats: { title: '统计' },
     help: {
       open: '查看下三路颜色的含义',
@@ -153,9 +147,6 @@ export const board = defineMessages({
       insert: '在前面添加一局',
       insertConfirm: '添加',
       unsaved: '有未保存的修改。保存或取消后才能查看其他局。',
-      saved: '已修改第{number}局',
-      removed: '已删除第{number}局，可用撤销恢复',
-      inserted: '已添加第{number}局',
     },
     welcome: {
       title: '开始之前',

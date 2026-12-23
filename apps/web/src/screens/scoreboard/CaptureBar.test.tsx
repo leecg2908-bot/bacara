@@ -51,9 +51,18 @@ it.each([
 ] as const)('확인이 필요하면 이유(%s)를 알리고, 확인하기는 확인 요청을 연다', async (holdReason, reason) => {
   const { user } = open({ state: 'hold', holdReason })
   expect(bar().getByRole('status').textContent).toBe(`확인이 필요해요${reason}`)
-  expect(bar().queryByRole('button', { name: '자동 인식 끄기' })).toBeNull()
   await user.click(bar().getByRole('button', { name: '확인하기' }))
   expect(address()).toBe('/?review=1')
+})
+
+it('확인 요청에 답하지 않고 자동 인식을 끌 수 있다', async () => {
+  const { session, services, user } = open({ state: 'hold', holdReason: 'low-confidence' })
+  const before = services.recorder.getSnapshot().shoe?.rounds
+  await user.click(bar().getByRole('button', { name: '자동 인식 끄기' }))
+  expect(session.getSnapshot().state).toBe('idle')
+  expect(services.recorder.getSnapshot().shoe?.rounds).toBe(before)
+  expect(screen.queryByRole('region', { name: '자동 인식' })).toBeNull()
+  expect(screen.getByText('자동 인식을 껐어요. 결과를 직접 입력해 주세요')).toBeTruthy()
 })
 
 it.each([
@@ -77,14 +86,9 @@ it('연결이 끊긴 뒤 수동으로 계속하면 상태 줄이 사라진다', 
   await waitFor(() => expect(document.activeElement?.id).toBe('content'))
 })
 
-it.each([
-  ['calibrating', '로드 위치를 맞춰 주세요'],
-  ['syncing', '읽은 결과가 맞는지 확인해 주세요'],
-] as const)('맞추던 중(%s)이면 이어서 맞출 수 있다', async (state, text) => {
-  const { user } = open({ state })
-  expect(bar().getByRole('status').textContent).toBe(text)
-  await user.click(bar().getByRole('link', { name: '이어서 맞추기' }))
-  expect(address()).toBe('/capture')
+it.each(['calibrating', 'syncing'] as const)('맞추다가(%s) 나오면 연결이 곧 끝나므로 상태 줄이 깜빡이지 않게 보이지 않는다', (state) => {
+  open({ state })
+  expect(screen.queryByRole('region', { name: '자동 인식' })).toBeNull()
 })
 
 it('상태가 바뀌면 화면 낭독기가 읽도록 같은 자리의 문구만 바꾼다', () => {

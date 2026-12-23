@@ -7,6 +7,7 @@ export const capture = defineMessages({
     steps: { label: '연결 단계', pick: '화면 선택', place: '위치 맞추기', check: '결과 확인', done: '끝남' },
     privacy: '화면은 이 기기에서만 읽고 저장하지 않아요',
     backToBoard: '기록판으로',
+    left: '화면 연결을 끝냈어요. 자동으로 기록하려면 다시 연결해 주세요',
     pick: {
       title: '라이브 화면을 골라 주세요',
       body: '버튼을 누르면 브라우저가 공유할 탭이나 창을 물어봐요. 대로와 집계가 보이는 화면을 골라 주세요.',
@@ -102,6 +103,7 @@ export const capture = defineMessages({
     steps: { label: 'Setup steps', pick: 'Choose screen', place: 'Line up', check: 'Check results', done: 'done' },
     privacy: 'The screen is read only on this device and is not saved',
     backToBoard: 'Go to the board',
+    left: 'Screen disconnected. Connect again to record automatically',
     pick: {
       title: 'Choose the live screen',
       body: 'Press the button and the browser will ask which tab or window to share. Pick the one that shows the Big Road and the counts.',
@@ -197,6 +199,7 @@ export const capture = defineMessages({
     steps: { label: '连接步骤', pick: '选择画面', place: '对准位置', check: '确认结果', done: '已完成' },
     privacy: '画面只在此设备上读取，不会保存',
     backToBoard: '回到记录板',
+    left: '画面连接已结束。如需自动记录，请重新连接',
     pick: {
       title: '请选择直播画面',
       body: '点按按钮后，浏览器会询问要共享哪个标签页或窗口。请选择能看到大路和统计的画面。',

@@ -1,9 +1,9 @@
 import { useCapture, useServices } from '../../app/ServicesContext.ts'
 import { CaptureStatus } from '../../components/CaptureStatus.tsx'
 import { useI18n } from '../../i18n/useI18n.ts'
+import { keepFocus } from '../../layout/keepFocus.ts'
 import { useToast } from '../../layout/Toast.tsx'
 import { Link, navigate } from '../../router.tsx'
-import { keepFocus } from './keepFocus.ts'
 
 const LOOKS: Partial<Record<string, string>> = { hold: 'capture-bar-hold', lost: 'alert-danger' }
 
@@ -14,12 +14,13 @@ export function CaptureBar() {
   const { state, holdReason, lostReason } = useCapture()
   const toast = useToast()
   const words = t.auto
-  if (state === 'idle') return null
+  // 맞추는 중에 화면 연결을 나오면 연결이 곧 끝난다.
+  if (state === 'idle' || state === 'calibrating' || state === 'syncing') return null
 
   const reason = state === 'hold' ? holdReason && words.hold[holdReason] : state === 'lost' ? lostReason && words.lost[lostReason] : null
   const stop = () => {
     capture.stop()
-    keepFocus()
+    requestAnimationFrame(keepFocus)
   }
   return (
     <section className={`alert capture-bar ${LOOKS[state] ?? ''}`} aria-label={words.label}>
@@ -29,7 +30,21 @@ export function CaptureBar() {
         {reason && <p>{reason}</p>}
       </div>
       <div className="alert-actions">
-        {state === 'tracking' && (
+        {state === 'hold' && (
+          <button type="button" className="button capture-bar-review" onClick={() => navigate('/?review=1')}>
+            {words.review}
+          </button>
+        )}
+        {state === 'lost' ? (
+          <>
+            <Link to="/capture" className="button button-primary">
+              {words.reconnect}
+            </Link>
+            <button type="button" className="button" onClick={stop}>
+              {words.manual}
+            </button>
+          </>
+        ) : (
           <button
             type="button"
             className="button"
@@ -40,26 +55,6 @@ export function CaptureBar() {
           >
             {words.stop}
           </button>
-        )}
-        {state === 'hold' && (
-          <button type="button" className="button" onClick={() => navigate('/?review=1')}>
-            {words.review}
-          </button>
-        )}
-        {state === 'lost' && (
-          <>
-            <Link to="/capture" className="button button-primary">
-              {words.reconnect}
-            </Link>
-            <button type="button" className="button" onClick={stop}>
-              {words.manual}
-            </button>
-          </>
-        )}
-        {(state === 'calibrating' || state === 'syncing') && (
-          <Link to="/capture" className="button">
-            {words.resumeSetup}
-          </Link>
         )}
       </div>
     </section>

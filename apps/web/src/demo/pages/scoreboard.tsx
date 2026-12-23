@@ -52,7 +52,6 @@ export const demo: Demo = {
     phone: show({ shoes, device: { canCapture: false, canFloat: false, platform: 'mobile-web' } }),
     firstVisit: show({ settings: { onboardingAcceptedAt: undefined } as never }),
     tracking: show({ shoes, capture: { state: 'tracking' } }),
-    calibrating: show({ shoes, capture: { state: 'calibrating' } }),
     hold: show({ shoes: mine, capture: mismatch }),
     lost: show({ shoes, capture: { state: 'lost', lostReason: 'user' } }),
     holdPanel: review({ shoes: mine, capture: mismatch }),

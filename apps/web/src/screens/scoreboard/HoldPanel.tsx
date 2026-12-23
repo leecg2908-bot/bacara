@@ -7,10 +7,11 @@ import { CandidateList } from '../../components/CandidateList.tsx'
 import { useCaptureErrorText } from '../../components/useCaptureErrorText.ts'
 import { Dialog } from '../../dialogs/Dialog.tsx'
 import { useI18n } from '../../i18n/useI18n.ts'
+import { keepFocus } from '../../layout/keepFocus.ts'
 import { useToast } from '../../layout/Toast.tsx'
 import { navigate, useLocation } from '../../router.tsx'
 import type { CaptureError, HoldChoice } from '../../state/types.ts'
-import { keepFocus } from './keepFocus.ts'
+import { undoReplace } from '../../state/undoReplace.ts'
 import './holdPanel.css'
 
 const NO_ROUNDS: readonly Round[] = []
@@ -63,7 +64,7 @@ function HoldDialog({ onEdit }: HoldPanelProps) {
     [capture],
   )
   // 확인할 것이 없어져 닫히면 이 창을 연 버튼도 함께 사라진다.
-  useEffect(() => () => keepFocus(), [])
+  useEffect(() => () => void requestAnimationFrame(keepFocus), [])
 
   // 화면을 읽을 때마다 새 배열이 오고 순서도 바뀌므로 위치가 아니라 내용으로 기억한다.
   const index = candidates.length === 1 ? 0 : candidates.findIndex((winners) => winners.join() === picked)
@@ -83,16 +84,7 @@ function HoldDialog({ onEdit }: HoldPanelProps) {
   const takeScreen = async (winners: readonly Winner[]) => {
     const before = recorder.getSnapshot().shoe?.rounds ?? []
     if (!(await decide({ type: 'use-screen', winners }))) return
-    const fixed = recorder.getSnapshot().shoe
-    toast.show({
-      message: words.fixed,
-      onUndo: () => {
-        const { shoe } = recorder.getSnapshot()
-        if (!shoe || shoe.id !== fixed?.id) return
-        // 그사이에 새 판이 더해졌으면 마지막 변경만 취소해서는 고치기 전으로 돌아가지 않는다.
-        recorder.dispatch(shoe.rounds === fixed.rounds ? { type: 'undo' } : { type: 'replaceAll', rounds: before })
-      },
-    })
+    toast.show({ message: words.fixed, onUndo: undoReplace(recorder, before) })
   }
   const keepMine = async () => {
     if (await decide({ type: 'keep-mine' })) toast.show({ message: words.kept })

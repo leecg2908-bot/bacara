@@ -5,6 +5,7 @@ import { winnersOf } from '@scoreboard/vision/testing'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
+import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
 import { boardOf } from '../../capture/testing/fakeScreen.ts'
@@ -31,15 +32,14 @@ afterEach(() => {
 
 function open(options: Options = {}, strict = false) {
   const fake = fakeServices(options)
-  const tree = (
+  const app = (screen: ReactNode) => (
     <ServicesContext value={fake.services}>
-      <ToastProvider>
-        <CaptureScreen />
-      </ToastProvider>
+      <ToastProvider>{screen}</ToastProvider>
     </ServicesContext>
   )
-  const { unmount } = render(strict ? <StrictMode>{tree}</StrictMode> : tree)
-  return { ...fake, unmount, user: userEvent.setup() }
+  const tree = app(<CaptureScreen />)
+  const { rerender } = render(strict ? <StrictMode>{tree}</StrictMode> : tree)
+  return { ...fake, leave: () => rerender(app(null)), user: userEvent.setup() }
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement
 const steps = () => within(screen.getByRole('list', { name: '연결 단계' }))
@@ -154,32 +154,36 @@ describe('사용할 수 없는 화면', () => {
 })
 
 describe('화면을 벗어날 때', () => {
-  it.each(['calibrating', 'syncing'] as const)('%s이면 공유를 끝낸다', async (state) => {
-    const { unmount, screen: capture } = open({ capture: { ...syncing, state } })
-    unmount()
+  // 자동 기록 중에 위치를 다시 맞추다가 나가도 이 경우다. 자동 기록이 꺼진 것을 모르면 판을 놓친다.
+  it.each(['calibrating', 'syncing'] as const)('%s이면 공유를 끝내고 알린다', async (state) => {
+    const { leave, screen: capture } = open({ capture: { ...syncing, state } })
+    leave()
     await waitFor(() => expect(capture.session.getSnapshot().state).toBe('idle'))
+    expect(await screen.findByText('화면 연결을 끝냈어요. 자동으로 기록하려면 다시 연결해 주세요')).toBeTruthy()
   })
 
   it.each(['tracking', 'hold'] as const)('%s이면 자동 기록을 그대로 둔다', async (state) => {
-    const { unmount, services } = open({ capture: { state, profileId: PROFILE_ID } })
+    const { leave, services } = open({ capture: { state, profileId: PROFILE_ID } })
     const stop = vi.spyOn(services.capture, 'stop')
-    unmount()
+    leave()
     await settle()
     expect(stop).not.toHaveBeenCalled()
+    expect(document.querySelector('.toast')).toBeNull()
   })
 
   it('선택 창을 기다리는 중이면 그만두고, 뒤늦은 결과로 이동하거나 알리지 않는다', async () => {
-    const { user, unmount, services } = open()
+    const { user, leave, services } = open()
     let cancel: () => void = () => {}
     services.capture.selectScreen = () => new Promise((resolve) => (cancel = () => resolve('cancelled')))
     const stop = vi.spyOn(services.capture, 'stop')
     await user.click(button('화면 선택'))
-    unmount()
+    leave()
     window.history.replaceState(null, '', '/shoes')
     await waitFor(() => expect(stop).toHaveBeenCalled())
     cancel()
     await settle()
     expect(window.location.pathname).toBe('/shoes')
+    expect(document.querySelector('.toast')).toBeNull()
   })
 
   it('개발 모드에서 React가 화면을 떼었다 다시 붙여도 공유를 끝내지 않는다', async () => {

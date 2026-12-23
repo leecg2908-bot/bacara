@@ -187,6 +187,11 @@
 
 .capture-bar-hold .button {
   border-color: var(--on-accent);
+  background: none;
+  color: inherit;
+}
+
+.capture-bar-hold .capture-bar-review {
   background: var(--on-accent);
   color: var(--text);
 }
