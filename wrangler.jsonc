@@ -4,6 +4,7 @@
 // 아래 database_id는 0으로 채운 가짜 값이며 끝자리로 환경만 구분한다.
 // 로컬 실행(wrangler pages dev)은 가짜 ID로도 동작한다.
 // 배포하기 전에 `wrangler d1 create`로 만든 실제 ID로 preview와 production을 바꾼다.
+// 가짜 ID가 남아 있으면 배포 점검(npm run release:check)이 막는다.
 // 미리보기와 운영은 서로 다른 D1과 비밀값을 쓴다 (07-coding-convention.md 10장).
 {
   "$schema": "./node_modules/wrangler/config-schema.json",

@@ -1,0 +1,61 @@
+# 운영 배포 준비 확인 (P6-T1.5)
+
+- **작성일**: 2026-12-23
+- **판정**: **배포할 수 없음.** 아래 "막는 것"이 남아 있다
+- 운영 배포와 앱스토어 제출은 사람이 직접 승인하고 실행한다. 배포 스크립트도 터미널에서 사람이 `production`을 입력해야 진행한다
+
+## 막는 것
+
+| 조건 | 지금 상태 | 할 사람과 할 일 |
+|---|---|---|
+| 법률 검토 완료 | **안 됨.** 약관과 개인정보처리방침이 초안이고 이용 연령(만 21세)도 임시값 | H-06. 검토 결과를 `apps/web/src/screens/about/legal/`과 `ageRequirement.ts`에 반영 |
+| 누적 3,000판 자동 기록 오류 0건 | **시작 전.** 자동 기록(P3)이 없음 | H-02, H-03, H-08 뒤에 P3 → P4 → P6-T1.2 |
+| Cloudflare 계정과 D1 2개 | **없음.** `wrangler.jsonc`에 가짜 ID가 있음 | H-05 |
+| 로그인 메일 서비스 | **없음.** 지금 배포하면 로그인은 503 | H-05. 발송기를 만들고 `scripts/release-guard.mjs`의 `EMAIL_SECRET`에 비밀값 이름을 적음 |
+| 미리보기 배포와 동작 확인 | **안 됨** | 위 두 가지가 끝난 뒤 |
+| 서비스명, 도메인, 출시 국가 | **미정** | H-07 |
+
+자동 기록 없이 수동 기록만 먼저 출시하는 방법도 있다. 그러면 3,000판 조건은 필요 없지만 PRD의 출시 범위를 바꾸는 결정이라 사용자가 정해야 한다.
+
+## 끝난 것
+
+| 조건 | 근거 |
+|---|---|
+| 전체 검사와 브라우저 시험 | `npm run check`, `npm run test:e2e` |
+| 보안 점검 | [security.md](security.md) |
+| 언어, 접근성, 성능 점검 | [release-qa.md](release-qa.md). 실제 기기는 남음 |
+| 배포 점검과 동작 확인 스크립트 | `scripts/release-guard.test.mjs`. Cloudflare에는 접속해 보지 않음 |
+
+## 처음 준비할 때
+
+1. `npx wrangler login`으로 배포할 계정에 로그인하고 `CLOUDFLARE_ACCOUNT_ID` 환경 변수를 정한다. 이 값은 저장소에 적지 않는다.
+2. `npx wrangler d1 create baccarat-scoreboard-preview`와 `...-production`으로 D1을 두 개 만들고 `wrangler.jsonc`의 가짜 ID를 바꾼다.
+3. `npx wrangler pages project create baccarat-scoreboard --production-branch main`으로 프로젝트를 만든다.
+4. 환경마다 **서로 다른** `AUTH_SECRET`을 넣는다: `openssl rand -hex 32`로 만든 값을 `npx wrangler pages secret put AUTH_SECRET --project-name baccarat-scoreboard --env preview`에 입력한다. 운영도 새 값으로 반복한다. 비밀값은 다시 읽을 수 없어 스크립트가 같은 값인지 확인하지 못한다.
+5. 미리보기 주소는 누구나 열 수 있다. 법률 검토 전에는 Cloudflare Access로 막는다.
+
+## 배포 순서
+
+| 단계 | 명령 |
+|---|---|
+| 점검만 하기 | `npm run release:check -- preview` (Cloudflare에 접속하지 않으려면 `--local` 추가) |
+| 미리보기 배포 | `npm run release:deploy -- preview` (main이 아닌 브랜치에서) |
+| 동작 확인만 다시 | `npm run release:smoke -- <주소>` |
+| 운영 배포 | `npm run release:deploy -- production` (main, 커밋하지 않은 변경 없음, 사람이 확인) |
+
+미리보기를 배포한 뒤 한 번은 `cf-connecting-ip` 헤더를 넣어 요청해 보고, 요청 제한을 피할 수 없는지 확인한다.
+
+## 되돌리는 방법
+
+| 문제 | 방법 |
+|---|---|
+| 화면이나 API가 잘못됨 | Cloudflare 대시보드 → Pages → 프로젝트 → Deployments에서 이전 운영 배포의 "Rollback". DB는 바뀌지 않는다 |
+| DB 변경이 잘못됨 | 배포된 마이그레이션 파일은 고치지 않는다. 바로잡는 새 파일을 추가한다. 데이터가 망가졌으면 D1 Time Travel(`wrangler d1 time-travel restore`)로 되돌린다. 그 뒤에 저장된 기록은 서버에서 사라지지만 기기에는 남는다 |
+| 비밀값이 새어 나감 | `AUTH_SECRET`을 바꾼다. 진행 중이던 로그인 코드는 못 쓰게 된다. 로그인된 세션은 이 값을 쓰지 않으므로 `sessions` 표도 비운다 |
+| 오래된 화면이 계속 보임 | 서비스 워커가 새 버전을 받으면 바뀐다. 되돌린 배포도 새 버전으로 받는다 |
+
+## 남은 위험
+
+- [security.md](security.md)의 "남은 위험" 전부
+- 라이브 사이트의 약관이 화면 인식을 금지할 수 있다 (PRD 8장). 자동 기록을 내기 전에 확인한다
+- Google Play가 도박 관련 앱으로 보고 거절할 수 있다. 정책 문의(H-06)가 먼저다
