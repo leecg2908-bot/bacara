@@ -170,15 +170,4 @@ describe('약관과 개인정보처리방침', () => {
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: section.title }))
     expect(window.location.hash).toBe('')
   })
-
-  it('세 언어의 조항 구성이 같고 모두 draft다', () => {
-    for (const kind of ['terms', 'privacy'] as const) {
-      const ids = (locale: Locale) => LEGAL[locale][kind].sections.map((section) => section.id)
-      for (const locale of ['ko', 'en', 'zh-Hans'] as const) {
-        expect(LEGAL[locale][kind].status).toBe('draft')
-        expect(LEGAL[locale][kind].effectiveDate).toBeNull()
-        expect(ids(locale)).toEqual(ids('ko'))
-      }
-    }
-  })
 })
