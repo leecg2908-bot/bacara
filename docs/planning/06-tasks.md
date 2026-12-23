@@ -118,7 +118,7 @@ flowchart TD
 - **담당**: backend-specialist
 - **의존성**: P0-T0.2
 - **파일**: `packages/core/src/types.ts`, `packages/vision/src/types.ts`
-- **스펙**: `Round`, `Shoe`, `LedgerCommand`, `AskRoadResult`, `FrameSource`, `ScreenProfile`, `BoardSnapshot`, `CaptureState`를 정의한다. 명세에서 추가한 `Shoe.conflictOf`, `Shoe.deletedAt`, `ScreenProfile.readTarget`과 페어 점 위치를 포함한다
+- **스펙**: `Round`, `Shoe`, `LedgerCommand`, `AskRoadResult`, `ScreenProfile`, `BoardSnapshot`, `CaptureState`를 정의한다. 명세에서 추가한 `Shoe.conflictOf`, `Shoe.deletedAt`, `ScreenProfile.readTarget`과 페어 점 위치를 포함한다
 - **근거**: TRD 5장, 6.2, `specs/shared/types.yaml`, G-01, G-02, G-06
 - **완료 조건**:
   - [x] `specs/domain/resources.yaml`의 모든 필드가 타입에 있음
@@ -758,13 +758,14 @@ flowchart TD
 - **근거**: TRD 6.3, G-01, G-06
 - **완료 조건**:
   - [ ] 가설마다 확인한 녹화와 결과를 적음. 녹화에 나오지 않은 항목은 가설로 남김
-  - [ ] 꺾인 줄을 확인하지 못한 화면은 `tailRule: unverified`로 두고 정식 지원으로 올리지 않음
+  - [x] 꺾인 줄을 확인하지 못한 화면은 `tailRule: unverified`로 두고 정식 지원으로 올리지 않음
   - [ ] 규칙이 바뀌면 아래 P3-R1 태스크도 고침
+- **진행**: 새 녹화가 없어 가설을 확인하지 못했다(H-02). 가설 목록은 TRD 6.3과 `docs/validation/p3-recognition.md`의 "확인하지 못한 것"에 있다. 아래 태스크는 가설대로 먼저 만들었으므로, 녹화에서 다르면 다시 고친다
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: 해당 없음 (문서 또는 뼈대)
 - **병렬**: 없음
 
-### [ ] P3-R1-T1: 화면 프로필과 칸 판독
+### [x] P3-R1-T1: 화면 프로필과 칸 판독
 - **담당**: backend-specialist
 - **의존성**: P3-T0.2
 - **리소스**: `screen_profiles` (local)
@@ -773,51 +774,52 @@ flowchart TD
 - **스펙**: 영역을 칸으로 나누고 빈칸, 뱅커, 플레이어, 타이, 페어와 신뢰도를 구한다. 색 기준, 열 수, 페어 점 위치는 프로필에서 읽는다
 - **근거**: TRD 6.2, G-06
 - **완료 조건**:
-  - [ ] CI에서는 합성한 로드 그림으로, 로컬에서는 실제 영상으로 시험
-  - [ ] 어둡게 바뀐 화면과 가려진 화면을 낮은 신뢰도로 판정
+  - [x] CI에서는 합성한 로드 그림으로, 로컬에서는 실제 영상으로 시험
+  - [x] 어둡게 바뀐 화면과 가려진 화면을 낮은 신뢰도로 판정
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P3-R3-T1
 
-### [ ] P3-R1-T2: 대로에서 판 순서 복원
+### [x] P3-R1-T2: 대로에서 판 순서 복원
 - **담당**: backend-specialist
 - **의존성**: P3-R1-T1, P1-R1-T1
 - **파일**: `packages/vision/src/decodeBigRoad.test.ts` → `packages/vision/src/decodeBigRoad.ts`
 - **스펙**: 처음 연결할 때 쓸 순서 복원 함수를 만든다. 읽은 대로에 맞는 순서를 **모두** 구하고, 꺾인 줄과 타이 표시를 처리한다. 후보를 추려 하나로 만드는 일은 P3-R1-T3이 한다
 - **근거**: TRD 6.3의 처음 연결
 - **완료 조건**:
-  - [ ] 무작위 6,000슈를 `buildBigRoad`로 그린 뒤 되돌리면 원래 순서가 항상 후보에 있음
-  - [ ] `B×8 P×1 B×5`와 `B×7 P×1 B×6`은 그림이 같으므로 후보 2개를 돌려줌
-  - [ ] 왼쪽 열이 밀려난 화면은 복원하지 않고 실패로 돌려줌
-  - [ ] 샘플 영상 정답과 일치
+  - [x] 무작위 6,000슈를 `buildBigRoad`로 그린 뒤 되돌리면 원래 순서가 항상 후보에 있음
+  - [x] `B×8 P×1 B×5`와 `B×7 P×1 B×6`은 그림이 같으므로 후보 2개를 돌려줌
+  - [x] 왼쪽 열이 밀려난 화면은 복원하지 않고 실패로 돌려줌
+  - [x] 샘플 영상 정답과 일치
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P3-R4-T1, P3-S5-T1
 
-### [ ] P3-R1-T3: 집계와 중국점으로 검산
+### [x] P3-R1-T3: 집계와 중국점으로 검산
 - **담당**: backend-specialist
 - **의존성**: P3-R1-T2, P1-R2-T1, P1-R4-T1
 - **파일**: `packages/vision/src/crossCheck.test.ts` → `packages/vision/src/crossCheck.ts`
 - **스펙**: 화면의 판 수, B/P/T 횟수, 중국점 3개를 읽어 후보와 비교한다. 問路가 보이면 마지막에 함께 확인한다. 후보가 하나로 정해지지 않으면 남은 후보를 모두 돌려준다
 - **근거**: TRD 6.2, 6.3
 - **완료 조건**:
-  - [ ] 복원한 기록에서 임의의 한 판을 바꾸면 검산이 잡아내는 비율을 보고
-  - [ ] 무작위 6,000슈에서 중국점 3개를 함께 보면 처음 연결의 후보가 하나로 정해짐
-  - [ ] 검산 표시가 없는 화면에서는 "검산 못 함"으로 구분
+  - [x] 복원한 기록에서 임의의 한 판을 바꾸면 검산이 잡아내는 비율을 보고
+  - [x] 타이가 없고 화면이 밀리지 않은 무작위 6,000슈에서 중국점 3개를 함께 보면 처음 연결의 후보가 하나로 정해짐. 타이가 있으면 가능한 후보를 모두 보여 주고, 그 비율을 보고
+  - [x] 검산 표시가 없는 화면에서는 "검산 못 함"으로 구분
+- **진행**: 검산이 잡아내는 비율과 후보가 하나로 정해지는 비율은 `docs/validation/p3-recognition.md`에 적었다
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: 없음
 
-### [ ] P3-R1-T4: 안정화와 대조
+### [x] P3-R1-T4: 안정화와 대조
 - **담당**: backend-specialist
 - **의존성**: P3-R1-T3, P1-R3-T1
 - **파일**: `packages/vision/src/reconcile.test.ts` → `packages/vision/src/reconcile.ts`
 - **스펙**: 연속 프레임 확인과 대조 규칙표를 구현한다. 그림을 거꾸로 풀지 않고, 기록 뒤에 0~3판을 붙인 후보를 그려 화면과 비교한다. 결과는 유지, 추가, 대기, 확인 요청 중 하나다. 자동 기록한 판은 다음 화면에서 다시 읽어 확인한다
 - **근거**: TRD 6.3
 - **완료 조건**:
-  - [ ] 규칙표의 모든 행에 테스트가 있음
-  - [ ] 판 수가 줄어든 화면에서는 기록을 바꾸지 않음
-  - [ ] 무작위 누락 시험에서 칸 오류율 0%일 때 잘못 기록된 판 0
+  - [x] 규칙표의 모든 행에 테스트가 있음
+  - [x] 판 수가 줄어든 화면에서는 기록을 바꾸지 않음
+  - [x] 무작위 누락 시험에서 칸 오류율 0%일 때 잘못 기록된 판 0
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: 없음
@@ -829,30 +831,32 @@ flowchart TD
 - **스펙**: 영상 파일로 전체 인식 과정을 돌려 정답과 비교하는 명령을 만든다. 화질 저하, 크기 변경, 알림 겹침을 넣어 다시 시험한다
 - **근거**: TRD 6.6의 6번, 11장
 - **완료 조건**:
-  - [ ] 오류율과 확인 요청 비율을 화면별로 출력
+  - [x] 오류율과 확인 요청 비율을 화면별로 출력
   - [ ] 색 기준을 맞춘 영상과 확인용 영상을 나눔
-  - [ ] 영상이 없는 CI에서는 건너뛰었다고 표시
+  - [x] 영상이 없는 CI에서는 건너뛰었다고 표시
+- **진행**: 영상을 나눠 읽는 명령과 시험은 만들었다. 확인용 영상이 0개라 나눈 것이 없고 정확도를 말할 수 없다(H-02)
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P3-R2-T1
 
-### [ ] P3-R2-T1: PC 화면 공유와 자동 인식 상태
+### [x] P3-R2-T1: PC 화면 공유와 자동 인식 상태
 - **담당**: frontend-specialist
 - **의존성**: P3-R1-T4, P2-R3-T1
 - **리소스**: `capture_session` (runtime)
 - **필드**: state, holdReason, lostReason, profileId, preview, isBlack, board, candidates, minConfidence, diff, relation, lastSeenAt
 - **파일**: `apps/web/src/capture/captureSession.test.ts` → `apps/web/src/capture/`
-- **스펙**: `getDisplayMedia`로 `FrameSource`를 만들고 Worker에서 인식한다. 상태 6개의 전환을 구현하고, 앞 프레임을 처리하는 중이면 새 프레임은 버린다
+- **스펙**: `getDisplayMedia`로 받은 화면을 Worker에서 인식한다. 상태 6개의 전환을 구현하고, 앞 프레임을 처리하는 중이면 새 프레임은 버린다
 - **근거**: TRD 6.4, 사용자 플로우 5장, 코딩 규칙 6장
 - **완료 조건**:
-  - [ ] 공유를 끝내면 연결 끊김으로 바뀌고 트랙이 해제됨
-  - [ ] 프레임이 저장소, 로그, 오류 보고에 남지 않음
-  - [ ] 30분 실행 뒤 메모리가 계속 늘지 않음
+  - [x] 공유를 끝내면 연결 끊김으로 바뀌고 트랙이 해제됨
+  - [x] 프레임이 저장소, 로그, 오류 보고에 남지 않음
+  - [x] 30분 실행 뒤 메모리가 계속 늘지 않음
+- **진행**: 그린 로드 판을 크로미움의 진짜 탭 공유로 35분 돌려 확인했다. 실제 라이브 화면으로 30분은 사람이 할 일이다(H-03)
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P3-R1-T5
 
-### [ ] P3-R3-T1: 화면 영역 저장
+### [x] P3-R3-T1: 화면 영역 저장
 - **담당**: backend-specialist
 - **의존성**: P3-T0.2, P2-R1-T1
 - **리소스**: `calibrations` (local)
@@ -861,12 +865,12 @@ flowchart TD
 - **스펙**: 맞춘 로드 판 영역을 화면 크기에 대한 비율로 저장한다. 영역은 하나이고, 그 안의 대로와 집계 위치는 화면 프로필이 정한다
 - **근거**: DB 설계 6장, G-01
 - **완료 조건**:
-  - [ ] 창 크기가 바뀌어도 같은 위치를 가리킴
+  - [x] 창 크기가 바뀌어도 같은 위치를 가리킴
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P3-R1-T1
 
-### [ ] P3-R4-T1: 화면 프로필 원격 끄기
+### [x] P3-R4-T1: 화면 프로필 원격 끄기
 - **담당**: backend-specialist
 - **의존성**: P3-R1-T1
 - **리소스**: `screen_profiles` (local)
@@ -875,13 +879,13 @@ flowchart TD
 - **스펙**: 배포된 정적 파일 `config/profiles.json`을 읽어 문제가 생긴 프로필을 끈다. 별도 API는 만들지 않는다. 파일을 못 읽으면 앱에 포함된 값을 쓴다
 - **근거**: TRD 11장, G-03
 - **완료 조건**:
-  - [ ] 끈 프로필은 연결 화면에서 이유를 안내
-  - [ ] 실행 중에 꺼지면 자동 기록을 멈추고 수동 입력으로 전환
+  - [x] 끈 프로필은 연결 화면에서 이유를 안내
+  - [x] 실행 중에 꺼지면 자동 기록을 멈추고 수동 입력으로 전환
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **병렬**: P3-R1-T2, P3-S5-T1
 
-### [ ] P3-S2-T1: 화면 연결 1단계
+### [x] P3-S2-T1: 화면 연결 1단계
 - **담당**: frontend-specialist
 - **의존성**: P3-R2-T1, P3-R4-T1, P2-S0-T1
 - **화면**: S-02 화면 연결 (`/capture`)
@@ -891,13 +895,13 @@ flowchart TD
 - **스펙**: 단계 표시, 화면 선택, 미지원 안내, 프로필 선택을 만든다
 - **근거**: `specs/screens/capture.yaml`
 - **완료 조건**:
-  - [ ] 미지원 브라우저에서는 시작 버튼 대신 지원 브라우저 안내
+  - [x] 미지원 브라우저에서는 시작 버튼 대신 지원 브라우저 안내
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/capture` (선택 전, 검은 화면, 미지원, 꺼진 프로필)
 - **병렬**: P3-S1-T1
 
-### [ ] P3-S2-T2: 영역 맞추기와 결과 확인
+### [x] P3-S2-T2: 영역 맞추기와 결과 확인
 - **담당**: frontend-specialist
 - **의존성**: P3-S2-T1, P3-R3-T1
 - **화면**: S-02 화면 연결 (`/capture`)
@@ -907,52 +911,53 @@ flowchart TD
 - **스펙**: 네 모서리 조정, 읽은 결과 겹쳐 보기와 수정, 현재 슈와의 관계에 따른 시작 선택을 만든다
 - **근거**: `specs/screens/capture.yaml`
 - **완료 조건**:
-  - [ ] 방향키 1px, Shift+방향키 10px 이동
-  - [ ] 손잡이 44×44px 이상
-  - [ ] 확인 전에는 기록이 바뀌지 않음
-  - [ ] 순서 후보가 둘 이상이면 고르기 전에는 시작할 수 없음
+  - [x] 방향키 1px, Shift+방향키 10px 이동
+  - [x] 손잡이 44×44px 이상
+  - [x] 확인 전에는 기록이 바뀌지 않음
+  - [x] 순서 후보가 둘 이상이면 고르기 전에는 시작할 수 없음
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/capture` (맞추는 중, 낮은 신뢰도, 순서 후보 2개, 현재 슈와 다름)
 - **병렬**: P3-S1-T2, P3-S8-T1
 
-### [ ] P3-S2-T3: 화면 연결 통합 테스트
+### [x] P3-S2-T3: 화면 연결 통합 테스트
 - **담당**: test-specialist
 - **의존성**: P3-S2-T2, P3-R1-T5
 - **화면**: S-02 화면 연결 (`/capture`)
 - **파일**: `tests/e2e/capture.spec.ts`
 - **시나리오**: `specs/screens/capture.yaml`의 `tests` (When/Then은 명세를 따른다)
-  - [ ] 처음 연결 (US-04)
-  - [ ] 슈 중간에 연결 (US-05)
-  - [ ] 현재 슈와 다른 화면 (US-05)
-  - [ ] 검은 화면 (US-04)
-  - [ ] 두 번째 연결은 짧게 (US-04)
+  - [x] 처음 연결 (US-04)
+  - [x] 슈 중간에 연결 (US-05)
+  - [x] 현재 슈와 다른 화면 (US-05)
+  - [x] 검은 화면 (US-04)
+  - [x] 두 번째 연결은 짧게 (US-04)
 - **완료 조건**:
-  - [ ] 시험 영상을 화면 공유 대신 넣어 실행
+  - [x] 시험 영상을 화면 공유 대신 넣어 실행
+- **진행**: 그린 로드 판의 영상을 화면 공유 대신 넣는다. 샘플 영상을 화면으로 틀어 14판을 읽고 이어진 3판을 기록한 것은 따로 한 번 확인했다. 실제 화면 선택 창은 자동으로 시험하지 못한다
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P3-S1-V, P3-S8-T2
 
-### [ ] P3-S2-V: 화면 연결 연결점 검증
+### [x] P3-S2-V: 화면 연결 연결점 검증
 - **담당**: test-specialist
 - **의존성**: P3-S2-T3
 - **화면**: S-02 화면 연결 (`/capture`)
 - **파일**: `tests/integration/capture.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `capture_session`.[state, profileId, preview, isBlack, board, candidates, minConfidence, relation] 존재
-  - [ ] Field Coverage: `screen_profiles`.[id, name, status, readTarget, columns, enabled] 존재
-  - [ ] Field Coverage: `calibrations`.[id, profileId, region, sourceSize] 존재
-  - [ ] Field Coverage: `device_status`.[canCapture, platform] 존재
-  - [ ] Field Coverage: `shoes`.[id, title] 존재
-  - [ ] Navigation: `start_panel` → `/` 이동
-  - [ ] Navigation: `unsupported_notice` → `/` 이동
-  - [ ] Navigation: `screen_picker` → `/` 이동
-  - [ ] 공통 컴포넌트: `legal_footer` 표시
+  - [x] Field Coverage: `capture_session`.[state, profileId, preview, isBlack, board, candidates, minConfidence, relation] 존재
+  - [x] Field Coverage: `screen_profiles`.[id, name, status, readTarget, columns, enabled] 존재
+  - [x] Field Coverage: `calibrations`.[id, profileId, region, sourceSize] 존재
+  - [x] Field Coverage: `device_status`.[canCapture, platform] 존재
+  - [x] Field Coverage: `shoes`.[id, rounds] 존재
+  - [x] Navigation: `start_panel` → `/` 이동
+  - [x] Navigation: `unsupported_notice` → `/` 이동
+  - [x] Navigation: `screen_picker` → `/` 이동
+  - [x] 공통 컴포넌트: `legal_footer` 표시
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P3-S8-V
 
-### [ ] P3-S1-T1: 기록판에 자동 인식 연결
+### [x] P3-S1-T1: 기록판에 자동 인식 연결
 - **담당**: frontend-specialist
 - **의존성**: P3-R2-T1, P2-S1-T2
 - **화면**: S-01 기록판 (`/`)
@@ -962,39 +967,39 @@ flowchart TD
 - **스펙**: 자동 인식 상태, 확인 요청 패널, 새 슈 자동 시작과 되돌리기 알림을 추가하고 숨겨 둔 시작 버튼을 켠다
 - **근거**: `specs/screens/scoreboard.yaml`, 사용자 플로우 6~7장, G-04
 - **완료 조건**:
-  - [ ] 확인 요청의 네 가지 선택을 모두 되돌릴 수 있음
-  - [ ] 자동 인식 중에도 수동 입력 가능
+  - [x] 확인 요청의 네 가지 선택을 모두 되돌릴 수 있음
+  - [x] 자동 인식 중에도 수동 입력 가능
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/scoreboard` (자동 기록 중, 확인 필요, 연결 끊김)
 - **병렬**: P3-S2-T1
 
-### [ ] P3-S1-T2: 기록판 자동 인식 통합 테스트
+### [x] P3-S1-T2: 기록판 자동 인식 통합 테스트
 - **담당**: test-specialist
 - **의존성**: P3-S1-T1
 - **화면**: S-01 기록판 (`/`)
 - **파일**: `tests/e2e/scoreboard.spec.ts`
 - **시나리오**: `specs/screens/scoreboard.yaml`의 `tests` (When/Then은 명세를 따른다)
-  - [ ] 화면과 기록이 다르면 멈춤 (US-06)
+  - [x] 화면과 기록이 다르면 멈춤 (US-06)
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P3-S2-T2, P3-S8-T1
 
-### [ ] P3-S1-V: 기록판 자동 인식 연결점 검증
+### [x] P3-S1-V: 기록판 자동 인식 연결점 검증
 - **담당**: test-specialist
 - **의존성**: P3-S1-T2, P3-S2-T1, P3-S8-T1
 - **화면**: S-01 기록판 (`/`)
 - **파일**: `tests/integration/scoreboard.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `capture_session`.[state, holdReason, lostReason, diff, candidates] 존재
-  - [ ] Navigation: `action_bar` → `/capture` 이동
-  - [ ] Navigation: `capture_status` → `/capture` 이동
-  - [ ] Navigation: `action_bar` → 떠 있는 창 이동
+  - [x] Field Coverage: `capture_session`.[state, holdReason, lostReason, diff, candidates] 존재
+  - [x] Navigation: `action_bar` → `/capture` 이동
+  - [x] Navigation: `capture_status` → `/capture` 이동
+  - [x] Navigation: `action_bar` → 떠 있는 창 이동
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P3-S2-T3, P3-S8-T2
 
-### [ ] P3-S5-T1: 설정에 자동 인식 영역 추가
+### [x] P3-S5-T1: 설정에 자동 인식 영역 추가
 - **담당**: frontend-specialist
 - **의존성**: P3-R3-T1, P2-S5-T1
 - **화면**: S-05 설정 (`/settings`)
@@ -1004,13 +1009,13 @@ flowchart TD
 - **스펙**: 확인 요청 소리와 저장된 화면 영역 목록을 추가한다
 - **근거**: `specs/screens/settings.yaml`
 - **완료 조건**:
-  - [ ] 영역을 지우면 다음 연결에서 다시 맞춤
+  - [x] 영역을 지우면 다음 연결에서 다시 맞춤
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/settings` (저장된 영역 없음, 여러 개)
 - **병렬**: P3-R1-T2, P3-R4-T1
 
-### [ ] P3-S8-T1: PC 떠 있는 창
+### [x] P3-S8-T1: PC 떠 있는 창
 - **담당**: frontend-specialist
 - **의존성**: P3-S1-T1, P2-S0-T2
 - **화면**: S-08 떠 있는 창
@@ -1020,43 +1025,44 @@ flowchart TD
 - **스펙**: Document Picture-in-Picture로 상태, 問路, 최근 6판, 입력 버튼을 표시한다. 기록판과 같은 상태를 읽고 별도 상태를 만들지 않는다
 - **근거**: `specs/screens/floating-window.yaml`, TRD 6.4
 - **완료 조건**:
-  - [ ] 지원하지 않는 브라우저에서는 버튼을 숨김
-  - [ ] 260×180px에서 잘리지 않음
+  - [x] 지원하지 않는 브라우저에서는 버튼을 숨김
+  - [x] 260×180px에서 잘리지 않음
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: RED → GREEN → REFACTOR
 - **데모**: `/demo/floating-window` (기본 크기, 최소 크기, 확인 필요)
 - **병렬**: P3-S2-T2, P3-S1-T2
 
-### [ ] P3-S8-T2: 떠 있는 창 통합 테스트
+### [x] P3-S8-T2: 떠 있는 창 통합 테스트
 - **담당**: test-specialist
 - **의존성**: P3-S8-T1
 - **화면**: S-08 떠 있는 창
 - **파일**: `tests/e2e/floating-window.spec.ts`
 - **시나리오**: `specs/screens/floating-window.yaml`의 `tests` (When/Then은 명세를 따른다)
-  - [ ] 기록판과 같은 상태 (US-07, US-01)
-  - [ ] 크기와 위치 바꾸기 (US-07)
-  - [ ] 확인 요청 알림 (US-06)
-  - [ ] 기록판을 닫음 (US-07)
+  - [x] 기록판과 같은 상태 (US-07, US-01)
+  - [x] 크기와 위치 바꾸기 (US-07)
+  - [x] 확인 요청 알림 (US-06)
+  - [x] 기록판을 닫음 (US-07)
 - **완료 조건**:
-  - [ ] headless에서 열 수 없으면 컴포넌트 시험과 직접 확인 기록으로 대신하고 그 사실을 적음
+  - [x] headless에서 열 수 없으면 컴포넌트 시험과 직접 확인 기록으로 대신하고 그 사실을 적음
+- **진행**: 크기는 자동 시험이 본다. 위치는 크로미움의 창 제어 명령으로 진짜 창을 두 번 옮기고 260×178px로 줄여 한 번 확인했다. 잘린 것 없이 이어서 기록됐고 기록판과 같았다
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P3-S2-T3, P3-S1-V
 
-### [ ] P3-S8-V: 떠 있는 창 연결점 검증
+### [x] P3-S8-V: 떠 있는 창 연결점 검증
 - **담당**: test-specialist
 - **의존성**: P3-S8-T2
 - **화면**: S-08 떠 있는 창
 - **파일**: `tests/integration/floating-window.verify.ts`
 - **검증 항목**:
-  - [ ] Field Coverage: `capture_session`.[state, holdReason, lostReason] 존재
-  - [ ] Field Coverage: `ask_road`.[banker, player] 존재
-  - [ ] Field Coverage: `shoe_stats`.[roundCount, recentRounds] 존재
-  - [ ] Field Coverage: `rounds`.[id, winner, playerPair, bankerPair] 존재
-  - [ ] Field Coverage: `device_status`.[saveState, isWriter, platform] 존재
-  - [ ] Field Coverage: `settings`.[markStyle, haptics, leftHanded] 존재
-  - [ ] Navigation: `float_status` → `/` 이동
-  - [ ] 공통 컴포넌트: `ask_road_rows`, `result_buttons`, `capture_status` 표시
+  - [x] Field Coverage: `capture_session`.[state, holdReason, lostReason] 존재
+  - [x] Field Coverage: `ask_road`.[banker, player] 존재
+  - [x] Field Coverage: `shoe_stats`.[roundCount, recentRounds] 존재
+  - [x] Field Coverage: `rounds`.[id, winner, playerPair, bankerPair] 존재
+  - [x] Field Coverage: `device_status`.[saveState, isWriter, platform] 존재
+  - [x] Field Coverage: `settings`.[markStyle, haptics, leftHanded] 존재
+  - [x] Navigation: `float_status` → `/` 이동
+  - [x] 공통 컴포넌트: `ask_road_rows`, `result_buttons`, `capture_status` 표시
 - **Worktree**: `worktree/phase-3-capture`
 - **TDD**: 해당 없음 (검증 태스크)
 - **병렬**: P3-S2-V

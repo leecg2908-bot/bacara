@@ -19,7 +19,7 @@ data_requirements:
   - resource: device_status
     needs: [canCapture, platform]
   - resource: shoes
-    needs: [id, title]
+    needs: [id, rounds]
     filters: { status: active }
 
 components:
@@ -69,7 +69,7 @@ components:
   - id: board_review
     type: grid
     position: main
-    function: 읽은 판을 원본 위에 겹쳐 표시하고 신뢰도가 낮은 칸을 강조. 순서 후보가 둘 이상이면 고르게 함
+    function: 읽은 판을 원본 위에 겹쳐 표시하고 신뢰도가 낮은 칸을 강조. 가려진 빈칸이 12개보다 많으면 칸마다 묻지 않고 안내만 함. 순서 후보가 둘 이상이면 고르게 함
     data_source: { resource: capture_session }
     events:
       - { on: click:cell, do: 잘못 읽은 값 수정. 수정한 판의 입력 방식은 확인됨 }

@@ -31,7 +31,7 @@ components:
     function: 자동 인식 상태와 판 수. 저장 실패도 여기에 표시
     data_source: { resource: capture_session }
     events:
-      - { on: click:open_board, do: 기록판을 앞으로 가져옴. 확인이 필요한 상태면 확인 요청 패널까지 엶. 화면을 맞추는 중이면 화면 연결에 그대로 둠 }
+      - { on: click:open_board, do: 기록판을 앞으로 가져옴. 확인이 필요한 상태면 확인 요청 패널까지 엶. 저장 실패가 함께 있으면 저장 실패를 먼저 보여 주고 기록판만 엶. 화면을 맞추는 중이면 화면 연결에 그대로 둠 }
 
   - id: float_ask_road
     type: card

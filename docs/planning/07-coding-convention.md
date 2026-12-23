@@ -22,18 +22,14 @@
 
 - `strict`와 `noUncheckedIndexedAccess`를 켠다.
 - `any`를 쓰지 않는다. 외부 입력은 `unknown`으로 받아 검증한다.
-- 상태는 여러 불리언 대신 구분되는 유니언으로 만든다.
+- 상태는 여러 불리언 대신 이름 하나로 구분한다. 상태에 딸린 값은 상태를 바꿀 때 처음 값에서 다시 채워, 앞 상태의 값이 남지 않게 한다.
 - 계산 함수의 배열 인자는 `readonly`로 받는다.
 - `default export`는 쓰지 않는다. 도구가 요구하는 설정 파일은 예외다.
 
 ```ts
-type CaptureState =
-  | { kind: 'idle' }
-  | { kind: 'calibrating'; profileId: string }
-  | { kind: 'syncing'; snapshot: BoardSnapshot }
-  | { kind: 'tracking'; lastSeenAt: number }
-  | { kind: 'hold'; reason: 'mismatch' | 'ambiguous' | 'gap-too-large' | 'low-confidence' }
-  | { kind: 'lost'; reason: 'user' | 'system' | 'error' }
+type CaptureState = 'idle' | 'calibrating' | 'syncing' | 'tracking' | 'hold' | 'lost'
+
+session.set({ ...IDLE, state: 'lost', lostReason: reason, profileId, lastSeenAt })
 ```
 
 ## 4. 이름
