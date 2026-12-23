@@ -1,0 +1,72 @@
+/* 색은 05-design-system.md의 값만 쓴다. 토큰 파일이 생기기 전이라 여기에 둔다. */
+:root {
+  --bg: #0e1413;
+  --surface: #18211f;
+  --text: #f2f5f4;
+  --line: #5f6f6a;
+  --accent: #7fd1b9;
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+
+main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+button {
+  min-width: 44px;
+  min-height: 44px;
+  margin-right: 8px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+td {
+  font-variant-numeric: tabular-nums;
+}
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  background: var(--surface);
+  color: var(--text);
+  font: 13px/1.5 ui-monospace, monospace;
+}
