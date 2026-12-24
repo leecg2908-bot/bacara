@@ -226,7 +226,7 @@ export function fakeServices(options: FakeOptions = {}) {
       },
       rename: async (id, title) => patch(id, { title: title.trim() }),
       hide: async (id) => patch(id, { deletedAt: Date.now() }),
-      restore: async (id) => {
+      restore: async ({ id }) => {
         shoes = shoes.map((shoe) => {
           if (shoe.id !== id) return shoe
           const visible = { ...shoe }

@@ -283,7 +283,7 @@ describe('이 기기가 바꾸지 않은 것', () => {
     await phone.recorder.openShoe(id)
     await phone.sync.syncNow()
     expect(server.rows.get(id)).toMatchObject({ title: `${NAME} 2` })
-    expect(await titled(phone)).toEqual(['', `BPBT ${NAME} 2`])
+    expect(await titled(phone)).toEqual([`BPBT ${NAME} 2`])
   })
 
   it('보낸 것의 응답만 잃은 사이에 다른 기기에서 붙인 이름도 남는다', async () => {
@@ -505,7 +505,7 @@ describe('삭제', () => {
     it.each(cases)('%s: 되돌리면 이 기기의 판이 모두 돌아온다', async (_, change, expected) => {
       const { server, phone, pc, id } = await hidden(change)
       expect(await phone.list()).not.toContain('BPTT')
-      await phone.shoes.restore(id)
+      await phone.shoes.restore((await phone.shoes.get(id))!)
       await phone.sync.syncNow()
       await pc.sync.syncNow()
       expect(server.visible().filter(Boolean)).toEqual(expected)
@@ -541,7 +541,7 @@ describe('삭제', () => {
       await phone.shoes.hide(shoe!.id)
       await phone.sync.syncNow()
       expect(await phone.list()).toEqual(['BBB'])
-      await phone.shoes.restore(shoe!.id)
+      await phone.shoes.restore((await phone.shoes.get(shoe!.id))!)
       await phone.sync.syncNow()
       expect((await phone.list()).map((text) => text.replace('*', ''))).toEqual(['BBB', 'BPP', 'BPT'])
     })
@@ -553,7 +553,7 @@ describe('삭제', () => {
       await phone.shoes.hide(id)
       await phone.sync.syncNow()
       expect(await phone.list()).toEqual([''])
-      await phone.shoes.restore(id)
+      await phone.shoes.restore((await phone.shoes.get(id))!)
       await phone.sync.syncNow()
       expect(server.rows.get(id)?.title).toBe('저녁')
       expect((await phone.shoes.get(id))?.title).toBe('저녁')
@@ -912,7 +912,7 @@ describe('무작위 시험', () => {
         const target = group[index]!
         const rounds = hidden[index]!.get(id)!
         hidden[index]!.delete(id)
-        if (isUndone) return target.shoes.restore(id)
+        if (isUndone) return target.shoes.restore((await target.shoes.get(id))!)
         // 그사이 다른 기기에서 고쳐 다시 보이는 슈는 지워지지 않는다.
         if ((await target.shoes.get(id))?.deletedAt !== undefined) {
           for (const round of rounds) recorded.delete(round)

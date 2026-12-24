@@ -1,4 +1,4 @@
-import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { IDBFactory, IDBIndex, IDBObjectStore } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openDb, requestResult, transact } from '../storage/db.ts'
 import { createShoeStore } from '../storage/shoeStore.ts'
@@ -11,6 +11,7 @@ afterEach(() => vi.restoreAllMocks())
 
 const B: RoundInput = { winner: 'banker', playerPair: false, bankerPair: false }
 const P: RoundInput = { winner: 'player', playerPair: false, bankerPair: false }
+const T: RoundInput = { winner: 'tie', playerPair: false, bankerPair: false }
 
 async function world(options: { db?: null } = {}) {
   const db = options.db === null ? null : await openDb('t', new IDBFactory())
@@ -27,16 +28,18 @@ async function world(options: { db?: null } = {}) {
     await recorder.ready
     const rounds = () => recorder.getSnapshot().shoe?.rounds.map((r) => r.winner[0]).join('') ?? ''
     const stored = async () => (await shoes.getActive())?.rounds.map((r) => r.winner[0]).join('') ?? ''
-    return { shoes, lock, recorder, rounds, stored }
+    /** 목록에 보이는 슈. 최근 것부터 '상태 판' */
+    const all = async () => (await shoes.list()).map((shoe) => `${shoe.status} ${shoe.rounds.map((r) => r.winner[0]).join('')}`)
+    return { shoes, lock, recorder, rounds, stored, all }
   }
-  return { db, tab, timer }
+  return { db, tab, timer, clock }
 }
 
-/** shoes 쓰기만 실패시킨다. */
-const failSaves = () => {
+/** 저장 공간이 찬 것과 같다. 읽기는 된다. 이름을 주면 그 저장소에 쓰는 것만 실패한다. */
+const failSaves = (only: string | null = 'shoes') => {
   const original = IDBObjectStore.prototype.put
   return vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, ...args) {
-    if (this.name === 'shoes') throw new DOMException('full', 'QuotaExceededError')
+    if (only === null || this.name === only) throw new DOMException('full', 'QuotaExceededError')
     return original.apply(this, args)
   })
 }
@@ -134,6 +137,130 @@ describe('저장 실패', () => {
     expect(await stored()).toBe('b')
   })
 
+  it('저장 공간이 찬 채로 열어도 기록하던 슈를 보여 주고, 이어 적은 판은 같은 슈에 붙는다', async () => {
+    const { tab } = await world()
+    const before = await tab()
+    for (const input of [B, P, B]) before.recorder.record(input)
+    await before.recorder.settled()
+    before.recorder.dispose()
+    before.lock.dispose()
+    failSaves(null)
+    const { recorder, rounds, lock, all } = await tab()
+    expect([lock.isWriter(), rounds(), recorder.saveState.getSnapshot()]).toEqual([true, 'bpb', 'failed'])
+    recorder.record(T)
+    await recorder.settled()
+    expect(recorder.saveState.getSnapshot()).toBe('failed')
+    vi.restoreAllMocks()
+    await recorder.retrySave()
+    expect(recorder.saveState.getSnapshot()).toBe('saved')
+    expect(await all()).toEqual(['active bpbt'])
+  })
+
+  it('저장 공간이 찬 채로 열었다가 비우고 다시 시도하면 저장됨이 된다', async () => {
+    const { tab } = await world()
+    failSaves(null)
+    const { recorder } = await tab()
+    expect(recorder.saveState.getSnapshot()).toBe('failed')
+    vi.restoreAllMocks()
+    await recorder.retrySave()
+    expect(recorder.saveState.getSnapshot()).toBe('saved')
+  })
+
+  it('저장 공간이 찬 채로 열었다가 비운 뒤 새 슈를 누르면 한 번에 시작한다', async () => {
+    const { tab } = await world()
+    const before = await tab()
+    before.recorder.record(B)
+    await before.recorder.settled()
+    before.recorder.dispose()
+    before.lock.dispose()
+    failSaves(null)
+    const { recorder, rounds, all } = await tab()
+    // 아직 차 있으면 바뀌지 않고 이유는 저장 실패 알림이 말한다.
+    await recorder.startNewShoe()
+    expect([rounds(), recorder.saveState.getSnapshot()]).toEqual(['b', 'failed'])
+    vi.restoreAllMocks()
+    await recorder.startNewShoe()
+    expect([rounds(), recorder.saveState.getSnapshot()]).toEqual(['', 'saved'])
+    expect(await all()).toEqual(['active ', 'closed b'])
+  })
+
+  it('저장된 슈를 읽지 못한 채 적은 판은 그 슈를 닫지 않고 따로 남긴다', async () => {
+    const { tab } = await world()
+    const before = await tab()
+    before.recorder.record(B)
+    await before.recorder.settled()
+    before.recorder.dispose()
+    before.lock.dispose()
+    const broken = vi.spyOn(IDBIndex.prototype, 'getAll').mockImplementation(() => {
+      throw new DOMException('broken', 'DataError')
+    })
+    const { recorder, rounds, all } = await tab()
+    expect(recorder.record(P)).toBeNull()
+    expect(recorder.record(T)).toBeNull()
+    await recorder.settled()
+    expect([rounds(), recorder.saveState.getSnapshot()]).toEqual(['pt', 'failed'])
+    broken.mockRestore()
+    await recorder.retrySave()
+    expect([rounds(), recorder.saveState.getSnapshot()]).toEqual(['b', 'saved'])
+    expect((await all()).sort()).toEqual(['active b', 'closed pt'])
+  })
+
+  it('앱을 연 채로 사이트 데이터를 지웠어도 화면의 슈를 이어서 저장한다', async () => {
+    const { tab, db } = await world()
+    const { recorder, rounds, lock, all } = await tab()
+    recorder.record(B)
+    recorder.record(P)
+    await recorder.settled()
+    await transact(db!, ['shoes', 'settings', 'outbox'], 'readwrite', async (tx) => {
+      for (const name of ['shoes', 'settings', 'outbox']) await requestResult(tx.objectStore(name).clear())
+    })
+    recorder.record(T)
+    await recorder.settled()
+    expect([lock.isWriter(), rounds(), recorder.saveState.getSnapshot()]).toEqual([true, 'bpt', 'saved'])
+    expect(await all()).toEqual(['active bpt'])
+  })
+
+  it('저장하지 못한 슈를 목록에서 지우면 기록판에서 내려놓고, 되돌리면 저장하지 못한 판까지 돌아온다', async () => {
+    const { tab } = await world()
+    const { recorder, shoes, rounds, all } = await tab()
+    recorder.record(B)
+    await recorder.settled()
+    failSaves()
+    recorder.record(P)
+    await recorder.settled()
+    vi.restoreAllMocks()
+    const shoe = recorder.getSnapshot().shoe!
+    await shoes.hide(shoe.id)
+    await recorder.settled()
+    expect([rounds(), recorder.saveState.getSnapshot()]).toEqual(['', 'saved'])
+    recorder.record(T)
+    await recorder.settled()
+    expect(await all()).toEqual(['active t'])
+    await shoes.restore(shoe)
+    expect(await all()).toEqual(['active t', 'closed bp'])
+  })
+
+  it('다른 곳에서 완전히 지운 슈에 적은 판은 새 슈에 남는다', async () => {
+    const { tab } = await world()
+    const { recorder, shoes, rounds, all } = await tab()
+    recorder.record(B)
+    recorder.record(P)
+    await recorder.settled()
+    const { id } = recorder.getSnapshot().shoe!
+    // 알림이 오기 전에 이미 적고 있었다.
+    const original = shoes.saveRecorded
+    vi.spyOn(shoes, 'saveRecorded').mockImplementationOnce(async (shoe, options) => {
+      await shoes.discard(id)
+      recorder.record(P)
+      return original(shoe, options)
+    })
+    recorder.record(T)
+    await recorder.settled()
+    expect([rounds(), recorder.saveState.getSnapshot()]).toEqual(['tp', 'saved'])
+    expect(await all()).toEqual(['active tp'])
+    expect(recorder.getSnapshot().shoe?.id).not.toBe(id)
+  })
+
   it('DB를 열 수 없어도 메모리에서 기록한다', async () => {
     const { tab } = await world({ db: null })
     const { recorder, rounds } = await tab()
@@ -223,6 +350,82 @@ describe('두 탭', () => {
 })
 
 describe('새 슈와 슈 열기', () => {
+  it('다시 연 뒤에도 직전 판은 한 번에 되돌린다', async () => {
+    const { tab } = await world()
+    const before = await tab()
+    for (const input of [B, P, T]) before.recorder.record(input)
+    await before.recorder.settled()
+    before.recorder.dispose()
+    before.lock.dispose()
+    const { recorder, rounds, stored } = await tab()
+    expect(recorder.getSnapshot().canUndo).toBe(true)
+    expect(recorder.dispatch({ type: 'undo' })).toBeNull()
+    expect([rounds(), recorder.getSnapshot().canUndo]).toEqual(['bp', false])
+    await recorder.settled()
+    expect(await stored()).toBe('bp')
+  })
+
+  it('판이 없는 슈에서 다른 슈를 이어서 기록하면 빈 슈를 목록에 남기지 않는다', async () => {
+    const { tab } = await world()
+    const { recorder, all } = await tab()
+    recorder.record(B)
+    const old = recorder.getSnapshot().shoe!.id
+    for (let count = 0; count < 2; count++) {
+      await recorder.startNewShoe()
+      expect(await recorder.openShoe(old)).toBe(true)
+    }
+    expect(await all()).toEqual(['active b'])
+  })
+
+  it('저장하지 못해 새 슈를 되돌리지 못했으면 다시 시도할 때 마저 되돌린다', async () => {
+    const { tab } = await world()
+    const { recorder, rounds, all } = await tab()
+    recorder.record(B)
+    recorder.record(P)
+    const { undo } = await recorder.startNewShoe()
+    failSaves()
+    await undo()
+    expect([rounds(), recorder.saveState.getSnapshot()]).toEqual(['', 'failed'])
+    await recorder.retrySave()
+    expect(recorder.saveState.getSnapshot()).toBe('failed')
+    vi.restoreAllMocks()
+    await recorder.retrySave()
+    expect([rounds(), recorder.saveState.getSnapshot()]).toEqual(['bp', 'saved'])
+    expect(await all()).toEqual(['active bp'])
+  })
+
+  it('되돌리지 못한 새 슈에 판을 적었으면 다시 시도해도 앞 슈로 바꾸지 않는다', async () => {
+    const { tab } = await world()
+    const { recorder, rounds } = await tab()
+    recorder.record(B)
+    const { undo } = await recorder.startNewShoe()
+    failSaves()
+    await undo()
+    recorder.record(P)
+    await recorder.settled()
+    vi.restoreAllMocks()
+    await recorder.retrySave()
+    expect([rounds(), recorder.saveState.getSnapshot()]).toEqual(['p', 'saved'])
+  })
+
+  it('새 슈를 되돌리기 전에 동기화가 앞 슈를 사본으로 옮겼으면 그 사본을 연다', async () => {
+    const { tab } = await world()
+    const { recorder, shoes, rounds } = await tab()
+    recorder.record(B)
+    recorder.record(P)
+    const mine = recorder.getSnapshot().shoe!
+    const { undo } = await recorder.startNewShoe()
+    // 다른 기기의 판이 원래 ID를 차지하고 내 판은 사본이 된다.
+    await shoes.change(async (writer) => {
+      const stored = (await writer.load(mine.id))!
+      await writer.putOnly({ ...stored, id: '00000000-0000-4000-8000-0000000000c0', revision: 0, conflictOf: mine.id })
+      await writer.putOnly({ ...stored, revision: 2, rounds: stored.rounds.slice(0, 1) })
+    })
+    await undo()
+    expect(rounds()).toBe('bp')
+    expect(recorder.getSnapshot().shoe).toMatchObject({ conflictOf: mine.id, status: 'active' })
+  })
+
   it('0판이면 현재 슈를 그대로 쓴다', async () => {
     const { tab } = await world()
     const { recorder, shoes } = await tab()
@@ -300,6 +503,46 @@ describe('새 슈와 슈 열기', () => {
   })
 })
 
+it('권한을 되찾아 읽는 도중에 다시 뺏겨도 저장하지 못한 판을 버리지 않는다', async () => {
+  const { tab, timer } = await world()
+  const first = await tab()
+  const second = await tab()
+  first.recorder.record(P)
+  await first.recorder.settled()
+  failSaves()
+  first.recorder.record(T)
+  await first.recorder.settled()
+  await second.lock.claim()
+  await second.recorder.settled()
+  vi.restoreAllMocks()
+  second.recorder.record(B)
+  await second.recorder.settled()
+
+  // 첫 탭이 자기 슈를 읽는 사이에 둘째 탭이 다시 가져간다.
+  const original = first.shoes.get
+  let resume = () => {}
+  const gate = new Promise<void>((resolve) => (resume = resolve))
+  const reading = vi.spyOn(first.shoes, 'get').mockImplementationOnce(async (id) => {
+    await gate
+    return original(id)
+  })
+  void first.lock.claim()
+  await until(() => reading.mock.calls.length === 1)
+  const claim = second.lock.claim()
+  await until(() => !first.lock.isWriter())
+  timer.fire()
+  await claim
+  resume()
+  await first.recorder.settled()
+  expect([first.rounds(), first.recorder.saveState.getSnapshot()]).toEqual(['pt', 'failed'])
+
+  // 다음에 권한을 얻으면 사본으로 남긴다.
+  await first.lock.claim()
+  await first.recorder.settled()
+  expect(first.rounds()).toBe('pb')
+  expect((await first.all()).sort()).toEqual(['active pb', 'closed pt'])
+})
+
 describe('다른 화면의 변경', () => {
   it('이름 변경이 겹쳐도 다음 판 저장으로 되돌아가지 않는다', async () => {
     const { tab } = await world()
@@ -323,10 +566,10 @@ describe('다른 화면의 변경', () => {
     const { recorder, shoes, rounds } = await tab()
     recorder.record(B)
     await recorder.settled()
-    const id = recorder.getSnapshot().shoe!.id
-    await shoes.hide(id)
+    const shoe = recorder.getSnapshot().shoe!
+    await shoes.hide(shoe.id)
     await until(() => recorder.getSnapshot().shoe === null)
-    await shoes.restore(id)
+    await shoes.restore(shoe)
     await until(() => rounds() === 'b')
   })
 

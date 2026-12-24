@@ -49,6 +49,12 @@ export const isSameRecord = (mine: Shoe, stored: Shoe) => stored.id === mine.id 
 
 const withLedger = (shoe: Shoe, ledger: LedgerState): Shoe => ({ ...shoe, rounds: ledger.rounds as Round[] })
 
+/** 저장된 판으로 시작한다. 앱을 다시 연 뒤에도 직전 판은 한 번에 되돌릴 수 있다 (US-02). */
+function openLedger(rounds: readonly Readonly<Round>[]): LedgerState {
+  const ledger = createLedger(rounds)
+  return rounds.length > 0 ? { ...ledger, history: [ledger.rounds.slice(0, -1)] } : ledger
+}
+
 const nothingToUndo = { undo: () => Promise.resolve() }
 
 export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): RecorderController {
@@ -63,7 +69,10 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
   let savedRounds: readonly Readonly<Round>[] = []
   let fence: string | null = null
   let busy = 0
+  /** 저장된 슈를 읽지 못했거나 토큰을 쓰지 못했다. 저장할 것이 없어도 다시 시도한다. */
   let readFailed = false
+  /** 저장하지 못해 끝내지 못한 새 슈 되돌리기. 다시 시도할 때 마저 한다. */
+  let unfinished: (() => Promise<void>) | null = null
   let tail: Promise<unknown> = Promise.resolve()
 
   const dirty = () => version !== savedVersion
@@ -99,6 +108,11 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
     })
   }
 
+  function newShoe(): Shoe {
+    const time = now()
+    return { id: newId(), title: '', status: 'active', rounds: [], startedAt: time, updatedAt: time, revision: 0, schemaVersion: 1 }
+  }
+
   function markSaved() {
     savedVersion = version
     savedRounds = current?.ledger.rounds ?? []
@@ -107,6 +121,8 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
   }
 
   async function drain(): Promise<void> {
+    // 저장된 슈를 읽지 못한 채 새 슈를 저장하면 기록하던 슈가 닫힌다.
+    if (readFailed && current?.isNew && lock.isWriter()) return load()
     while (dirty() && current && lock.holdsLock()) {
       const { shoe, isNew } = current
       const saving = version
@@ -115,11 +131,14 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
         fence ??= await shoes.takeFence()
         const stored = await shoes.saveRecorded(shoe, { isNew, fence, base: savedRounds })
         if (!stored) {
-          // 다른 곳에서 지운 슈다. 되살리지 않는다.
-          current = null
+          // 다른 곳에서 지운 슈다. 되살리지 않고, 저장한 적이 없는 판만 새 슈로 이어 간다.
+          const known = new Set(savedRounds.map(({ id }) => id))
+          const ledger = createLedger(current.ledger.rounds.filter(({ id }) => !known.has(id)))
+          current = ledger.rounds.length > 0 ? { shoe: withLedger(newShoe(), ledger), ledger, isNew: true } : null
           markSaved()
+          if (current) version++
           publish()
-          return
+          continue
         }
         current.isNew = false
         savedVersion = saving
@@ -154,7 +173,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
         next.revision === current.shoe.revision
       current = { shoe: unchanged ? current.shoe : next, ledger: current.ledger, isNew: false }
     } else {
-      const ledger = createLedger(stored.rounds)
+      const ledger = openLedger(stored.rounds)
       current = { shoe: withLedger(stored, ledger), ledger, isNew: false }
     }
     markSaved()
@@ -166,11 +185,13 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
     saveState.set('failed')
   }
 
-  /** 기록 권한을 얻었거나 처음 열 때. 토큰을 먼저 바꿔야 옛 탭의 저장이 뒤에 끼어들지 않는다. */
+  /** 기록 권한을 얻었거나 처음 열 때, 읽지 못한 뒤 다시 시도할 때 */
   async function load(): Promise<void> {
     try {
-      if (lock.isWriter()) fence = await shoes.takeFence()
+      // 토큰을 먼저 바꿔야 옛 탭의 저장이 뒤에 끼어들지 않는다. 저장 공간이 차서 쓰지 못해도 저장된 슈는 읽어서 보여 준다.
+      if (lock.isWriter()) fence = await shoes.takeFence().catch(() => null)
       const active = await shoes.getActive()
+      readFailed = false
       if (dirty() && current) {
         if (!lock.isWriter()) return
         const mine = current.isNew ? undefined : await shoes.get(current.shoe.id)
@@ -179,18 +200,27 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
           : mine?.status === 'active' && mine.deletedAt === undefined && sameRounds(mine.rounds, savedRounds)
         if (untouched) return await drain()
         // 그사이 다른 탭이 바꿨다. 저장하지 못한 판은 닫힌 사본으로 남긴다.
-        if (current.ledger.rounds.length > 0 && fence) {
-          const copy: Shoe = { ...current.shoe, id: newId(), status: 'closed', revision: 0 }
+        const id = newId()
+        let copied: number | null = current.ledger.rounds.length > 0 ? null : version
+        while (copied !== version) {
+          // 읽는 사이에 권한을 잃었거나 토큰을 쓰지 못했다. 판을 그대로 두고 다음 기회에 남긴다.
+          if (!fence) return readError()
+          copied = version
+          const copy: Shoe = { ...current.shoe, id, status: 'closed', revision: 0 }
           if (!current.isNew) copy.conflictOf = current.shoe.id
           await shoes.saveRecorded(copy, { isNew: true, fence })
         }
         current = null
       }
       adopt(active)
+      if (lock.isWriter() && !fence) readError()
     } catch {
       readError()
     }
   }
+
+  /** 남은 저장을 마친다. 저장된 슈를 읽지 못했으면 그것부터 한다. */
+  const finish = () => (readFailed && !dirty() ? load() : drain())
 
   /** 다른 화면이나 다른 탭이 저장했을 때 */
   async function refresh(): Promise<void> {
@@ -200,11 +230,16 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
         // 저장할 것이 남아 있으면 판은 그대로 두고 이름만 따라간다.
         if (!current || current.isNew) return
         const stored = await shoes.get(current.shoe.id)
-        if (stored && current && stored.title !== current.shoe.title) {
-          current.shoe = { ...current.shoe, title: stored.title }
-          publish()
+        if (stored?.deletedAt === undefined) {
+          if (stored && current && stored.title !== current.shoe.title) {
+            current.shoe = { ...current.shoe, title: stored.title }
+            publish()
+          }
+          return
         }
-        return
+        // 목록에서 지운 슈다. 되돌리면 함께 돌아오도록 남은 판을 마저 저장하고 내려놓는다.
+        await drain()
+        if (dirty()) return
       }
       const active = await shoes.getActive()
       // 읽는 동안 입력이 있었으면 그 저장의 알림에서 다시 읽는다.
@@ -221,23 +256,13 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
     const result = applyLedger(ledger, command)
     if (!result.ok) return result.error
     if (result.state !== ledger) {
-      const time = now()
-      const shoe: Shoe = current?.shoe ?? {
-        id: newId(),
-        title: '',
-        status: 'active',
-        rounds: [],
-        startedAt: time,
-        updatedAt: time,
-        revision: 0,
-        schemaVersion: 1,
-      }
       current = {
-        shoe: withLedger({ ...shoe, updatedAt: time }, result.state),
+        shoe: withLedger({ ...(current?.shoe ?? newShoe()), updatedAt: now() }, result.state),
         ledger: result.state,
         isNew: current?.isNew ?? true,
       }
       version++
+      unfinished = null
       publish()
     }
     if (dirty()) {
@@ -259,25 +284,36 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
   /** 저장하지 못한 판이 있으면 다른 슈로 바꾸지 않는다. */
   const wouldLoseRounds = () => dirty() && (current?.ledger.rounds.length ?? 0) > 0
 
+  /** 새 슈를 시작하기 전의 슈. 그사이 동기화가 다른 기기의 판과 겹치지 않게 내 판을 사본으로 옮겼으면 그 사본이다. */
+  async function idOfPrevious({ shoe, ledger }: Current): Promise<string> {
+    const isMine = (stored: Shoe | undefined) => stored !== undefined && isSameRecord(shoe, stored) && sameRounds(stored.rounds, ledger.rounds)
+    if (isMine(await shoes.get(shoe.id))) return shoe.id
+    return (await shoes.list()).find(isMine)?.id ?? shoe.id
+  }
+
   async function undoStart(previous: Current, startedId: string): Promise<void> {
-    if (busy > 0 || !lock.isWriter()) return
+    if (!lock.isWriter()) return
     await exclusive(async () => {
-      if (current?.shoe.id !== startedId) return
+      unfinished = null
       await drain()
-      if (!current || wouldLoseRounds() || !lock.isWriter()) return
+      if (!lock.isWriter() || current?.shoe.id !== startedId) return
+      const retry = () => undoStart(previous, startedId)
+      if (wouldLoseRounds()) {
+        unfinished = retry
+        return
+      }
       const { isNew } = current
       const empty = current.ledger.rounds.length === 0
       try {
         // 새 슈에 판이 있으면 지우지 않는다. reopen이 닫아서 목록에 남는다.
-        const reopened = await shoes.reopen(previous.shoe.id)
+        const reopened = await shoes.reopen(await idOfPrevious(previous))
         if (!reopened) return
         if (empty && !isNew) await shoes.discard(startedId)
-        const ledger = sameRounds(previous.ledger.rounds, reopened.rounds)
-          ? previous.ledger
-          : createLedger(reopened.rounds)
+        const ledger = sameRounds(previous.ledger.rounds, reopened.rounds) ? previous.ledger : openLedger(reopened.rounds)
         current = { shoe: withLedger(reopened, ledger), ledger, isNew: false }
         markSaved()
       } catch {
+        unfinished = retry
         saveState.set('failed')
       }
     })
@@ -291,6 +327,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
       if (!lock.holdsLock()) fence = null
       if (next !== writer) {
         writer = next
+        unfinished = null
         if (next && started) {
           fence = null
           void exclusive(load)
@@ -322,22 +359,11 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
     async startNewShoe() {
       if (busy > 0 || !lock.isWriter() || !current?.ledger.rounds.length) return nothingToUndo
       return exclusive(async () => {
-        await drain()
+        await finish()
         if (!current || dirty() || !lock.isWriter()) return nothingToUndo
         const previous = current
-        const time = now()
-        const ledger = createLedger()
-        const shoe: Shoe = {
-          id: newId(),
-          title: '',
-          status: 'active',
-          rounds: [],
-          startedAt: time,
-          updatedAt: time,
-          revision: 0,
-          schemaVersion: 1,
-        }
-        current = { shoe, ledger, isNew: true }
+        const shoe = newShoe()
+        current = { shoe, ledger: createLedger(), isNew: true }
         version++
         publish()
         await drain()
@@ -356,13 +382,17 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
       if (busy > 0 || !lock.isWriter()) return false
       if (current?.shoe.id === id) return true
       return exclusive(async () => {
-        await drain()
+        await finish()
         if (wouldLoseRounds() || !lock.isWriter()) return false
+        const left = current
         try {
           const reopened = await shoes.reopen(id)
           if (!reopened) return false
           current = null
+          unfinished = null
           adopt(reopened)
+          // 판도 이름도 없는 슈는 목록에 남기지 않는다. 지우지 못해도 여는 데에는 상관없다.
+          if (left && !left.isNew && left.ledger.rounds.length === 0 && !left.shoe.title) await shoes.discard(left.shoe.id).catch(() => {})
           return true
         } catch {
           saveState.set('failed')
@@ -372,18 +402,17 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
     },
 
     retrySave: () =>
+      unfinished?.() ??
       enqueue(async () => {
-        if (!dirty() && readFailed) await load()
-        else {
-          if (dirty()) saveState.set('saving')
-          await drain()
-        }
+        if (dirty()) saveState.set('saving')
+        await finish()
       }),
 
     reset: (clear) =>
       exclusive(async () => {
         await clear()
         current = null
+        unfinished = null
         markSaved()
       }),
 

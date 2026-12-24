@@ -3,9 +3,9 @@ import { createCaptureSession } from '../capture/captureSession.ts'
 import { createProfileStore } from '../capture/profileFlags.ts'
 import { openBrowserScreen, type OpenScreen } from '../capture/screenReader.ts'
 import { createCalibrationStore } from '../storage/calibrationStore.ts'
-import { browserChannel, openDb, type ChannelFactory } from '../storage/db.ts'
+import { browserChannel, closeDb, openDb, type ChannelFactory } from '../storage/db.ts'
 import { createSettingsStore } from '../storage/settingsStore.ts'
-import { createShoeStore } from '../storage/shoeStore.ts'
+import { createShoeStore, NotWriterError } from '../storage/shoeStore.ts'
 import { createSyncStore } from '../storage/syncStore.ts'
 import { createAccountService } from '../sync/accountService.ts'
 import { createApiClient } from '../sync/apiClient.ts'
@@ -39,6 +39,9 @@ function browserSchedule(callback: () => void, ms: number): () => void {
   return () => clearTimeout(id)
 }
 
+/** 저장할 곳이 없으면 다른 탭과 나눌 기록도 없다. 늘 이 탭이 기록한다. */
+const ALONE: LockManagerLike = { request: async (_name, _options, callback) => callback({}) }
+
 /** randomUUID는 보안 컨텍스트에만 있다. */
 function randomId(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
@@ -55,7 +58,7 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
     detectLocale = () => navigator.languages?.[0] ?? navigator.language,
     createChannel = browserChannel,
   } = options
-  const locks = 'locks' in options ? options.locks : (globalThis.navigator?.locks as LockManagerLike | undefined)
+  let locks = 'locks' in options ? options.locks : (globalThis.navigator?.locks as LockManagerLike | undefined)
   const env = options.env ?? (window as unknown as DeviceEnvironment)
   const schedule = options.schedule ?? browserSchedule
 
@@ -64,7 +67,8 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
     // 저장소 접근이 막힌 브라우저는 indexedDB를 읽는 것만으로 던질 수 있다.
     db = await openDb(dbName, 'indexedDB' in options ? options.indexedDB : globalThis.indexedDB)
   } catch {
-    // 메모리에서 계속 기록하고 저장 실패로 알린다.
+    // 메모리에서 계속 기록하고 저장 실패로 알린다. 저장을 막은 브라우저는 잠금도 거절하므로 묻지 않는다.
+    locks = ALONE
   }
 
   const shoes = createShoeStore({ db, now, newId, undoWindowMs: UNDO_WINDOW_MS, createChannel })
@@ -135,6 +139,8 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
     profiles,
     android,
     async clearDevice() {
+      // 확인을 누르는 사이에 다른 탭이 가져갔으면 그 탭이 기록하는 슈까지 지워진다.
+      if (!lock.isWriter()) throw new NotWriterError()
       // 자동 기록 중이면 지운 뒤에 화면의 판이 다시 들어온다.
       capture.stop()
       await recorder.reset(() => shoes.clearAll())
@@ -155,7 +161,7 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
       void recorder.settled().then(() => {
         lock.dispose()
         shoes.dispose()
-        db?.close()
+        if (db) closeDb(db)
       })
     },
   }

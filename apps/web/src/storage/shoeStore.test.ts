@@ -1,4 +1,4 @@
-import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { IDBFactory, IDBIndex, IDBObjectStore } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Round } from '@scoreboard/core'
 import { createFakeChannels, createIds, until } from '../state/testing/fakes.ts'
@@ -138,9 +138,37 @@ describe('hide, restore, purge', () => {
     const { store } = await setup()
     const shoe = await store.create()
     await store.hide(shoe.id)
-    await store.restore(shoe.id)
+    await store.restore(shoe)
     await store.purge(shoe.id)
     expect((await store.getActive())?.id).toBe(shoe.id)
+  })
+
+  it('되돌리기 전에 다른 탭이 완전히 지웠어도 지우기 전의 판으로 되살린다', async () => {
+    const { store, make, clock, outbox, put } = await setup()
+    const shoe = { ...(await store.create()), revision: 2, title: '3번 테이블', rounds: [round('r1')] }
+    await put(shoe)
+    await store.hide(shoe.id)
+    clock.t += 8000
+    await make().purgeExpired()
+    expect(await store.list()).toEqual([])
+    await store.restore(shoe)
+    // 서버에는 지웠다고 알렸을 수 있어 새 ID로 올린다.
+    const [back, ...others] = await store.list()
+    expect(others).toEqual([])
+    expect(back).toMatchObject({ title: '3번 테이블', rounds: [round('r1')], revision: 0, status: 'active' })
+    expect(back!.id).not.toBe(shoe.id)
+    expect((await outbox()).map((entry) => [entry.shoeId, entry.op]).sort()).toEqual([[shoe.id, 'delete'], [back!.id, 'put']].sort())
+  })
+
+  it('완전히 지운 사이에 새 슈를 기록하고 있으면 되살린 슈는 닫아 둔다', async () => {
+    const { store } = await setup()
+    const shoe = await store.create()
+    await store.hide(shoe.id)
+    await store.purge(shoe.id)
+    const next = await store.create()
+    await store.restore(shoe)
+    expect((await store.getActive())?.id).toBe(next.id)
+    expect((await store.list()).map((one) => one.status).sort()).toEqual(['active', 'closed'])
   })
 
   it('숨긴 기록 중 슈는 새 슈를 만들 때 닫히지만 outbox에는 넣지 않는다', async () => {
@@ -208,6 +236,18 @@ describe('기록 권한 토큰과 recorder용 저장', () => {
     expect((await store.get(shoe.id))?.rounds).toEqual([])
   })
 
+  it('그사이 서버와의 관계를 처음으로 되돌렸으면 옛 번호를 되살리지 않는다', async () => {
+    const { store, put, outbox } = await setup()
+    const shoe = { ...(await store.create()), revision: 3 }
+    await put(shoe)
+    const fence = await store.takeFence()
+    // 다른 계정으로 로그인했다. 기록기는 아직 옛 번호를 들고 있다.
+    await store.change((writer) => writer.detachAll())
+    await store.saveRecorded({ ...shoe, rounds: [round('r1')] }, { isNew: false, fence, base: [] })
+    expect(await store.get(shoe.id)).toMatchObject({ revision: 0, rounds: [round('r1')] })
+    expect(await outbox()).toEqual([expect.objectContaining({ shoeId: shoe.id, op: 'put', revision: 0 })])
+  })
+
   it('지워진 슈를 되살리지 않는다', async () => {
     const { store } = await setup()
     const shoe = await store.create()
@@ -216,6 +256,17 @@ describe('기록 권한 토큰과 recorder용 저장', () => {
     expect(await store.saveRecorded(shoe, { isNew: false, fence })).toBeNull()
     expect(await store.list()).toEqual([])
   })
+})
+
+it('기록 중인 슈를 찾을 때 지난 슈를 모두 읽지 않는다', async () => {
+  const { store, put } = await setup()
+  const old = await store.create()
+  await store.close(old.id)
+  for (let index = 0; index < 5; index++) await put({ ...old, id: `00000000-0000-4000-9000-00000000000${index}`, status: 'closed' })
+  const shoe = await store.create()
+  const read = vi.spyOn(IDBIndex.prototype, 'getAll')
+  expect((await store.getActive())?.id).toBe(shoe.id)
+  expect(read.mock.calls).toEqual([['active']])
 })
 
 describe('알림', () => {

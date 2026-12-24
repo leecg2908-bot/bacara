@@ -20,7 +20,7 @@ export function useDeleteShoe() {
       onHidden?.()
       toast.show({
         message: format(t.shoes.deleted, { name: shoeName(shoe) }),
-        onUndo: () => void shoes.restore(shoe.id).then(onRestored, () => toast.show({ message: t.shoes.actionError })),
+        onUndo: () => void shoes.restore(shoe).then(onRestored, () => toast.show({ message: t.shoes.actionError })),
         // 지우지 못해도 다음에 앱을 켤 때 purgeExpired가 정리한다.
         onExpire: () => void shoes.purge(shoe.id).catch(() => {}),
       })

@@ -60,7 +60,7 @@ export interface RecorderShoeStore extends ShoeStore {
   /** 기록 권한 토큰을 새로 만든다. 이전 토큰으로 하는 저장은 거절된다. */
   takeFence(): Promise<string>
   /**
-   * 토큰이 최신일 때만 저장한다. 저장한 적이 있는데 지워진 슈는 되살리지 않고 null. 비어 있던 슈면 새 판만 새 ID의 슈에 저장한다.
+   * 토큰이 최신일 때만 저장한다. 저장한 적이 있는데 지워진 슈는 되살리지 않고 null.
    * 저장된 판이 base와 다르면 동기화가 바꾼 것이다. 덮어쓰지 않고 새 ID의 사본에 저장해 돌려준다.
    */
   saveRecorded(shoe: Shoe, options: { isNew: boolean; fence: string; base?: readonly Readonly<Round>[] }): Promise<Shoe | null>
@@ -140,11 +140,14 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
 
   const load = async (tx: IDBTransaction, id: string) => readShoe(await rawGet(tx, id))
 
-  const visible = async (tx: IDBTransaction) =>
-    (await rawAll(tx))
-      .map(readShoe)
-      .filter((shoe): shoe is Shoe => shoe !== undefined && shoe.deletedAt === undefined)
-      .reverse()
+  const isShown = (shoe: Shoe | undefined): shoe is Shoe => shoe !== undefined && shoe.deletedAt === undefined
+  const visible = async (tx: IDBTransaction) => (await rawAll(tx)).map(readShoe).filter(isShown).reverse()
+
+  /** 기록 중인 슈만 읽는다. 판을 저장할 때마다 부르므로 지난 슈까지 읽으면 쌓일수록 느려진다. 숨긴 슈도 들어 있을 수 있다. */
+  const allActive = async (tx: IDBTransaction) =>
+    ((await requestResult(tx.objectStore('shoes').index('status').getAll('active'))) as unknown[]).map(readShoe)
+  const findActive = async (tx: IDBTransaction): Promise<Shoe | undefined> =>
+    (await allActive(tx)).filter(isShown).sort((a, b) => b.startedAt - a.startedAt)[0]
 
   async function queue(tx: IDBTransaction, shoeId: string, op: OutboxEntry['op'], revision: number, before?: Shoe) {
     const store = tx.objectStore('outbox')
@@ -165,18 +168,16 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
   }
 
   async function closeOthers(tx: IDBTransaction, keepId: string, changed: () => void) {
-    const active: unknown[] = await requestResult(tx.objectStore('shoes').index('status').getAll('active'))
-    for (const value of active) {
-      const shoe = readShoe(value)
+    for (const shoe of await allActive(tx)) {
       if (shoe && shoe.id !== keepId) await put(tx, { ...shoe, status: 'closed', updatedAt: now() }, changed)
     }
   }
 
-  /** 이미 있는 슈는 판만 바꾼다. 이름, 상태, 숨김 표시는 전용 명령만 바꾼다. */
+  /** 이미 있는 슈는 판만 바꾼다. 이름, 상태, 숨김 표시는 전용 명령만, revision은 동기화만 바꾼다. */
   async function upsert(tx: IDBTransaction, shoe: Shoe, changed: () => void): Promise<Shoe> {
     const stored = await load(tx, shoe.id)
     const merged = stored
-      ? { ...stored, rounds: shoe.rounds, revision: Math.max(stored.revision, shoe.revision), updatedAt: now() }
+      ? { ...stored, rounds: shoe.rounds, updatedAt: now() }
       : { ...shoe, title: cleanTitle(shoe.title), updatedAt: now() }
     const next = readShoe(merged)
     if (!next) throw new Error('invalid shoe')
@@ -233,9 +234,8 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
 
   /** 기록 중에 동기화가 바꾼 슈. 기록하던 판은 사본으로 이어 간다. */
   async function saveMoved(tx: IDBTransaction, shoe: Shoe, base: readonly Readonly<Round>[], changed: () => void): Promise<Shoe | undefined> {
-    const active: unknown[] = await requestResult(tx.objectStore('shoes').index('status').getAll('active'))
     // 동기화가 방금 만든 사본이면 그 사본에 이어 쓴다.
-    const copy = active.map(readShoe).find((item) => item?.conflictOf === shoe.id && item.deletedAt === undefined)
+    const copy = (await allActive(tx)).filter(isShown).find((item) => item.conflictOf === shoe.id)
     if (copy && roundsKey(copy) === roundsKey({ rounds: base })) return upsert(tx, { ...copy, rounds: shoe.rounds }, changed)
     const stored = await load(tx, shoe.id)
     if (!stored || roundsKey(stored) === roundsKey({ rounds: base })) return undefined
@@ -247,7 +247,7 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
   return {
     list: () => read(visible),
     get: (id) => read((tx) => load(tx, id)),
-    getActive: () => read(async (tx) => (await visible(tx)).find((shoe) => shoe.status === 'active')),
+    getActive: () => read(findActive),
 
     create: () =>
       write(async (tx, changed) => {
@@ -293,12 +293,19 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         changed()
       }),
 
-    restore: (id) =>
-      modify(id, (shoe) => {
-        if (shoe.deletedAt === undefined) return undefined
-        const next = { ...shoe }
+    restore: (shoe) =>
+      write(async (tx, changed) => {
+        const stored = await load(tx, shoe.id)
+        if (stored && stored.deletedAt === undefined) return
+        const next = { ...(stored ?? shoe) }
         delete next.deletedAt
-        return next
+        if (!stored) {
+          // 되돌리기를 기다리는 사이 다른 탭이 완전히 지웠다. 서버에도 지웠다고 알렸을 수 있어 새 슈로 올린다.
+          next.id = newId()
+          next.revision = 0
+          if (await findActive(tx)) next.status = 'closed'
+        }
+        await put(tx, next, changed)
       }),
 
     purge: (id) =>
@@ -335,13 +342,15 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         const held = (await requestResult(tx.objectStore('settings').get(FENCE_KEY))) as
           | { value: unknown }
           | undefined
-        if (held?.value !== fence) throw new NotWriterError()
+        if (!held) {
+          // 앱을 연 채로 사이트 데이터를 지웠다. 화면에 남은 슈를 처음처럼 저장한다.
+          await requestResult(tx.objectStore('settings').put({ key: FENCE_KEY, value: fence }))
+          return upsert(tx, { ...shoe, revision: 0 }, changed)
+        }
+        if (held.value !== fence) throw new NotWriterError()
         const moved = !isNew && base ? await saveMoved(tx, shoe, base, changed) : undefined
         if (moved) return moved
-        if (isNew || (await rawGet(tx, shoe.id)) !== undefined) return upsert(tx, shoe, changed)
-        // 비어 있던 슈에 방금 넣은 판은 지운 적이 없다. 새 슈로 남긴다.
-        const isUntold = base?.length === 0 && shoe.rounds.length > 0
-        return isUntold ? upsert(tx, { ...shoe, id: newId(), revision: 0 }, changed) : null
+        return isNew || (await rawGet(tx, shoe.id)) !== undefined ? upsert(tx, shoe, changed) : null
       }),
 
     discard: (id) =>

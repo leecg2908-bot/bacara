@@ -134,6 +134,31 @@ describe('createServices', () => {
   })
 })
 
+it('저장과 잠금을 모두 막은 브라우저에서도 이 탭에서 기록하고 저장 실패를 알린다', async () => {
+  const denied = () => new DOMException('The request was denied.', 'SecurityError')
+  const { make } = world({
+    indexedDB: { open: () => { throw denied() } } as unknown as IDBFactory,
+    locks: { request: () => Promise.reject(denied()) },
+    createChannel: () => null,
+  })
+  const { device, recorder } = await make()
+  expect(device.getSnapshot().isWriter).toBe(true)
+  expect(recorder.record(B)).toBeNull()
+  await until(() => device.getSnapshot().saveState === 'failed')
+  expect(recorder.getSnapshot().shoe?.rounds).toHaveLength(1)
+})
+
+it('다른 탭이 기록하고 있으면 기기 기록을 지우지 않는다', async () => {
+  const { make } = world()
+  const first = await make()
+  first.recorder.record(B)
+  await until(() => first.device.getSnapshot().saveState === 'saved')
+  const second = await make()
+  await expect(second.clearDevice()).rejects.toThrow()
+  expect(await first.shoes.list()).toHaveLength(1)
+  expect(first.recorder.getSnapshot().shoe?.rounds).toHaveLength(1)
+})
+
 describe('동기화 연결', () => {
   it('로그인하기 전에는 서버에 아무것도 보내지 않고, 로그인하면 기기의 슈를 올린다', async () => {
     const requests: string[] = []

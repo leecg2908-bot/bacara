@@ -24,7 +24,8 @@ export interface ShoeStore {
   rename(id: string, title: string): Promise<void>
   /** 목록에서 바로 숨긴다. 서버로 보낼 변경은 아직 남기지 않는다. */
   hide(id: string): Promise<void>
-  restore(id: string): Promise<void>
+  /** 숨긴 슈를 다시 보여 준다. 그사이 완전히 지워졌으면 받은 내용으로 되살린다. */
+  restore(shoe: Shoe): Promise<void>
   /** 되돌리기 시간이 끝난 뒤 완전히 지우고 outbox에 삭제를 남긴다. */
   purge(id: string): Promise<void>
   /** 되돌리기 시간이 지난 숨긴 슈를 모두 정리한다. 앱을 켤 때 부른다. */

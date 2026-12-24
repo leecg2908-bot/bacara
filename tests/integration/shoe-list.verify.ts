@@ -66,7 +66,7 @@ describe('Field Coverage', () => {
     expect(needs('shoes')).toEqual(fields)
     await services.shoes.hide(id(1))
     const hidden = (await services.shoes.get(id(1)))!
-    await services.shoes.restore(id(1))
+    await services.shoes.restore(hidden)
     const copy = (await services.shoes.get(id(2)))!
     for (const field of fields.filter((name) => name !== 'deletedAt')) expect(copy).toHaveProperty(field)
     // deletedAt은 숨긴 슈에만 있다.
