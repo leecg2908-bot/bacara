@@ -319,7 +319,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
         // 새 슈에 판이 있으면 지우지 않는다. reopen이 닫아서 목록에 남는다.
         const reopened = await shoes.reopen(await idOfPrevious(previous))
         if (!reopened) return
-        if (empty && !isNew) await shoes.discard(startedId)
+        if (empty && !isNew) await shoes.discard(startedId, { ifEmpty: true })
         const ledger = sameRounds(previous.ledger.rounds, reopened.rounds) ? previous.ledger : openLedger(reopened.rounds)
         current = { shoe: withLedger(reopened, ledger), ledger, isNew: false }
         markSaved()
@@ -403,7 +403,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
           unfinished = null
           adopt(reopened)
           // 판도 이름도 없는 슈는 목록에 남기지 않는다. 지우지 못해도 여는 데에는 상관없다.
-          if (left && !left.isNew && left.ledger.rounds.length === 0 && !left.shoe.title) await shoes.discard(left.shoe.id).catch(() => {})
+          if (left && !left.isNew && left.ledger.rounds.length === 0 && !left.shoe.title) await shoes.discard(left.shoe.id, { ifEmpty: true }).catch(() => {})
           return true
         } catch {
           saveState.set('failed')

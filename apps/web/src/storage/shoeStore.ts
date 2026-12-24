@@ -64,8 +64,8 @@ export interface RecorderShoeStore extends ShoeStore {
    * 저장된 판이 base와 다르면 동기화가 바꾼 것이다. 덮어쓰지 않고 새 ID의 사본에 저장해 돌려준다.
    */
   saveRecorded(shoe: Shoe, options: { isNew: boolean; fence: string; base?: readonly Readonly<Round>[] }): Promise<Shoe | null>
-  /** 숨기지 않은 슈도 바로 지운다. 새 슈 시작을 취소할 때만 쓴다. */
-  discard(id: string): Promise<void>
+  /** 숨기지 않은 슈도 바로 지운다. ifEmpty면 저장된 슈에 판도 이름도 없을 때만 지운다. 화면이 읽은 뒤에 동기화가 채웠을 수 있다. */
+  discard(id: string, options?: { ifEmpty: boolean }): Promise<void>
   /** 슈, outbox, calibrations를 지운다. 설정은 남긴다. */
   clearAll(): Promise<void>
   change<T>(body: (writer: ShoeWriter) => Promise<T>): Promise<T>
@@ -361,10 +361,15 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         return isNew || (await rawGet(tx, shoe.id)) !== undefined ? upsert(tx, shoe, changed) : null
       }),
 
-    discard: (id) =>
+    discard: (id, { ifEmpty } = { ifEmpty: false }) =>
       write(async (tx, changed) => {
         const value = (await rawGet(tx, id)) as Stored
-        if (value) await remove(tx, id, value.revision, changed)
+        if (!value) return
+        if (ifEmpty) {
+          const shoe = readShoe(value)
+          if (!shoe || shoe.rounds.length > 0 || shoe.title) return
+        }
+        await remove(tx, id, value.revision, changed)
       }),
 
     clearAll: () =>

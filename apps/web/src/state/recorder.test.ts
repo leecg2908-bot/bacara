@@ -508,6 +508,29 @@ describe('새 슈와 슈 열기', () => {
     expect(await all()).toEqual(['active b'])
   })
 
+  it.each([
+    ['다른 슈를 이어서 기록해도', '판'],
+    ['새 슈를 취소해도', '판'],
+    ['다른 슈를 이어서 기록해도', '이름'],
+  ])('빈 슈에서 %s, 그 순간 동기화가 다른 기기의 %s을 넣었으면 그 슈를 지우지 않는다', async (how, what) => {
+    const { tab } = await world()
+    const { recorder, shoes, rounds } = await tab()
+    recorder.record(B)
+    const old = recorder.getSnapshot().shoe!.id
+    const { undo } = await recorder.startNewShoe()
+    const { id } = recorder.getSnapshot().shoe!
+    const received = what === '판' ? { rounds: [{ ...T, id: 'r', source: 'manual' as const, recordedAt: 1 }] } : { title: '저녁' }
+    const { reopen } = shoes
+    vi.spyOn(shoes, 'reopen').mockImplementationOnce(async (target) => {
+      await shoes.change(async (writer) => writer.putOnly({ ...(await writer.load(id))!, ...received, revision: 2 }))
+      return reopen(target)
+    })
+    if (how === '새 슈를 취소해도') await undo()
+    else await recorder.openShoe(old)
+    expect(rounds()).toBe('b')
+    expect(await shoes.get(id)).toMatchObject({ ...received, status: 'closed' })
+  })
+
   it('저장하지 못해 새 슈를 되돌리지 못했으면 다시 시도할 때 마저 되돌린다', async () => {
     const { tab } = await world()
     const { recorder, rounds, all } = await tab()
