@@ -15,11 +15,13 @@ const TIE_SHARE = 0.06
 const FAINT_TIE_SHARE = 0.015
 /** 고리 색이 이보다 적으면 고리가 아니라 페어 점이다. 공유한 화면에서 점은 0.15까지, 타이에 덮인 고리는 0.21부터였다. */
 const LONE_TIE_RING = 0.18
-/**
- * 페어 점을 볼 자리(고리 가운데에서 가로·세로로 떨어진 거리)와 반지름은 칸 너비에 대한 비율이다. 고리가 조금 걸치는 자리라
- * 고리와 색이 같으면 더 밝아야 점으로 본다. 샘플 영상에서 같은 색은 점이 있으면 0.22, 없으면 0.11까지였고 다른 색은 0.097과 0.017이었다.
- */
-const DOT = { reach: 0.37, radius: 0.12, same: 0.17, other: 0.06 }
+/** 샘플 영상의 원본 화소에서 잰 고리와 페어 점의 모양. 칸 너비에 대한 비율이다. 점 둘레의 어두운 테두리(rim까지)가 고리를 끊는다. */
+const RING = { radius: 0.345, half: 0.065 }
+const DOT = { x: 0.34, y: 0.26, radius: 0.1, rim: 0.18 }
+/** 화면 공유에서 흐려지는 정도(칸 너비 비율). */
+const BLUR = 0.0525
+/** 점 모양과 이만큼 닮으면 페어다. 공유한 샘플 영상에서 점이 있으면 0.65 이상, 없으면 0.24 이하였다. */
+const DOT_LIKENESS = 0.35
 /** 바탕이 이보다 적게 보이면 가려진 칸이다. */
 const EMPTY_SHARE = { none: 0.5, sure: 0.9 }
 /** 화면에서 가장 밝은 흰 글자의 밝기. 어두워진 화면은 이 값이 낮다. */
@@ -51,50 +53,122 @@ export function brightnessOf(panel: FrameImage, profile: ScreenProfile): number 
   return peak
 }
 
-/**
- * 고리 바깥 모서리의 페어 점. 점이 있을 자리를 둥글게 보고 밝기의 평균을 잰다.
- * 고리와 색이 다른 점은 작은 화면에서 고리 색과 섞여 자주색이 되므로, 고리도 타이도 아닌 색이면 모두 센다.
- */
-function hasDot(panel: FrameImage, ring: Point, step: number, position: PairPosition, isSameColor: boolean, ringColor: ColorRange, tie: ColorRange): boolean {
-  const reach = step * DOT.reach * (position === 'top-left' ? -1 : 1)
-  const radius = step * DOT.radius
-  const at = { x: ring.x + reach, y: ring.y + reach }
-  let light = 0
-  eachPixel(panel, { x: at.x - radius - 1, y: at.y - radius - 1, width: radius * 2 + 2, height: radius * 2 + 2 }, (color, x, y) => {
-    const isRing = matches(color, ringColor)
-    if (isSameColor ? !isRing : isRing || matches(color, tie) || color.s < 0.35 || color.v < 0.2) return
-    light += color.v * clamp(radius + 0.5 - Math.hypot(x + 0.5 - at.x, y + 0.5 - at.y))
+/** 점이 놓이는 사분면에서 밝기를 읽는 자리. 고리 가운데에서 떨어진 거리(칸 너비 비율)다. */
+const SPOTS: readonly Point[] = Array.from({ length: 64 }, (_, index) => ({ x: 0.08 + (index % 8) * 0.06, y: 0.08 + Math.floor(index / 8) * 0.06 }))
+const product = (a: readonly number[], b: readonly number[]) => a.reduce((sum, value, index) => sum + value * (b[index] ?? 0), 0)
+
+/** 페어 점이 생길 때의 밝기 변화. 점 자리는 밝아지고, 테두리가 지나는 고리는 어두워진다. */
+const DOT_SHAPE: readonly number[] = (() => {
+  const steps = [-3, -2, -1, 0, 1, 2, 3].map((step) => step / 1.5)
+  const blurred = (level: (x: number, y: number) => number) =>
+    SPOTS.map(({ x, y }) => {
+      let [sum, all] = [0, 0]
+      for (const dx of steps) {
+        for (const dy of steps) {
+          const weight = Math.exp(-(dx ** 2 + dy ** 2) / 2)
+          sum += weight * level(x + dx * BLUR, y + dy * BLUR)
+          all += weight
+        }
+      }
+      return sum / all
+    })
+  const ring = (x: number, y: number) => (Math.abs(Math.hypot(x, y) - RING.radius) <= RING.half ? 1 : 0)
+  const change = blurred((x, y) => {
+    const away = Math.hypot(x - DOT.x, y - DOT.y)
+    return away <= DOT.radius ? 1 - ring(x, y) : away <= DOT.rim ? -ring(x, y) : 0
   })
-  return light / (Math.PI * radius ** 2) >= (isSameColor ? DOT.same : DOT.other)
+  // 고리마다 화소에 걸친 자리가 조금씩 다르다. 그 차이를 점으로 보지 않도록 고리가 옮겨질 때의 변화를 뺀다. 두 대각선 방향은 서로 겹치지 않는다.
+  let shape = change
+  for (const [dx, dy] of [[0.01, 0.01], [0.01, -0.01]] as const) {
+    const moved = blurred((x, y) => ring(x + dx, y + dy) - ring(x - dx, y - dy))
+    const share = product(shape, moved) / product(moved, moved)
+    shape = shape.map((value, index) => value - share * (moved[index] ?? 0))
+  }
+  const size = product(shape, change)
+  return shape.map((value) => value / size)
+})()
+
+/** 화소 사이의 밝기. 고리마다 화소에 걸친 자리가 달라, 같은 자리끼리 비교하려면 사이 값이 필요하다. */
+function lightAt(panel: FrameImage, x: number, y: number): number {
+  const [left, top] = [Math.floor(x - 0.5), Math.floor(y - 0.5)]
+  const [fx, fy] = [x - 0.5 - left, y - 0.5 - top]
+  const at = (column: number, row: number) => {
+    const index = (Math.min(panel.height - 1, Math.max(0, row)) * panel.width + Math.min(panel.width - 1, Math.max(0, column))) * 4
+    return Math.max(panel.data[index] ?? 0, panel.data[index + 1] ?? 0, panel.data[index + 2] ?? 0) / 255
+  }
+  return (at(left, top) * (1 - fx) + at(left + 1, top) * fx) * (1 - fy) + (at(left, top + 1) * (1 - fx) + at(left + 1, top + 1) * fx) * fy
 }
 
 const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0
 
-/** 영역이 어긋난 만큼. 고리마다 색 화소의 가운데가 칸 가운데에서 벗어난 정도를 재고 가운데값을 쓴다. */
+/**
+ * 영역이 어긋난 만큼. 고리의 색 화소가 고리 반지름에서 벗어난 방향을 모아 고리의 가운데를 찾고, 고리들의 가운데값을 쓴다.
+ * 페어 점은 고리를 끊거나 불룩하게 해서 고리가 한두 개뿐인 슈 초반에 가운데를 크게 옮긴다. 그래서 점이 놓이는 두 자리는 보지 않는다.
+ */
 function offsetOf(panel: FrameImage, cells: readonly BoardCell[], step: number, centerOf: (cell: BoardCell) => Point, colorOf: (cell: BoardCell) => ColorRange): Point {
   let offset: Point = { x: 0, y: 0 }
-  // 많이 어긋나면 처음에는 고리의 한쪽이 잘리므로, 옮긴 자리에서 한 번 더 잰다.
-  for (let round = 0; round < 2; round += 1) {
+  // 많이 어긋나면 처음에는 고리의 한쪽이 잘리고 점의 자리도 틀리므로, 옮긴 자리에서 되풀이해 잰다.
+  for (let round = 0; round < 4; round += 1) {
     const found = cells.map((cell) => {
-      const center = centerOf(cell)
-      const [left, top] = [center.x + offset.x, center.y + offset.y]
-      let [x, y, all] = [0, 0, 0]
+      const [left, top] = [centerOf(cell).x + offset.x, centerOf(cell).y + offset.y]
+      let [xx, xy, yy, outX, outY] = [0, 0, 0, 0, 0]
       eachPixel(panel, { x: left - step / 2, y: top - step / 2, width: step, height: step }, (color, atX, atY) => {
         if (!matches(color, colorOf(cell))) return
-        x += atX + 0.5 - center.x
-        y += atY + 0.5 - center.y
-        all += 1
+        const [x, y] = [(atX + 0.5 - left) / step, (atY + 0.5 - top) / step]
+        const far = Math.hypot(x, y)
+        const isDotPlace = round > 0 && x * y > 0 && Math.hypot(Math.abs(x) - DOT.x, Math.abs(y) - DOT.y) < DOT.rim
+        // 0.5보다 먼 화소는 이웃 칸의 고리다.
+        if (far < 0.1 || far > 0.5 || isDotPlace) return
+        const out = (far - RING.radius) / far
+        xx += (x / far) ** 2
+        xy += (x * y) / far ** 2
+        yy += (y / far) ** 2
+        outX += out * x
+        outY += out * y
       })
-      return { x: x / Math.max(1, all), y: y / Math.max(1, all) }
+      // 두 방향의 치우침을 함께 푼다. 고리가 거의 보이지 않으면 옮기지 않는다.
+      const size = xx * yy - xy ** 2
+      if (size < 0.01) return offset
+      return { x: offset.x + (step * (yy * outX - xy * outY)) / size, y: offset.y + (step * (xx * outY - xy * outX)) / size }
     })
     offset = { x: median(found.map(({ x }) => x)), y: median(found.map(({ y }) => y)) }
   }
   return offset
 }
 
+/**
+ * 고리 바깥 모서리의 페어 점. 점이 놓이는 사분면을 점이 놓이지 않는 옆 사분면과 비교해, 달라진 모양이 점과 닮았는지 본다.
+ * 비교할 모습은 같은 색 고리들의 옆 사분면을 평균 낸다. 타이 표시가 옆 사분면을 덮은 고리는 뺀다.
+ */
+function readPairs(panel: FrameImage, cells: readonly BoardCell[], step: number, centerOf: (cell: BoardCell) => Point, { pairMarks, palette }: ScreenProfile): void {
+  if (!pairMarks) return
+  const offset = offsetOf(panel, cells, step, centerOf, (cell) => palette[cell.winner])
+  const quadrant = (cell: BoardCell, sideX: number, sideY: number) => {
+    const { x, y } = centerOf(cell)
+    return SPOTS.map((spot) => lightAt(panel, x + offset.x + sideX * spot.x * step, y + offset.y + sideY * spot.y * step))
+  }
+  const bare = cells.filter((cell) => !cell.tieMark)
+  const plainOf = (winner: MainWinner) => {
+    const rings = [bare.filter((cell) => cell.winner === winner), bare, cells].find((list) => list.length > 0) ?? []
+    const sides = rings.flatMap((cell) => [quadrant(cell, 1, -1), quadrant(cell, -1, 1)])
+    return SPOTS.map((_, index) => sides.reduce((sum, side) => sum + (side[index] ?? 0), 0) / sides.length)
+  }
+  const [banker, player] = [plainOf('banker'), plainOf('player')]
+  for (const cell of cells) {
+    const ring = cell.winner === 'banker' ? banker : player
+    const hasDot = (position: PairPosition) => {
+      const side = position === 'top-left' ? -1 : 1
+      const change = quadrant(cell, side, side).map((light, index) => light - (ring[index] ?? 0))
+      return product(change, DOT_SHAPE) >= DOT_LIKENESS * Math.max(...ring)
+    }
+    cell.playerPair = hasDot(pairMarks.player)
+    cell.bankerPair = hasDot(pairMarks.banker)
+  }
+}
+
 /** ties는 집계의 타이 수. 보이는 타이 표시가 이보다 적으면 흐린 칸을 확신하지 않는다. */
 export function readCells(panel: FrameImage, profile: ScreenProfile, ties = 0): CellReading {
-  const { palette, pairMarks, columns } = profile
+  const { palette, columns } = profile
   const part = profile.parts.main
   if (!part) return { cells: [], covered: [], minConfidence: 0 }
   const area = toBox(part, profile.panelSize)
@@ -141,16 +215,7 @@ export function readCells(panel: FrameImage, profile: ScreenProfile, ties = 0): 
     }
   }
   if (cells.filter((cell) => cell.tieMark).length < ties) for (const cell of faint) cell.confidence = Math.min(cell.confidence, 0.5)
-  if (pairMarks) {
-    const ringOf = (cell: BoardCell) => palette[cell.winner]
-    const offset = offsetOf(panel, cells, step, centerOf, ringOf)
-    for (const cell of cells) {
-      const { x, y } = centerOf(cell)
-      const dot = (who: MainWinner) => hasDot(panel, { x: x + offset.x, y: y + offset.y }, step, pairMarks[who], who === cell.winner, ringOf(cell), palette.tie)
-      cell.playerPair = dot('player')
-      cell.bankerPair = dot('banker')
-    }
-  }
+  readPairs(panel, cells, step, centerOf, profile)
   const light = clamp(brightnessOf(panel, profile) / SURE_BRIGHTNESS)
   const dimmed = <T extends { confidence: number }>(list: readonly T[]) => list.map((cell) => ({ ...cell, confidence: cell.confidence * light }))
   const read = { cells: dimmed(cells), covered: dimmed(empties).filter(({ confidence }) => confidence < 1) }

@@ -85,8 +85,10 @@ export function drawPanel(rounds: readonly RoadInput[], profile: ScreenProfile, 
       if (cell.tieCount > 0) slash(cx, cy, step * 0.4, step * 0.1, GREEN)
       const dot = (position: 'top-left' | 'bottom-right', color: Rgb) => {
         const side = position === 'top-left' ? -1 : 1
-        // 샘플 영상에서 잰 점의 가운데.
-        disk(cx + side * step * 0.3, cy + side * step * 0.27, step * 0.13, color)
+        // 샘플 영상에서 잰 점의 가운데와 크기. 점 둘레의 어두운 테두리가 고리를 끊는다.
+        const [x, y] = [cx + side * step * 0.34, cy + side * step * 0.26]
+        disk(x, y, step * 0.18, BACKGROUND)
+        disk(x, y, step * 0.1, color)
       }
       if (profile.pairMarks && cell.playerPair) dot(profile.pairMarks.player, BLUE)
       if (profile.pairMarks && cell.bankerPair) dot(profile.pairMarks.banker, RED)

@@ -102,14 +102,50 @@ describe('대로의 칸 판독', () => {
     expect(seen.missed / seen.pairs).toBeLessThan(0.005)
   }, 60_000)
 
-  // 손으로 맞춘 영역은 반 화소쯤 쉽게 어긋난다.
+  // 점은 고리와 색이 같아도 둘레의 어두운 테두리가 고리를 끊는다. 화면 공유에서는 색이 번져 그 틈이 거의 사라진다.
   it.each([
-    [0, 0], [0.5, 0.5], [1, 0], [0, 1], [1, 1], [-1, -1],
+    [0.8, 0.03], [1, 0], [1.25, 0], [1.5, 0],
+  ])('화면 공유로 색이 번져도(%s배) 고리와 색이 같은 페어를 읽고, 없는 페어를 지어내지 않는다', (scale, allowed) => {
+    const random = seeded(11)
+    const seen = { none: 0, wrong: 0, pairs: 0, missed: 0 }
+    for (let shoe = 0; shoe < 12; shoe += 1) {
+      const code = [...toCode(randomShoe(random))].slice(0, 60).map((winner) => winner + (random() < 0.12 ? 'p' : '') + (random() < 0.12 ? 'b' : '')).join('')
+      const panel = drawPanel(roundsOf(code), profile, { scale })
+      const { frame, region } = placeInScreen(panel, { width: panel.width + 2, height: panel.height + 2 }, { x: shoe % 2, y: (shoe >> 1) % 2 })
+      const cells = new Map(readCells(cropPanel(smearColor(frame), region, profile.panelSize), profile).cells.map((cell) => [`${cell.col}:${cell.row}`, cell]))
+      for (const { col, row, winner, ...drawn } of expected(code)) {
+        const pair = winner === 'player' ? 'playerPair' : 'bankerPair'
+        const found = cells.get(`${col}:${row}`)?.[pair] ?? false
+        seen[drawn[pair] ? 'pairs' : 'none'] += 1
+        if (found && !drawn[pair]) seen.wrong += 1
+        if (!found && drawn[pair]) seen.missed += 1
+      }
+    }
+    expect(seen.pairs).toBeGreaterThan(50)
+    expect(seen.wrong).toBe(0)
+    expect(seen.missed / seen.pairs).toBeLessThanOrEqual(allowed)
+  }, 60_000)
+
+  // 고리가 한두 개뿐이면 페어 점이 고리의 가운데를 끌어당겨 엉뚱한 자리를 보기 쉽다. 페어는 처음 보일 때 기록하므로 여기서 틀리면 그대로 남는다.
+  it.each([1, 1.25, 1.5])('슈의 첫 판부터 페어를 맞게 읽는다(%s배)', (scale) => {
+    const first = ['B', 'P'].flatMap((winner) => ['', 'p', 'b', 'pb'].map((pairs) => winner + pairs))
+    const codes = [...first, ...first.map((code) => `T${code}`), ...first.flatMap((code) => first.map((next) => code + next)), ...first.flatMap((code) => ['BpTB', 'BpbTP', 'PbTB'].map((start) => start + code))]
+    for (const [index, code] of codes.entries()) {
+      const panel = drawPanel(roundsOf(code), profile, { scale })
+      const { frame, region } = placeInScreen(panel, { width: panel.width + 2, height: panel.height + 2 }, { x: index % 2, y: (index >> 1) % 2 })
+      expect(plain(readCells(cropPanel(smearColor(frame), region, profile.panelSize), profile)), code).toEqual(expected(code).sort(byPlace))
+    }
+  }, 60_000)
+
+  // 손으로 맞춘 영역은 한두 화소쯤 쉽게 어긋난다.
+  it.each([
+    [0, 0], [0.5, 0.5], [1, 0], [0, 1], [1, 1], [-1, -1], [2, -2], [-2, 1.5], [2.5, 2.5],
   ])('영역이 가로 %s, 세로 %s화소 어긋나도 고리 조각을 페어로 보지 않는다', (x, y) => {
-    const code = 'BPPbPBpBPBBPPPBpbBBPPBPBBBPBPP'
-    const { frame, region } = placeInScreen(drawPanel(roundsOf(code), profile), { width: 700, height: 260 }, { x: 40, y: 40 })
-    const shifted = { ...region, x: region.x + x / frame.width, y: region.y + y / frame.height }
-    expect(plain(readCells(cropPanel(frame, shifted, profile.panelSize), profile))).toEqual(expected(code).sort(byPlace))
+    for (const code of ['BPPbPBpBPBBPPPBpbBBPPBPBBBPBPP', 'BpPbB']) {
+      const { frame, region } = placeInScreen(drawPanel(roundsOf(code), profile), { width: 700, height: 260 }, { x: 40, y: 40 })
+      const shifted = { ...region, x: region.x + x / frame.width, y: region.y + y / frame.height }
+      expect(plain(readCells(cropPanel(smearColor(frame), shifted, profile.panelSize), profile)), code).toEqual(expected(code).sort(byPlace))
+    }
   })
 
   it('큰 화면에서 정한 영역만 읽는다', () => {
