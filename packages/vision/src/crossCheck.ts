@@ -79,7 +79,8 @@ function compareDerived(rounds: readonly RoadInput[], { derived }: BoardSnapshot
     )
     // 밀리는 방식을 실제 화면에서 확인하지 못했으므로, 밀린 로드가 다르면 틀렸다고 단정하지 않는다.
     if (different === 0) return 'same'
-    return drawn.hidden > 0 || different <= Math.ceil(drawn.cells.length * tolerance) ? 'unknown' : 'different'
+    // 중국점이 아직 비는 슈 초반에도 빈칸 오탐 하나는 봐준다. 칸이 하나라도 있으면 올림이 이미 1 이상이라 그대로다.
+    return drawn.hidden > 0 || different <= Math.ceil(Math.max(drawn.cells.length, 1) * tolerance) ? 'unknown' : 'different'
   })
   return results.includes('different') ? 'different' : results.includes('unknown') ? 'unknown' : 'same'
 }

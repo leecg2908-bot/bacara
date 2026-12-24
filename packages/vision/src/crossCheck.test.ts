@@ -36,6 +36,31 @@ describe('후보를 화면과 비교', () => {
     expect(checkCandidates([right], broken, wide).status).toBe('none')
   })
 
+  it('중국점이 아직 비는 슈 초반에는 빈칸 하나를 잘못 읽어도 맞는 후보를 버리지 않는다', () => {
+    const right = winnersOf('BP')
+    const screen = look(right)
+    const stray = [{ col: 3, row: 0, color: 'red' as const }]
+    expect(checkCandidates([right], { ...screen, derived: { ...screen.derived!, eye: stray } }, wide)).toMatchObject({ status: 'verified', candidates: [right] })
+    // 빈 로드 판도 같다.
+    const empty = look([])
+    expect(checkCandidates([[]], { ...empty, derived: { ...empty.derived!, small: stray } }, wide)).toMatchObject({ status: 'verified', candidates: [[]] })
+    // 봐주는 것은 한 칸까지다.
+    const two = [...stray, { col: 4, row: 0, color: 'blue' as const }]
+    expect(checkCandidates([right], { ...screen, derived: { ...screen.derived!, eye: two } }, wide).status).toBe('none')
+  })
+
+  it('빈 그림을 봐줘도 큰 판의 기준은 그대로 엄격하다', () => {
+    const right = winnersOf('BPPBPBBPPPBPBBPB')
+    const screen = look(right)
+    const eye = screen.derived!.eye
+    // DERIVED_TOLERANCE(15%)를 올림한 수까지만 넘어간다.
+    const allowed = Math.ceil(eye.length * 0.15)
+    const flip = (count: number) =>
+      eye.map((cell, index) => (index < count ? { ...cell, color: cell.color === 'red' ? ('blue' as const) : ('red' as const) } : cell))
+    expect(checkCandidates([right], { ...screen, derived: { ...screen.derived!, eye: flip(allowed) } }, wide).status).toBe('verified')
+    expect(checkCandidates([right], { ...screen, derived: { ...screen.derived!, eye: flip(allowed + 1) } }, wide).status).toBe('none')
+  })
+
   it('밀린 중국점은 보이는 열만 비교한다', () => {
     const narrow = { ...wide, derivedColumns: 8 }
     const right = winnersOf('BPBPPBBPBPPPBPBBPBPBPPBPBBBPBP')

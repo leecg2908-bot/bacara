@@ -45,6 +45,12 @@ describe('처음 연결할 때 현재 슈와의 관계', () => {
     expect(connectScreen(see(LONG, narrow), ledgerOf(LONG.slice(0, -2)), narrow)).toEqual({ candidates: [winnersOf(LONG)], relation: 'continues' })
   })
 
+  it('슈 초반이라 중국점이 비어 있을 때 빈칸 하나를 잘못 읽어도 연결한다', () => {
+    const screen = see('BP')
+    const stray = { ...screen, derived: { ...screen.derived!, small: [{ col: 2, row: 1, color: 'blue' as const }] } }
+    expect(connectScreen(stray, [], wide)).toEqual({ candidates: [winnersOf('BP')], relation: 'continues' })
+  })
+
   it('타이의 자리를 정할 수 없으면 이유를 돌려주고, 내 기록이 있으면 이어 간다', () => {
     const ties = 'BTTTPTTTBTPTB'
     expect(connectScreen(see(ties), [], wide)).toEqual({ candidates: [], problem: 'too-many-ties' })
