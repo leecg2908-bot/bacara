@@ -153,6 +153,22 @@ describe('동작', () => {
     expect(json).toEqual(['=1+1.json', core.shoesToJson(fake.currentShoes()), 'application/json'])
   })
 
+  it.each([
+    ['이미 저장된 슈', [shoe({ status: 'active' })]],
+    ['한 번도 저장하지 못한 슈', []],
+  ])('저장하지 못한 판도 화면과 내보낸 파일에 모두 들어 있다: %s', async (_, shoes) => {
+    const recording = { ...shoe({ status: 'active' }), rounds: shoeOf(`${TEXT}PPP`).rounds }
+    show({ shoes, recorder: { shoe: recording }, device: { saveState: 'failed' } })
+    expect((await slider()).max).toBe('46')
+    // 저장 실패 알림에도 내보내기가 있다.
+    const actions = within(screen.getByRole('region', { name: '슈 관리' }))
+    await userEvent.click(actions.getByRole('button', { name: 'CSV 내보내기' }))
+    await userEvent.click(actions.getByRole('button', { name: 'JSON 내보내기' }))
+    const [csv, json] = vi.mocked(downloadFile).mock.calls
+    expect(csv![1]).toBe(core.shoesToCsv([recording]))
+    expect(json![1]).toBe(core.shoesToJson([recording]))
+  })
+
   it('이어서 기록하면 기록 중이던 슈를 닫고 기록판으로 간다', async () => {
     const fake = show({ shoes: [shoe(), shoeOf('BP', { id: OTHER, startedAt: 1 })] })
     await slider()

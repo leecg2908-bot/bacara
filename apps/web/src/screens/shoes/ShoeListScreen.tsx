@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Shoe } from '@scoreboard/core'
-import { useDevice } from '../../app/ServicesContext.ts'
+import { useDevice, useRecorder } from '../../app/ServicesContext.ts'
 import { features } from '../../features.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { AppShell } from '../../layout/AppShell.tsx'
 import { Link, navigate, useLocation } from '../../router.tsx'
 import type { ShoeStore } from '../../state/types.ts'
+import { listWithRecorded } from '../../state/withRecorded.ts'
 import { inRange, readRange, writeRange } from './dateRange.ts'
 import type { DateRange } from './dateRange.ts'
 import { LoadFailure } from './LoadFailure.tsx'
@@ -15,6 +16,7 @@ import { useDeleteShoe } from './useDeleteShoe.ts'
 import { useStored } from './useStored.ts'
 import './shoeList.css'
 
+const NO_SHOES: readonly Shoe[] = []
 const readList = (shoes: ShoeStore) => shoes.list()
 
 export function ShoeListScreen() {
@@ -32,8 +34,14 @@ function ShoeList() {
   const { isWriter } = useDevice()
   const { pathname, search } = useLocation()
   const { result, failed, retry } = useStored(readList)
+  const { shoe: recording } = useRecorder()
+  const listed = useMemo(() => (result ? listWithRecorded(result.data, recording) : NO_SHOES), [result, recording])
   const deleteShoe = useDeleteShoe()
+  /** 지우라고 눌렀지만 아직 목록에 남아 있는 슈 */
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
+  // 목록에서 빠지면 잊는다. 계속 기억하면 다른 기기가 고쳐 되살아난 슈까지 숨긴다.
+  const waiting = [...hidden].filter((id) => listed.some((shoe) => shoe.id === id))
+  if (waiting.length < hidden.size) setHidden(new Set(waiting))
   const [actionFailed, setActionFailed] = useState(false)
   /** 초점을 옮길 곳. 슈 ID이거나, 남은 줄이 없으면 'empty' */
   const [focus, setFocus] = useState<string | null>(null)
@@ -46,7 +54,7 @@ function ShoeList() {
   }, [])
 
   const range = readRange(search)
-  const all = (result?.data ?? []).filter((shoe) => !hidden.has(shoe.id))
+  const all = listed.filter((shoe) => !hidden.has(shoe.id))
   const shoes = all.filter((shoe) => inRange(shoe.startedAt, range))
   const filtered = Boolean(range.from || range.to)
   const setRange = (next: DateRange) => navigate(pathname + writeRange(search, next), { replace: true })
@@ -64,9 +72,16 @@ function ShoeList() {
   })
 
   const remove = useCallback(
-    (shoe: Shoe) => {
+    (shoe: Shoe, isKeyboard: boolean) => {
       const at = visible.current.findIndex((item) => item.id === shoe.id)
-      const neighbor = visible.current[at + 1] ?? visible.current[at - 1]
+      const nearby = () => {
+        const others = visible.current.filter((item) => item.id !== shoe.id)
+        return (others[at] ?? others.at(-1))?.id ?? 'empty'
+      }
+      const focusHere = (id: string) => {
+        if (mounted.current) setFocus(id)
+        else document.getElementById('content')?.focus()
+      }
       const unhide = () =>
         setHidden((ids) => {
           const next = new Set(ids)
@@ -75,23 +90,19 @@ function ShoeList() {
         })
       // 저장을 기다리지 않고 바로 뺀다.
       setHidden((ids) => new Set(ids).add(shoe.id))
-      setFocus(neighbor?.id ?? 'empty')
+      if (!isKeyboard) setFocus(nearby())
       setActionFailed(false)
       void deleteShoe(shoe, {
         onRestored: () => {
           unhide()
-          if (mounted.current) setFocus(shoe.id)
-          else document.getElementById('content')?.focus()
+          focusHere(shoe.id)
         },
-      }).then(
-        // 저장소를 다시 읽기 전에는 지난 목록에 남아 있으므로, 되돌릴 때까지 hidden에 둔다.
-        undefined,
-        () => {
-          unhide()
-          setActionFailed(true)
-          setFocus(shoe.id)
-        },
-      )
+        onLeave: isKeyboard ? () => focusHere(nearby()) : undefined,
+      }).catch(() => {
+        unhide()
+        setActionFailed(true)
+        setFocus(shoe.id)
+      })
     },
     [deleteShoe],
   )

@@ -225,7 +225,10 @@ export function fakeServices(options: FakeOptions = {}) {
         return active() ?? undefined
       },
       rename: async (id, title) => patch(id, { title: title.trim() }),
-      hide: async (id) => patch(id, { deletedAt: Date.now() }),
+      hide: async (id) => {
+        if (!shoes.some((shoe) => shoe.id === id)) throw new Error('shoe is not stored')
+        patch(id, { deletedAt: Date.now() })
+      },
       restore: async ({ id }) => {
         shoes = shoes.map((shoe) => {
           if (shoe.id !== id) return shoe

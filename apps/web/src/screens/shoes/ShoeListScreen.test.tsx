@@ -67,6 +67,19 @@ describe('목록', () => {
     expect(names()[0]).toBe('새 이름')
   })
 
+  it('저장하지 못한 판과 슈도 빠뜨리지 않는다', async () => {
+    const stored = shoeOf('BPB', { id: id(1), title: '첫째' })
+    const unsaved = { ...stored, rounds: shoeOf('BPBPPP').rounds }
+    show({ shoes: [stored], recorder: { shoe: unsaved }, device: { saveState: 'failed' } })
+    await loaded()
+    expect(rows()[0]!.textContent).toContain('6판')
+    cleanup()
+    // 한 번도 저장하지 못한 슈
+    show({ shoes: [{ ...stored, status: 'closed' }], recorder: { shoe: { ...unsaved, id: id(2), title: '둘째' } }, device: { saveState: 'failed' } })
+    await loaded()
+    expect(names()).toEqual(['둘째', '첫째'])
+  })
+
   it('불러오지 못하면 알리고 다시 시도한다', async () => {
     const fake = fakeServices({ shoes: three() })
     const list = vi.spyOn(fake.services.shoes, 'list').mockRejectedValueOnce(new Error('broken'))
@@ -147,6 +160,22 @@ describe('슈 300개', () => {
   })
 })
 
+it('줄 높이는 가장 긴 내용이 잘리지 않는 높이로 정한다', async () => {
+  // jsdom은 높이를 계산하지 않는다. 좁은 화면이나 큰 글자에서 글이 여러 줄로 넘어간 것으로 한다.
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('shoe-sample') ? 230 : 0
+  })
+  show()
+  const list = await loaded()
+  expect(list.style.height).toBe(`${3 * 230}px`)
+  expect(rows().map((row) => row.style.height)).toEqual(['230px', '230px', '230px'])
+  // 재는 줄은 읽히지도 초점을 받지도 않는다.
+  expect(rows()).toHaveLength(3)
+  expect(list.querySelector('.shoe-sample')!.getAttribute('aria-hidden')).toBe('true')
+  // 목록에 있는 표시만 넣어 잰다.
+  expect(list.querySelector('.shoe-sample')!.textContent).toContain('충돌로 만든 사본')
+})
+
 describe('삭제', () => {
   const remove = (name: string) => userEvent.click(screen.getByRole('button', { name: `${name} 삭제` }))
 
@@ -175,6 +204,48 @@ describe('삭제', () => {
     expect(purge).toHaveBeenCalledWith(id(2))
   })
 
+  it('이어서 지워도 앞의 슈를 되돌릴 수 있다', async () => {
+    const { currentShoes } = show()
+    await loaded()
+    await remove('첫째')
+    await remove('둘째')
+    expect(names()).toEqual(['셋째'])
+    await userEvent.click(within(screen.getByText('삭제했어요: 첫째').parentElement!).getByRole('button', { name: '되돌리기' }))
+    await waitFor(() => expect(names()).toEqual(['셋째', '첫째']))
+    expect(currentShoes().find((shoe) => shoe.id === id(2))!.deletedAt).toBeDefined()
+  })
+
+  it('키보드로 지우면 바로 되돌릴 수 있게 되돌리기에 초점을 두고, 떠나면 다음 줄로 간다', async () => {
+    show()
+    await loaded()
+    const user = userEvent.setup()
+    const removeByKey = async (name: string) => {
+      act(() => screen.getByRole('button', { name: `${name} 삭제` }).focus())
+      await user.keyboard('{Enter}')
+      await waitFor(() => expect(document.activeElement?.textContent).toBe('되돌리기'))
+    }
+    await removeByKey('둘째')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('link', { name: '둘째' })))
+    await removeByKey('둘째')
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '첫째' }))
+    await removeByKey('첫째')
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: '셋째' }))
+  })
+
+  it('지운 슈를 다른 곳에서 되살리면 다시 보인다', async () => {
+    const { services, currentShoes } = show()
+    await loaded()
+    const second = currentShoes().find((shoe) => shoe.id === id(2))!
+    await remove('둘째')
+    await waitFor(() => expect(names()).toEqual(['셋째', '첫째']))
+    // 다른 기기가 그 슈를 고쳐 동기화가 되살렸다. 이 화면의 되돌리기를 거치지 않는다.
+    await act(() => services.shoes.restore(second))
+    await waitFor(() => expect(names()).toEqual(['셋째', '둘째', '첫째']))
+  })
+
   it('초점이 다음 줄, 이전 줄, 기록 시작 순으로 옮겨 간다', async () => {
     show()
     await loaded()
@@ -195,6 +266,15 @@ describe('삭제', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('처리하지 못했어요')
     expect(names()).toEqual(['셋째', '둘째', '첫째'])
     expect(screen.queryByRole('button', { name: '되돌리기' })).toBeNull()
+  })
+
+  it('한 번도 저장하지 못한 슈는 지웠다고 하지 않는다', async () => {
+    show({ shoes: [], recorder: { shoe: shoeOf('BPB', { id: id(1), title: '첫째' }) }, device: { saveState: 'failed' } })
+    await loaded()
+    await remove('첫째')
+    expect((await screen.findByText('처리하지 못했어요. 다시 시도해 주세요.')).getAttribute('role')).toBe('alert')
+    expect(names()).toEqual(['첫째'])
+    expect(screen.queryByText(/삭제했어요/)).toBeNull()
   })
 
   it('기록 권한이 없으면 삭제할 수 없다', async () => {

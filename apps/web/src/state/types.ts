@@ -22,7 +22,7 @@ export interface ShoeStore {
   /** 다시 기록할 수 있게 연다. 기록 중이던 다른 슈는 같은 트랜잭션에서 닫는다 (G-05). */
   reopen(id: string): Promise<Shoe | undefined>
   rename(id: string, title: string): Promise<void>
-  /** 목록에서 바로 숨긴다. 서버로 보낼 변경은 아직 남기지 않는다. */
+  /** 목록에서 바로 숨긴다. 서버로 보낼 변경은 아직 남기지 않는다. 저장된 적이 없는 슈면 거절한다. */
   hide(id: string): Promise<void>
   /** 숨긴 슈를 다시 보여 준다. 그사이 완전히 지워졌으면 받은 내용으로 되살린다. */
   restore(shoe: Shoe): Promise<void>

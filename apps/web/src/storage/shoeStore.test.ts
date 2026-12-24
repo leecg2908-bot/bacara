@@ -110,6 +110,11 @@ describe('hide, restore, purge', () => {
     expect(hidden).toEqual({ ...record, deletedAt: expect.any(Number) })
   })
 
+  it('한 번도 저장하지 못한 슈는 숨겼다고 하지 않는다', async () => {
+    const { store } = await setup()
+    await expect(store.hide('never-saved')).rejects.toThrow('not stored')
+  })
+
   it('숨긴 슈는 되돌리기 시간이 끝난 뒤에만 outbox에 들어간다', async () => {
     const { store, outbox, clock, put } = await setup()
     const shoe = await store.create()

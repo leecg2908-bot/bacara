@@ -47,7 +47,7 @@
   color: var(--danger);
 }
 
-/* 보이는 줄만 그리므로 줄마다 자리를 직접 정한다. 높이는 ShoeRows.tsx의 ROW_REM이다. */
+/* 보이는 줄만 그리므로 줄마다 자리를 직접 정한다. 높이는 useRowHeight가 잰다. */
 .shoe-rows {
   position: relative;
   margin: 0;
@@ -55,10 +55,16 @@
   list-style: none;
 }
 
-.shoe-row {
+.shoe-row,
+.shoe-sample {
   position: absolute;
   inset-inline: 0;
   padding-bottom: var(--space-2);
+}
+
+/* 가장 긴 줄의 높이를 재는 데만 쓴다. */
+.shoe-sample {
+  visibility: hidden;
 }
 
 .shoe-card {
@@ -81,7 +87,8 @@
   min-width: 0;
 }
 
-.shoe-link {
+.shoe-link,
+.shoe-sample-name {
   display: block;
   overflow: hidden;
   color: var(--text);
@@ -110,10 +117,14 @@
 .shoe-meta,
 .shoe-counts {
   display: flex;
-  gap: var(--space-2);
-  overflow: hidden;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
   font: var(--label);
-  white-space: nowrap;
+}
+
+/* 영어의 달 이름은 너비가 조금씩 달라, 재는 줄에 여유를 둔다. */
+.shoe-sample .shoe-meta {
+  padding-inline-end: 4px;
 }
 
 .shoe-badge {

@@ -1,13 +1,14 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { buildAskRoad, buildRoads } from '@scoreboard/core'
 import type { DerivedRoadName, MainWinner, Shoe } from '@scoreboard/core'
-import { useDevice } from '../../app/ServicesContext.ts'
+import { useDevice, useRecorder } from '../../app/ServicesContext.ts'
 import { AskRoadRows } from '../../components/AskRoadRows.tsx'
 import { RoadBoard } from '../../components/RoadBoard.tsx'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { AppShell } from '../../layout/AppShell.tsx'
 import { Link, navigate } from '../../router.tsx'
 import type { ShoeStore } from '../../state/types.ts'
+import { withRecorded } from '../../state/withRecorded.ts'
 import { LoadFailure } from './LoadFailure.tsx'
 import { ReplaySlider } from './Replay.tsx'
 import { RoundTable } from './RoundTable.tsx'
@@ -48,12 +49,15 @@ function useShoe(shoeId: string) {
 function Detail({ shoeId }: { shoeId: string }) {
   const { t } = useI18n()
   const { result, failed, retry } = useShoe(shoeId)
+  const { shoe: recording } = useRecorder()
+  const recorded = recording?.id === shoeId ? recording : null
+  const shown = useMemo(() => withRecorded(result?.data, recorded), [result, recorded])
   const deleteShoe = useDeleteShoe()
   /** 삭제해 화면을 떠나는 동안에는 '찾을 수 없음'을 보이지 않는다. */
   const [leaving, setLeaving] = useState<Shoe | null>(null)
 
   if (!result && !leaving) return failed ? <LoadFailure onRetry={retry} /> : <p className="muted">{t.common.loading}</p>
-  const shoe = leaving ?? result?.data
+  const shoe = leaving ?? shown
   if (!shoe || (!leaving && shoe.deletedAt !== undefined)) {
     return (
       <div className="shoe-missing panel">
@@ -65,12 +69,14 @@ function Detail({ shoeId }: { shoeId: string }) {
     )
   }
 
-  const remove = async () => {
+  const remove = async (isKeyboard: boolean) => {
+    const focusContent = () => document.getElementById('content')?.focus()
     setLeaving(shoe)
     try {
       await deleteShoe(shoe, {
         onHidden: () => navigate('/shoes'),
-        onRestored: () => document.getElementById('content')?.focus(),
+        onRestored: focusContent,
+        onLeave: isKeyboard ? focusContent : undefined,
       })
     } catch (error) {
       setLeaving(null)
@@ -86,7 +92,7 @@ function Detail({ shoeId }: { shoeId: string }) {
   )
 }
 
-function Replay({ shoe, onDelete }: { shoe: Shoe; onDelete: () => Promise<void> }) {
+function Replay({ shoe, onDelete }: { shoe: Shoe; onDelete: (isKeyboard: boolean) => Promise<void> }) {
   const { t } = useI18n()
   const { isWriter } = useDevice()
   /** null이면 마지막 판을 따라간다. */

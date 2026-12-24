@@ -288,7 +288,9 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
     hide: (id) =>
       write(async (tx, changed) => {
         const shoe = await load(tx, id)
-        if (!shoe || shoe.deletedAt !== undefined) return
+        // 한 번도 저장하지 못한 슈다. 숨겼다고 하면 저장되는 순간 되살아난다.
+        if (!shoe) throw new Error('shoe is not stored')
+        if (shoe.deletedAt !== undefined) return
         await requestResult(tx.objectStore('shoes').put({ ...shoe, deletedAt: now() }))
         changed()
       }),

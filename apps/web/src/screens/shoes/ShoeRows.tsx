@@ -1,16 +1,14 @@
 import { useCallback, useLayoutEffect, useState } from 'react'
 import type { Shoe } from '@scoreboard/core'
 import { useI18n } from '../../i18n/useI18n.ts'
-import { ShoeRow } from './ShoeRow.tsx'
+import { SampleRow, ShoeRow } from './ShoeRow.tsx'
+import { useRowHeight } from './useRowHeight.ts'
 import { useRowWindow } from './useRowWindow.ts'
-
-/** shoeList.css의 줄 배치가 들어가는 높이. 모든 줄이 같아야 한다. */
-const ROW_REM = 9.5
 
 interface ShoeRowsProps {
   shoes: readonly Shoe[]
   canDelete: boolean
-  onDelete: (shoe: Shoe) => void
+  onDelete: (shoe: Shoe, isKeyboard: boolean) => void
   /** 초점을 옮길 슈. 옮긴 뒤 onFocused를 부른다. */
   focusId: string | null
   onFocused: () => void
@@ -19,8 +17,7 @@ interface ShoeRowsProps {
 export function ShoeRows({ shoes, canDelete, onDelete, focusId, onFocused }: ShoeRowsProps) {
   const { t } = useI18n()
   const [list, setList] = useState<HTMLUListElement | null>(null)
-  // 글자 크기를 키운 기기에서도 줄 안의 글이 잘리지 않게 rem으로 계산한다.
-  const [rowHeight] = useState(() => ROW_REM * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16))
+  const { sample, rowHeight } = useRowHeight()
   const { start, end } = useRowWindow(list, shoes.length, rowHeight)
   const [held, setHeld] = useState<string | null>(null)
 
@@ -59,6 +56,7 @@ export function ShoeRows({ shoes, canDelete, onDelete, focusId, onFocused }: Sho
           const shoe = shoes[index]!
           return <ShoeRow key={shoe.id} shoe={shoe} index={index} total={shoes.length} height={rowHeight} canDelete={canDelete} onDelete={onDelete} onFocus={hold} />
         })}
+      <SampleRow ref={sample} isRecording={shoes.some((shoe) => shoe.status === 'active')} isConflict={shoes.some((shoe) => shoe.conflictOf !== undefined)} />
     </ul>
   )
 }

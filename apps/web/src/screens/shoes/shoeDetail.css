@@ -135,10 +135,13 @@
   max-height: 360px;
 }
 
+/* 낱말과 시각을 가운데에서 끊지 않는다. 그래도 넘치면 옆으로 민다. */
 .round-list table {
   width: 100%;
   border-collapse: collapse;
   font: var(--label);
+  overflow-wrap: normal;
+  word-break: keep-all;
 }
 
 .round-list th {
@@ -155,6 +158,10 @@
   height: var(--touch);
   padding: 0 var(--space-1);
   border-top: 1px solid var(--line);
+}
+
+.round-list td:nth-child(2) {
+  white-space: nowrap;
 }
 
 .round-list td span:not(.result-dot) {

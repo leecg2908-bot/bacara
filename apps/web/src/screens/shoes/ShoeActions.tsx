@@ -10,7 +10,7 @@ import { useSaveFile } from '../../useSaveFile.ts'
 interface ShoeActionsProps {
   shoe: Shoe
   canEdit: boolean
-  onDelete: () => Promise<void>
+  onDelete: (isKeyboard: boolean) => Promise<void>
 }
 
 export function ShoeActions({ shoe, canEdit, onDelete }: ShoeActionsProps) {
@@ -53,7 +53,7 @@ export function ShoeActions({ shoe, canEdit, onDelete }: ShoeActionsProps) {
       <button type="button" className="button" onClick={() => saveFile(fileName(shoeName(shoe), 'json'), shoesToJson([shoe]), 'application/json')}>
         {words.exportJson}
       </button>
-      <button type="button" className="button button-danger" disabled={!canEdit || busy} onClick={() => void run(onDelete)}>
+      <button type="button" className="button button-danger" disabled={!canEdit || busy} onClick={({ detail }) => void run(() => onDelete(detail === 0))}>
         {words.delete}
       </button>
       {failed && (
