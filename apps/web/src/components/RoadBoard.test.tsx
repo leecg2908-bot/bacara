@@ -185,6 +185,30 @@ describe('최신 칸이 보이는 자리', () => {
     rerender(board('BP'.repeat(10)))
     expect(shown(scroller)[1]).toBeGreaterThanOrEqual(19)
   })
+
+  it('옮겨 본 뒤에 화면을 돌려 모든 열이 보이면 최신으로 버튼이 사라진다', () => {
+    let resized = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) {
+        resized = callback
+      }
+      observe() {}
+      disconnect() {
+        resized = () => {}
+      }
+    })
+    const { container } = render(board('BP'.repeat(10)))
+    const scroller = scrollerOf(container)
+    fireEvent.scroll(scroller)
+    expect(screen.getByRole('button', { name: '최신으로' })).toBeTruthy()
+    scrollerOf(container, 15)
+    act(() => resized())
+    expect(screen.getByRole('button', { name: '최신으로' }), '아직 넘친다').toBeTruthy()
+    scrollerOf(container, 30)
+    act(() => resized())
+    expect(screen.queryByRole('button', { name: '최신으로' })).toBeNull()
+    vi.unstubAllGlobals()
+  })
 })
 
 describe('AskRoadRows', () => {

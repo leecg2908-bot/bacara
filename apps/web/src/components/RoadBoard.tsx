@@ -128,25 +128,22 @@ function useLatestColumn(columns: number, latest: number) {
   const scroller = useRef<HTMLDivElement>(null)
   const [following, setFollowing] = useState(true)
 
-  const scrollToLatest = useEffectEvent(() => {
+  const fit = useEffectEvent(() => {
     const element = scroller.current!
     // 다음 판이 들어갈 빈 열까지 보여 준다.
-    element.scrollLeft = Math.max(0, (latest + 2) * columnWidth(element, columns) - element.clientWidth)
-  })
-  useLayoutEffect(() => {
-    const element = scroller.current!
-    if (following) scrollToLatest()
-    // 판이 줄어 모두 보이면 다시 따라간다. 이미 맨 왼쪽이면 스크롤 이벤트가 오지 않는다.
+    if (following) element.scrollLeft = Math.max(0, (latest + 2) * columnWidth(element, columns) - element.clientWidth)
+    // 모두 보이면 다시 따라간다. 이미 맨 왼쪽이면 스크롤 이벤트가 오지 않는다.
     else setFollowing(element.scrollWidth <= element.clientWidth)
-  }, [columns, latest, following])
+  })
+  useLayoutEffect(() => fit(), [columns, latest, following])
 
   // 폭이 바뀌면(회전, 창 크기) 보이는 열 수가 달라지므로 다시 맞춘다.
   useLayoutEffect(() => {
-    if (!following || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => scrollToLatest())
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => fit())
     observer.observe(scroller.current!)
     return () => observer.disconnect()
-  }, [following])
+  }, [])
 
   const onScroll = () => {
     const element = scroller.current!
