@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
@@ -71,6 +71,17 @@ describe('떠 있는 창', () => {
     await opened.user.click(button('떠 있는 창 닫기')!)
     expect(opened.floating.close).toHaveBeenCalledTimes(1)
     expect(opened.floating.open).not.toHaveBeenCalled()
+  })
+
+  it('열기를 두 번 클릭해도 바로 닫지 않고, 닫기를 두 번 클릭해도 다시 열지 않는다', () => {
+    // 같은 버튼의 글자만 바뀌므로 두 번째 클릭은 바뀐 버튼으로 들어온다.
+    const opened = open({}, true)
+    fireEvent.click(button('떠 있는 창 닫기')!, { detail: 2 })
+    expect(opened.floating.close).not.toHaveBeenCalled()
+    cleanup()
+    const closed = open()
+    fireEvent.click(button('떠 있는 창 열기')!, { detail: 2 })
+    expect(closed.floating.open).not.toHaveBeenCalled()
   })
 
   it('지원하지 않는 기기에서는 숨긴다', () => {

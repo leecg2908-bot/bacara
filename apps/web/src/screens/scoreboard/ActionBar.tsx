@@ -37,8 +37,8 @@ export function ActionBar() {
         </button>
       )}
       {features.floating && canFloat && (
-        // 브라우저는 누른 처리 안에서 바로 열 때만 창을 허락한다.
-        <button type="button" className="button" onClick={() => (floating.isOpen ? floating.close() : floating.open())}>
+        // 브라우저는 누른 처리 안에서 바로 열 때만 창을 허락한다. 두 번 클릭하면 두 번째는 글자가 바뀐 버튼으로 들어오므로 뺀다.
+        <button type="button" className="button" onClick={(event) => event.detail < 2 && (floating.isOpen ? floating.close() : floating.open())}>
           {floating.isOpen ? t.floating.close : t.floating.open}
         </button>
       )}

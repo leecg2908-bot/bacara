@@ -141,6 +141,17 @@ test('기록판을 닫음: 떠 있는 창도 닫히고 기록은 저장되어 �
   await expect(button(next, '떠 있는 창 열기')).toBeVisible()
 })
 
+test('열기를 두 번 클릭해도 창이 열린 채로 있다', async ({ page }) => {
+  await openBoard(page)
+  const opened = page.context().waitForEvent('page')
+  // 누름과 뗌 사이가 0.1초씩이라 두 번째 클릭은 창이 열린 뒤에 온다.
+  await button(page, '떠 있는 창 열기').click({ clickCount: 2, delay: 100 })
+  const floating = await opened
+  await roundCount(floating, 0)
+  await expect(button(page, '떠 있는 창 닫기')).toBeVisible()
+  expect(floating.isClosed()).toBe(false)
+})
+
 test('버튼으로 닫거나 창을 직접 닫으면 다시 열 수 있다', async ({ page }) => {
   await openBoard(page)
   const first = await openFloating(page)
