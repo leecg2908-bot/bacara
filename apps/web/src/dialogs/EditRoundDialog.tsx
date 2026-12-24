@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { MAX_ROUNDS } from '@scoreboard/core'
 import type { Round, Winner } from '@scoreboard/core'
 import { useDevice, useServices } from '../app/ServicesContext.ts'
 import { useI18n } from '../i18n/useI18n.ts'
@@ -21,9 +22,8 @@ export function EditRoundDialog({ rounds, roundId, onSelect, onClose }: EditRoun
   const [inserting, setInserting] = useState(false)
   // 다른 탭에서 지운 판이면 보여 줄 것이 없다.
   if (!round) return null
-  // key로 판이 바뀔 때 고치던 값을 새로 시작한다.
-  if (inserting) return <InsertRound key="insert" number={index + 1} beforeId={round.id} onClose={onClose} />
-  return <EditRound key={round.id} rounds={rounds} index={index} round={round} onSelect={onSelect} onInsert={() => setInserting(true)} onClose={onClose} />
+  if (inserting) return <InsertRound number={index + 1} beforeId={round.id} onClose={onClose} />
+  return <EditRound rounds={rounds} index={index} round={round} onSelect={onSelect} onInsert={() => setInserting(true)} onClose={onClose} />
 }
 
 interface EditRoundProps {
@@ -39,23 +39,31 @@ function EditRound({ rounds, index, round, onSelect, onInsert, onClose }: EditRo
   const { t, format } = useI18n()
   const { recorder } = useServices()
   const { isWriter } = useDevice()
-  const { winner, bankerPair, playerPair } = round
-  const [draft, setDraft] = useState<RoundInput>({ winner, bankerPair, playerPair })
+  const { id, winner, bankerPair, playerPair } = round
+  // 판을 옮길 때 대화상자를 새로 그리면 초점이 닫기 버튼으로 간다. 대신 어느 판을 고치던 값인지 함께 둔다.
+  const [edited, setEdited] = useState<{ id: string; value: RoundInput } | null>(null)
+  const draft = edited?.id === id ? edited.value : { winner, bankerPair, playerPair }
   const changed = draft.winner !== winner || draft.bankerPair !== bankerPair || draft.playerPair !== playerPair
   const [previous, next] = [rounds[index - 1], rounds[index + 1]]
+  const move = useRef<HTMLDivElement>(null)
+  // 끝까지 옮기면 누르던 버튼이 꺼져 초점을 잃는다.
+  useLayoutEffect(() => {
+    const focused = move.current?.querySelector<HTMLElement>(':disabled:focus')
+    if (focused) move.current?.querySelector<HTMLElement>(':enabled')?.focus()
+  }, [id])
 
   const save = () => {
-    if (!recorder.dispatch({ type: 'edit', roundId: round.id, patch: draft })) onClose()
+    if (!recorder.dispatch({ type: 'edit', roundId: id, patch: draft })) onClose()
   }
   const remove = () => {
-    if (recorder.dispatch({ type: 'remove', roundId: round.id })) return
+    if (recorder.dispatch({ type: 'remove', roundId: id })) return
     onClose()
     // 누른 칸이 사라져 초점을 돌려줄 곳이 없다.
     requestAnimationFrame(() => document.getElementById('content')?.focus())
   }
   return (
     <Dialog title={format(t.board.edit.title, { number: index + 1 })} onClose={onClose}>
-      <div className="round-move">
+      <div className="round-move" ref={move}>
         <button type="button" className="button" disabled={changed || !previous} onClick={() => previous && onSelect(previous.id)}>
           {t.board.edit.previous}
         </button>
@@ -64,7 +72,7 @@ function EditRound({ rounds, index, round, onSelect, onInsert, onClose }: EditRo
         </button>
       </div>
       {changed && <p className="muted">{t.board.edit.unsaved}</p>}
-      <RoundFields value={draft} onChange={(patch) => setDraft({ ...draft, ...patch })} />
+      <RoundFields value={draft} onChange={(patch) => setEdited({ id, value: { ...draft, ...patch } })} />
       <p className="muted">{format(t.board.edit.source, { source: t.board.edit[round.source] })}</p>
       <div className="dialog-actions dialog-secondary">
         <button type="button" className="button button-danger" disabled={!isWriter} onClick={remove}>
@@ -91,13 +99,22 @@ function InsertRound({ number, beforeId, onClose }: { number: number; beforeId: 
   const { recorder } = useServices()
   const { isWriter } = useDevice()
   const [draft, setDraft] = useState<Omit<RoundInput, 'winner'> & { winner: Winner | null }>({ winner: null, bankerPair: false, playerPair: false })
+  const [isFull, setFull] = useState(false)
   const add = () => {
     const { winner } = draft
-    if (winner && !recorder.insertBefore(beforeId, { ...draft, winner })) onClose()
+    if (!winner) return
+    const error = recorder.insertBefore(beforeId, { ...draft, winner })
+    if (error) setFull(error.reason === 'round-limit-exceeded')
+    else onClose()
   }
   return (
     <Dialog title={format(t.board.edit.insertTitle, { number })} onClose={onClose}>
       <RoundFields value={draft} onChange={(patch) => setDraft({ ...draft, ...patch })} />
+      {isFull && (
+        <p className="input-error" role="alert">
+          {format(t.board.limit, { limit: MAX_ROUNDS })}
+        </p>
+      )}
       <div className="dialog-actions">
         <button type="button" className="button" onClick={onClose}>
           {t.common.cancel}

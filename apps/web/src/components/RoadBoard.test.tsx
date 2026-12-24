@@ -135,6 +135,58 @@ describe('최신 열로 이동', () => {
   })
 })
 
+describe('최신 칸이 보이는 자리', () => {
+  const scrollerOf = (container: HTMLElement, visible = 5) => {
+    const scroller = container.querySelector<HTMLElement>('[data-scroller]')!
+    Object.defineProperty(scroller, 'clientWidth', { value: visible * 20, configurable: true })
+    // 열이 적으면 빈칸으로 채워 화면 폭과 같아진다.
+    Object.defineProperty(scroller, 'scrollWidth', { get: () => Math.max(visible, Number(scroller.dataset.columns)) * 20, configurable: true })
+    return scroller
+  }
+  /** 왼쪽 끝에서 센, 보이는 첫 열과 마지막 열 */
+  const shown = (scroller: HTMLElement) => [scroller.scrollLeft / 20, (scroller.scrollLeft + scroller.clientWidth) / 20 - 1] as const
+
+  it('긴 꼬리 뒤에 새 줄이 시작되면 꼬리 끝이 아니라 새 칸을 보여 준다', () => {
+    const { container, rerender } = render(board('B'.repeat(24)))
+    const scroller = scrollerOf(container)
+    rerender(board('B'.repeat(25)))
+    // 꼬리가 이어지는 동안에는 꼬리 끝을 따라간다.
+    expect(shown(scroller)[1]).toBeGreaterThanOrEqual(19)
+    rerender(board(`${'B'.repeat(25)}P`))
+    const [first, last] = shown(scroller)
+    expect(first).toBeLessThanOrEqual(1)
+    expect(last).toBeGreaterThanOrEqual(1)
+    fireEvent.scroll(scroller)
+    expect(screen.queryByRole('button', { name: '최신으로' })).toBeNull()
+  })
+
+  it('점멸하는 칸이 있으면 그 칸을 보여 주고, 끄면 돌아온다', () => {
+    const text = 'BP'.repeat(10)
+    const { container, rerender } = render(board(text, { kind: 'eye' }))
+    const scroller = scrollerOf(container)
+    rerender(board(text, { kind: 'eye', preview: { row: 5, col: 13, color: 'red' } }))
+    expect(shown(scroller)[1]).toBeGreaterThanOrEqual(13)
+    rerender(board(text, { kind: 'eye', preview: { row: 0, col: 1, color: 'blue' } }))
+    expect(shown(scroller)[0]).toBeLessThanOrEqual(1)
+    rerender(board(text, { kind: 'eye' }))
+    expect(shown(scroller)[1]).toBeGreaterThanOrEqual(12)
+  })
+
+  it('옮겨 본 뒤에 판이 줄어 모든 열이 보이면 다시 최신 칸을 따라간다', () => {
+    const { container, rerender } = render(board('BP'.repeat(10)))
+    const scroller = scrollerOf(container)
+    rerender(board('BP'.repeat(11)))
+    scroller.scrollLeft = 0
+    fireEvent.scroll(scroller)
+    expect(screen.getByRole('button', { name: '최신으로' })).toBeTruthy()
+    // 새 슈. 이미 맨 왼쪽이라 스크롤 이벤트는 오지 않는다.
+    rerender(board(''))
+    expect(screen.queryByRole('button', { name: '최신으로' })).toBeNull()
+    rerender(board('BP'.repeat(10)))
+    expect(shown(scroller)[1]).toBeGreaterThanOrEqual(19)
+  })
+})
+
 describe('AskRoadRows', () => {
   const rows = (text: string, onPreview?: (winner: 'banker' | 'player' | null) => void) =>
     wrapped(<AskRoadRows ask={buildAskRoad(roundsOf(text))} {...(onPreview && { onPreview })} />)

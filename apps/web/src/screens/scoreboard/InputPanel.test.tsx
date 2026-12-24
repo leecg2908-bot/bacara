@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MAX_ROUNDS } from '@scoreboard/core'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
@@ -129,6 +130,34 @@ describe('결과 입력', () => {
   })
 })
 
+describe('안내', () => {
+  const limit = () => screen.queryByText('한 슈에는 200판까지 기록할 수 있어요. 새 슈를 시작해 주세요.')
+
+  it('새 슈를 시작하면 200판이 찼다는 안내를 지우고, 언어를 바꾸면 안내도 바꾼다', async () => {
+    const { user, services } = open({ shoes: [shoeOf('B'.repeat(MAX_ROUNDS))] })
+    await user.click(button('뱅커'))
+    expect(limit()).toBeTruthy()
+    await act(() => services.settings.update({ locale: 'en' }))
+    expect(limit()).toBeNull()
+    expect(screen.getByText(/200 rounds/)).toBeTruthy()
+    await act(() => services.settings.update({ locale: 'ko' }))
+    await act(() => services.recorder.startNewShoe())
+    expect(limit()).toBeNull()
+  })
+
+  it('판 수가 그대로인 되돌리기도 할 때마다 읽어 준다', async () => {
+    const { user, services } = open({ shoes: [shoeOf('BPB')] })
+    for (const winner of ['player', 'tie', 'banker'] as const) {
+      act(() => void services.recorder.dispatch({ type: 'edit', roundId: 'round-1', patch: { winner, bankerPair: false, playerPair: false } }))
+    }
+    await user.click(button('되돌리기'))
+    const said = screen.getByText('되돌렸어요. 지금 3판')
+    await user.click(button('되돌리기'))
+    // 글이 같아도 새로 넣어야 화면 낭독기가 다시 읽는다.
+    expect(screen.getByText('되돌렸어요. 지금 3판')).not.toBe(said)
+  })
+})
+
 describe('새 슈로 바뀌는 동안', () => {
   it('지금 슈가 있으면 버튼을 막지 않아 초점이 남는다', () => {
     open({ shoes: [shoeOf('BP')], recorder: { status: 'loading' } })
@@ -214,6 +243,38 @@ describe('M-02 판 수정', () => {
     expect(dialog().getByText(/바꾼 내용이 있어요/)).toBeTruthy()
     await user.click(dialog().getByRole('button', { name: '취소' }))
     expect(text()).toBe('BPT')
+  })
+
+  it('키보드로 다음 판을 이어 눌러도 대화상자와 초점이 그대로다', async () => {
+    const { user } = open({ shoes: [shoeOf('BPTB')] })
+    await user.click(button('1판 뱅커 고치기'))
+    const opened = screen.getByRole('dialog')
+    act(() => dialog().getByRole('button', { name: '다음 판' }).focus())
+    await user.keyboard('{Enter}{Enter}')
+    expect(screen.getByRole('dialog', { name: '3판 고치기' })).toBe(opened)
+    expect(document.activeElement).toBe(dialog().getByRole('button', { name: '다음 판' }))
+    expect(dialog().getByRole<HTMLInputElement>('radio', { name: '타이' }).checked).toBe(true)
+  })
+
+  it('200판이 차 있으면 앞에 추가하지 못하는 이유를 알린다', async () => {
+    const { recorded, user } = open({ shoes: [shoeOf('B'.repeat(MAX_ROUNDS))] })
+    await user.click(button('200판 뱅커 고치기'))
+    await user.click(dialog().getByRole('button', { name: '이 앞에 판 추가' }))
+    await user.click(dialog().getByRole('radio', { name: '타이' }))
+    await user.click(dialog().getByRole('button', { name: '추가' }))
+    expect(dialog().getByRole('alert').textContent).toContain('200판까지')
+    expect(recorded()).toHaveLength(MAX_ROUNDS)
+  })
+
+  it('고치던 판의 슈가 자동으로 닫혔다가 되돌아와도 저절로 다시 열리지 않는다', async () => {
+    const { user, services } = open({ shoes: [shoeOf('BPT')] })
+    await user.click(button('2판 플레이어 고치기'))
+    let undo = async () => {}
+    await act(async () => void ({ undo } = await services.recorder.startNewShoe()))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await act(() => undo())
+    expect(button('2판 플레이어 고치기')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('이 판을 삭제한다', async () => {

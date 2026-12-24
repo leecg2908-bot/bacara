@@ -233,6 +233,26 @@ describe('입력', () => {
 })
 
 it.each([
+  [false, '새 슈를 시작했어요'],
+  [true, '새 슈를 시작했어요. 앞 슈에 빠진 판이 있을 수 있어요'],
+])('자동으로 새 슈를 시작하면 앱을 보지 않아도 알 수 있게 창에도 알린다 (빠진 판 %s)', async (mayMissRounds, note) => {
+  const { capture, recorder, user } = show(threeRounds())
+  await act(async () => {
+    await recorder.startNewShoe()
+    capture.announceNewShoe(async () => {}, mayMissRounds)
+  })
+  expect(screen.getByText(note)).toBeTruthy()
+  // 問路를 계산할 수 있게 되면 자리를 돌려준다.
+  for (const name of ['뱅커', '플레이어', '뱅커', '플레이어']) await user.click(button(name))
+  expect(screen.queryByText(note)).toBeNull()
+  expect(screen.getAllByRole('img', { name: /^다음이/ })).toHaveLength(2)
+
+  // 직접 시작한 새 슈에는 앞 슈의 안내가 다시 나오지 않는다.
+  await act(() => recorder.startNewShoe())
+  expect(screen.queryByText(note)).toBeNull()
+})
+
+it.each([
   ['en', 'Needs your check Rounds: 2 Open board', 'Open board', 'Latest results, newest last: Banker, Player (Player pair)', ['Player', 'Tie', 'Banker', 'Undo']],
   ['zh-Hans', '需要您确认 2局 打开记录板', '打开记录板', '最近结果，最后一个为最新：庄, 闲（闲对）', ['闲', '和', '庄', '撤销']],
 ] as const)('%s로 모두 바뀐다', (locale, status, hint, recent, inputs) => {

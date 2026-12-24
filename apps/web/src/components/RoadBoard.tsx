@@ -1,4 +1,4 @@
-import { memo, useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { DerivedRoadName, RoadColor, Roads, Round } from '@scoreboard/core'
 import { useSettings } from '../app/ServicesContext.ts'
@@ -35,7 +35,8 @@ export const RoadBoard = memo(function RoadBoard({ kind, roads, rounds, preview,
   const cells = roads[kind]
   const lastCol = Math.max(-1, preview?.col ?? -1, ...cells.map((cell) => cell.col))
   const columns = lastCol + 2
-  const { scroller, following, onScroll, goToLatest } = useLatestColumn(columns)
+  // 긴 꼬리 뒤의 새 줄은 꼬리 끝보다 왼쪽에 찍힌다. 가장 오른쪽 열이 아니라 새 칸을 따라간다.
+  const { scroller, following, onScroll, goToLatest } = useLatestColumn(columns, preview?.col ?? cells.at(-1)?.col ?? 0)
   const titleId = useId()
   const lastIndex = cells.length - 1
   const Heading = headingLevel === 2 ? 'h2' : 'h3'
@@ -46,7 +47,10 @@ export const RoadBoard = memo(function RoadBoard({ kind, roads, rounds, preview,
         <Heading id={titleId}>{t.common.road[kind]}</Heading>
         {!following && (
           <button type="button" className="road-latest" onClick={goToLatest}>
-            {t.common.road_board.latest}
+            <span>{t.common.road_board.latest}</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M3 3.5L7.5 8L3 12.5M8.5 3.5L13 8L8.5 12.5" />
+            </svg>
           </button>
         )}
       </header>
@@ -119,37 +123,43 @@ function summarize(kind: RoadKind, roads: Roads, rounds: readonly Round[], { t, 
   return format(words.summary, { road, count: rounds.length, winner: t.common.winner[last.winner], streak })
 }
 
-/** 최신 열을 따라간다. 사용자가 옮겨 최신 열이 보이지 않으면 따라가기를 멈춘다. */
-function useLatestColumn(columns: number) {
+/** latest 열을 따라간다. 사용자가 옮겨 그 열이 보이지 않으면 따라가기를 멈춘다. */
+function useLatestColumn(columns: number, latest: number) {
   const scroller = useRef<HTMLDivElement>(null)
   const [following, setFollowing] = useState(true)
 
-  const scrollToLatest = useCallback(() => {
-    const element = scroller.current
-    if (element) element.scrollLeft = Math.max(0, element.scrollWidth - element.clientWidth)
-  }, [])
-
+  const scrollToLatest = useEffectEvent(() => {
+    const element = scroller.current!
+    // 다음 판이 들어갈 빈 열까지 보여 준다.
+    element.scrollLeft = Math.max(0, (latest + 2) * columnWidth(element, columns) - element.clientWidth)
+  })
   useLayoutEffect(() => {
+    const element = scroller.current!
     if (following) scrollToLatest()
-  }, [columns, following, scrollToLatest])
+    // 판이 줄어 모두 보이면 다시 따라간다. 이미 맨 왼쪽이면 스크롤 이벤트가 오지 않는다.
+    else setFollowing(element.scrollWidth <= element.clientWidth)
+  }, [columns, latest, following])
 
   // 폭이 바뀌면(회전, 창 크기) 보이는 열 수가 달라지므로 다시 맞춘다.
   useLayoutEffect(() => {
-    const element = scroller.current
-    if (!element || !following || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(scrollToLatest)
-    observer.observe(element)
+    if (!following || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => scrollToLatest())
+    observer.observe(scroller.current!)
     return () => observer.disconnect()
-  }, [following, scrollToLatest])
+  }, [following])
 
   const onScroll = () => {
-    const element = scroller.current
-    if (!element) return
+    const element = scroller.current!
+    const width = columnWidth(element, columns)
+    const { scrollLeft, clientWidth } = element
     // 소수점 폭 때문에 끝까지 가도 1px쯤 모자랄 수 있다.
-    setFollowing(element.scrollLeft + element.clientWidth >= element.scrollWidth - 2)
+    setFollowing(latest * width >= scrollLeft - 2 && (latest + 1) * width <= scrollLeft + clientWidth + 2)
   }
   return { scroller, following, onScroll, goToLatest: () => setFollowing(true) }
 }
+
+/** 넘칠 때는 내용의 폭이 열을 모두 더한 폭이다. 넘치지 않으면 옮길 곳이 없어 값이 커도 상관없다. */
+const columnWidth = (element: HTMLElement, columns: number) => element.scrollWidth / columns
 
 interface BeadButtonsProps {
   rounds: readonly Round[]

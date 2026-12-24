@@ -64,18 +64,19 @@
   text-align: center;
 }
 
-.ask-panel header {
+/* 도움말 대화상자도 이 안에 있으므로 바로 아래의 것만 고른다. */
+.ask-panel > header {
   display: flex;
   align-items: center;
   gap: var(--space-3);
 }
 
-.ask-panel .icon-button {
+.ask-panel > header .icon-button {
   margin-inline-start: auto;
   color: var(--text-muted);
 }
 
-.ask-panel .icon-button svg {
+.ask-panel > header .icon-button svg {
   stroke-width: 1.75;
 }
 
@@ -285,13 +286,15 @@
     gap: 0 var(--space-1);
   }
 
-  .ask-panel header {
-    display: grid;
-    order: 1;
-    justify-items: center;
+  .ask-panel > header {
+    display: contents;
   }
 
-  .ask-panel h2 {
+  .ask-panel > header .icon-button {
+    order: 1;
+  }
+
+  .ask-panel > header h2 {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -300,8 +303,9 @@
     white-space: nowrap;
   }
 
-  .ask-panel header p {
-    display: none;
+  .ask-panel > header p {
+    grid-column: 1 / -1;
+    font: var(--label);
   }
 
   .ask-panel .ask-rows {

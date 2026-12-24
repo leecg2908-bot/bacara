@@ -51,7 +51,7 @@ export function FloatingProvider({ children, openWindow = openBrowserWindow }: {
   }, [openWindow, toast, t])
   const close = useCallback(() => opened?.close(), [opened])
 
-  useLayoutEffect(() => (opened ? mirrorStyles(opened.document) : undefined), [opened])
+  useLayoutEffect(() => (opened ? mirrorStyles(opened) : undefined), [opened])
   useLayoutEffect(() => {
     if (opened) applyLanguage(opened.document, locale, t.floating.title)
   }, [opened, locale, t])
@@ -61,7 +61,7 @@ export function FloatingProvider({ children, openWindow = openBrowserWindow }: {
   return (
     <FloatingContext value={value}>
       {children}
-      {opened && createPortal(<FloatingWindow />, opened.document.body)}
+      {opened && createPortal(<FloatingWindow view={opened} />, opened.document.body)}
     </FloatingContext>
   )
 }
@@ -72,14 +72,30 @@ function applyLanguage(target: Document, locale: Locale, title: string) {
 }
 
 /** 본 문서의 스타일을 창에 옮긴다. 중국어 글꼴처럼 나중에 불러오는 것도 따라간다. */
-function mirrorStyles(target: Document): () => void {
+function mirrorStyles(view: Window): () => void {
+  const target = view.document
   const copy = (nodes: Iterable<Node>) => {
     for (const node of nodes) {
-      if (node instanceof Element && node.matches('style, link[rel="stylesheet"]')) target.head.append(target.importNode(node, true))
+      if (!(node instanceof Element && node.matches('style, link[rel="stylesheet"]'))) continue
+      target.head.append(target.importNode(node, true))
+      if (node instanceof HTMLLinkElement) addText(view as Window & typeof globalThis, node)
     }
   }
   copy(document.head.children)
   const observer = new MutationObserver((records) => records.forEach((record) => copy(record.addedNodes)))
   observer.observe(document.head, { childList: true })
   return () => observer.disconnect()
+}
+
+/** 창은 서비스 워커가 맡지 않아 인터넷이 끊기면 스타일 파일을 받지 못한다. 본 문서가 받은 글을 함께 넣는다. */
+function addText(view: Window & typeof globalThis, link: HTMLLinkElement) {
+  const sheet = new view.CSSStyleSheet({ baseURL: link.href })
+  // 받는 순서와 상관없이 본 문서의 순서를 지킨다.
+  view.document.adoptedStyleSheets.push(sheet)
+  // 그동안은 본 문서가 읽어 둔 규칙으로 꾸민다. 브라우저가 규칙을 글로 바꾸며 일부를 잃으므로 파일을 받으면 갈아 끼운다.
+  if (link.sheet) sheet.replaceSync(Array.from(link.sheet.cssRules, (rule) => rule.cssText).join('\n'))
+  void fetch(link.href)
+    .then((response) => response.text())
+    .then((text) => sheet.replace(text))
+    .catch(() => {})
 }

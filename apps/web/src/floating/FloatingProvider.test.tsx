@@ -155,6 +155,24 @@ describe('열고 닫기', () => {
   })
 })
 
+describe('단축키', () => {
+  const type = (target: Window, code: string) => act(() => void target.document.body.dispatchEvent(new KeyboardEvent('keydown', { key: code.at(-1)!.toLowerCase(), code, bubbles: true, cancelable: true })))
+
+  it('창에 초점이 있어도 B, P, T로 넣고 Z로 되돌리며, 설정에서 끄면 듣지 않는다', async () => {
+    const target = fakeWindow()
+    const { services } = show(async () => target)
+    const text = () => services.recorder.getSnapshot().shoe!.rounds.map(({ winner }) => winner.charAt(0)).join('')
+    await press('열기')
+    for (const code of ['KeyB', 'KeyP', 'KeyT']) type(target, code)
+    expect(text()).toBe('bptbpt')
+    type(target, 'KeyZ')
+    expect(text()).toBe('bptbp')
+    await act(() => services.settings.update({ shortcutsEnabled: false }))
+    type(target, 'KeyB')
+    expect(text()).toBe('bptbp')
+  })
+})
+
 describe('지원하지 않는 곳', () => {
   it('브라우저에 기능이 없으면 아무 일도 하지 않는다', async () => {
     show()
@@ -193,6 +211,34 @@ describe('창의 문서', () => {
     show(async () => target)
     await press('열기')
     expect(styles(target)).toEqual(['http://localhost:3000/assets/index.css', '.a { color: red }'])
+  })
+
+  it('창은 인터넷이 끊기면 스타일 파일을 받지 못하므로 본 문서가 받은 글도 같은 순서로 넣는다', async () => {
+    const files: Record<string, string> = { '/assets/index.css': '.first { color: red }', '/assets/board.css': '.second { color: red }' }
+    const replies: (() => void)[] = []
+    vi.stubGlobal('fetch', vi.fn((url: string) => new Promise((resolve) => replies.push(() => resolve(new Response(files[new URL(url).pathname]))))))
+    Object.keys(files).forEach(addStylesheet)
+    const target = fakeWindow()
+    show(async () => target)
+    await press('열기')
+    // 응답이 거꾸로 와도 순서는 그대로다.
+    await act(async () => replies.toReversed().forEach((reply) => reply()))
+    const selectors = () => target.document.adoptedStyleSheets.flatMap((sheet) => [...sheet.cssRules].map((rule) => (rule as CSSStyleRule).selectorText))
+    await waitFor(() => expect(selectors()).toEqual(['.first', '.second']))
+    vi.unstubAllGlobals()
+  })
+
+  it('파일을 받기 전에도, 끝내 받지 못해도 본 문서가 읽어 둔 규칙으로 꾸민다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('offline'))))
+    addStylesheet('/assets/index.css')
+    const read = new CSSStyleSheet()
+    read.replaceSync('.first { color: red }')
+    Object.defineProperty(added.at(-1), 'sheet', { value: read })
+    const target = fakeWindow()
+    show(async () => target)
+    await press('열기')
+    expect(target.document.adoptedStyleSheets.map((sheet) => (sheet.cssRules[0] as CSSStyleRule).selectorText)).toEqual(['.first'])
+    vi.unstubAllGlobals()
   })
 
   it('나중에 불러온 스타일도 따라간다. 중국어 글꼴은 중국어를 고를 때 불러온다', async () => {

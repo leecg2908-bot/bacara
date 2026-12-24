@@ -28,6 +28,8 @@ export function ScoreboardScreen() {
   const ask = useMemo(() => buildAskRoad(rounds), [rounds])
   const [previewed, setPreviewed] = useState<MainWinner | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  // 고치던 판이 사라지면(자동으로 시작한 새 슈, 다른 탭) 잊는다. 남겨 두면 그 판이 돌아올 때 대화상자가 저절로 열린다.
+  if (editingId && !rounds.some((round) => round.id === editingId)) setEditingId(null)
 
   const previews = useMemo(() => {
     const cellOf = (road: DerivedRoadName) => {

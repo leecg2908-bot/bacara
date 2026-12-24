@@ -1,35 +1,57 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { MAX_ROUNDS, buildAskRoad, buildShoeStats } from '@scoreboard/core'
+import { buildAskRoad, buildShoeStats } from '@scoreboard/core'
 import type { Round, Winner } from '@scoreboard/core'
 import { useCapture, useDevice, useRecorder, useServices, useSettings } from '../app/ServicesContext.ts'
+import { isAskEmpty } from '../components/askRoad.ts'
 import { AskRoadRows } from '../components/AskRoadRows.tsx'
 import { CaptureStatus } from '../components/CaptureStatus.tsx'
 import { ignoreHeldEnter } from '../components/heldEnter.ts'
 import { ResultButtons } from '../components/ResultButtons.tsx'
 import { BeadShape, PairDots } from '../components/marks.tsx'
+import { useRoundInput } from '../components/useRoundInput.ts'
+import { useShortcuts } from '../components/useShortcuts.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import { useOpenApp } from './FloatingContext.ts'
 
 const NO_ROUNDS: readonly Round[] = []
 
-/** S-08. 기록판과 같은 서비스를 읽으므로 기록판과 항상 같다. panel은 問路 대신 보일 안내 */
-export function FloatingWindow({ panel }: { panel?: ReactNode }) {
+interface FloatingWindowProps {
+  /** 問路 대신 보일 안내 */
+  panel?: ReactNode
+  /** 단축키를 들을 창. 안드로이드처럼 기록판과 같은 창이면 기록판이 듣는다. */
+  view?: Window
+}
+
+/** S-08. 기록판과 같은 서비스를 읽으므로 기록판과 항상 같다. */
+export function FloatingWindow({ panel, view }: FloatingWindowProps) {
   const { t } = useI18n()
   const { shoe } = useRecorder()
   const rounds = shoe?.rounds ?? NO_ROUNDS
   const ask = useMemo(() => buildAskRoad(rounds), [rounds])
+  const newShoe = useNewShoeNote()
   return (
     <div className="floating">
       <main className="floating-body">
         <h1 className="visually-hidden">{t.floating.title}</h1>
         <FloatStatus count={rounds.length} />
         <FloatRecent rounds={rounds} />
-        {panel ?? <AskRoadRows ask={ask} compact />}
-        <FloatInput count={rounds.length} />
+        {panel ?? (newShoe && isAskEmpty(ask) ? <p className="float-note">{newShoe}</p> : <AskRoadRows ask={ask} compact />)}
+        <FloatInput view={view} />
       </main>
     </div>
   )
+}
+
+/** 자동 인식이 새 슈를 시작했다는 말. 이 창만 보고 있으면 앱의 알림은 보이지 않는다. */
+function useNewShoeNote(): string | null {
+  const { t } = useI18n()
+  const { capture, recorder } = useServices()
+  const { shoe } = useRecorder()
+  const [started, setStarted] = useState<{ shoeId: string | undefined; mayMissRounds: boolean } | null>(null)
+  useEffect(() => capture.onNewShoe((_, mayMissRounds) => setStarted({ shoeId: recorder.getSnapshot().shoe?.id, mayMissRounds })), [capture, recorder])
+  if (!started || started.shoeId !== shoe?.id) return null
+  return started.mayMissRounds ? t.board.newShoe.startedMissing : t.board.newShoe.started
 }
 
 function FloatStatus({ count }: { count: number }) {
@@ -100,31 +122,12 @@ function FloatRecent({ rounds }: { rounds: readonly Round[] }) {
   )
 }
 
-function FloatInput({ count }: { count: number }) {
-  const { t, format } = useI18n()
-  const { recorder } = useServices()
-  const { shoe, status, canUndo } = useRecorder()
-  const { isWriter } = useDevice()
-  const { haptics, leftHanded } = useSettings()
-  const [message, setMessage] = useState({ text: '', isError: false })
-  const disabled = !isWriter || (status === 'loading' && !shoe)
-  // 되돌리거나 기록판에서 새 슈를 시작하면 지난 오류다.
-  const isFull = message.isError && count >= MAX_ROUNDS
-
-  const roundCount = () => recorder.getSnapshot().shoe?.rounds.length ?? 0
-  const record = (winner: Winner) => {
-    const error = recorder.record({ winner, bankerPair: false, playerPair: false })
-    if (error) {
-      if (error.reason === 'round-limit-exceeded') setMessage({ text: format(t.board.limit, { limit: MAX_ROUNDS }), isError: true })
-      return
-    }
-    if (haptics) navigator.vibrate?.(15)
-    setMessage({ text: format(t.floating.recorded, { number: roundCount(), winner: t.common.winner[winner] }), isError: false })
-  }
-  const undo = () => {
-    if (recorder.dispatch({ type: 'undo' })) return
-    setMessage({ text: format(t.floating.undone, { count: roundCount() }), isError: false })
-  }
+function FloatInput({ view }: { view: Window | undefined }) {
+  const { t } = useI18n()
+  const { leftHanded } = useSettings()
+  const { disabled, canUndo, undo, notice, ...input } = useRoundInput()
+  const record = (winner: Winner) => void input.record({ winner, bankerPair: false, playerPair: false })
+  useShortcuts(disabled ? undefined : view, record, undo)
 
   const undoButton = (
     <button type="button" className="button float-undo" aria-label={t.common.undo} disabled={disabled || !canUndo} onClick={undo}>
@@ -135,8 +138,9 @@ function FloatInput({ count }: { count: number }) {
   )
   return (
     <>
-      <p className={isFull ? 'float-error' : 'visually-hidden'} aria-live="polite">
-        {message.isError && !isFull ? '' : message.text}
+      {/* 더 기록할 수 없을 때만 보인다. */}
+      <p className={notice.isError ? 'float-note float-error' : 'visually-hidden'} aria-live="polite">
+        <span key={notice.key}>{notice.text}</span>
       </p>
       <div className="float-input" role="group" aria-label={t.board.input.title} onKeyDown={ignoreHeldEnter}>
         {leftHanded && undoButton}

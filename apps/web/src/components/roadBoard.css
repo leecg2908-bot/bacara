@@ -9,16 +9,20 @@
   align-items: center;
   justify-content: space-between;
   min-height: 18px;
+  white-space: nowrap;
 }
 
 .road-header :is(h2, h3) {
+  overflow: hidden;
   color: var(--text-muted);
   font: var(--label);
+  text-overflow: ellipsis;
 }
 
 /* 누르는 영역은 위아래로 넓히되 줄 높이는 늘리지 않는다. */
 .road-latest {
   position: relative;
+  flex: none;
   padding: 0 var(--space-2);
   border: 0;
   background: none;
@@ -33,6 +37,17 @@
   inset: -13px 0;
 }
 
+.road-latest svg {
+  display: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .road-scroller {
   overflow: auto hidden;
   background: var(--grid);
@@ -42,6 +57,18 @@
 
 .road-scroller::-webkit-scrollbar {
   display: none;
+}
+
+/* 보통 마우스로는 옆으로 밀 수 없다. 앞 열이 있다는 것과 옮길 방법을 보여 준다. */
+@media (pointer: fine) {
+  .road-scroller {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+
+  .road-scroller::-webkit-scrollbar {
+    display: block;
+  }
 }
 
 .road-content {
@@ -165,6 +192,14 @@
   box-shadow: 0 0 0 3px var(--warn), 0 0 0 4px var(--bg);
 }
 
+/* 고대비 화면은 그림자를 지운다. */
+@media (forced-colors: active) {
+  .bead-highlight {
+    outline: 3px solid Highlight;
+    outline-offset: 0;
+  }
+}
+
 @keyframes mark-in {
   from {
     opacity: 0;
@@ -188,6 +223,30 @@
   .road-small,
   .road-cockroach {
     --cell: 14px;
+  }
+
+  /* 셋이 나란히 놓여 이름과 글자 버튼이 함께 들어가지 않는다. 버튼은 그림만 보이고 이름은 그대로 읽힌다. */
+  :is(.road-eye, .road-small, .road-cockroach) .road-latest {
+    display: grid;
+    min-width: 32px;
+    padding: 0;
+    place-items: center;
+  }
+
+  :is(.road-eye, .road-small, .road-cockroach) .road-latest::after {
+    inset: -13px -6px;
+  }
+
+  :is(.road-eye, .road-small, .road-cockroach) .road-latest span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+
+  :is(.road-eye, .road-small, .road-cockroach) .road-latest svg {
+    display: block;
   }
 }
 

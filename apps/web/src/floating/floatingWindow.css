@@ -99,21 +99,25 @@
 }
 
 .floating .ask-rows,
-.float-error {
+.float-note {
   grid-area: 2 / 1;
   align-content: center;
 }
 
-/* 더 기록할 수 없을 때만 問路 자리에 이유를 보인다. */
-.float-error {
+/* 問路 자리에 보이는 안내 */
+.float-note {
   display: grid;
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--warn);
+  border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--surface);
-  color: var(--warn);
   font: var(--label);
   text-wrap: balance;
+}
+
+.float-error {
+  border-color: var(--warn);
+  color: var(--warn);
 }
 
 .float-input {

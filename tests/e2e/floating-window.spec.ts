@@ -83,6 +83,18 @@ test('크기 바꾸기: 260×180px에서도 세 언어 모두 잘리지 않고 �
   }
 })
 
+test('인터넷이 없어도 제 모습으로 열리고 기록할 수 있다', async ({ page, context }) => {
+  await openBoard(page)
+  await record(page, 'BPPTBBPB')
+  await saved(page)
+  await context.setOffline(true)
+  const floating = await openFloating(page)
+  // 스타일이 없으면 로드가 수천 픽셀로 늘어난다.
+  expect(await floating.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(240)
+  await button(floating, '뱅커').click()
+  await roundCount(page, 9)
+})
+
 test('확인 요청 알림: 화면과 기록이 달라지면 알리고, 누르면 기록판의 확인 요청이 열린다', async ({ page }) => {
   test.slow()
   const screen = await fakeScreenShare(page)
