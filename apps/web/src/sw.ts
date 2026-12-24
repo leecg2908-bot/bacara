@@ -7,6 +7,8 @@ const worker = self as unknown as ServiceWorkerGlobalScope
 const APP_CACHE = `app-${__VERSION__}`
 /** 글꼴 조각은 많아서 미리 받지 않고 쓴 것만 남긴다. */
 const FONT_CACHE = 'fonts-v1'
+/** 글꼴 조각은 배포마다 파일 이름이 바뀌어 안 쓰는 것이 한없이 쌓인다. 이보다 많으면 켤 때 통째로 비운다. 글꼴은 다시 받으면 된다. */
+const FONT_LIMIT = 256
 /** 마지막으로 켠 버전의 캐시 이름을 적는다. 받기만 하고 켜지 않은 버전도 캐시가 있어 캐시의 순서로는 알 수 없다. */
 const STATE_CACHE = 'state-v1'
 const LAST_USED = '/last-used'
@@ -34,12 +36,15 @@ worker.addEventListener('activate', (event) => {
       const state = await caches.open(STATE_CACHE)
       // 새로고침하지 않은 탭은 아직 바로 앞 버전이다. 처음 여는 화면을 찾을 수 있게 그 캐시는 남긴다.
       const previous = await (await state.match(LAST_USED))?.text()
-      const names = (await caches.keys()).filter((name) => name.startsWith('app-'))
+      const stored = await caches.keys()
+      const names = stored.filter((name) => name.startsWith('app-'))
       // 이 버전보다 뒤에 만든 캐시는 지금 받고 있는 더 새 버전일 수 있어 두고, 다음에 정리한다.
       const current = names.indexOf(APP_CACHE)
       if (current > 0) {
         for (const name of names.slice(0, current)) if (name !== previous) await caches.delete(name)
       }
+      // 글꼴은 조각 수가 상한을 넘으면 통째로 비운다. 쓰는 글꼴은 다음에 열 때 다시 받는다.
+      if (stored.includes(FONT_CACHE) && (await (await caches.open(FONT_CACHE)).keys()).length > FONT_LIMIT) await caches.delete(FONT_CACHE)
       await state.put(LAST_USED, new Response(APP_CACHE))
       await worker.clients.claim()
     })(),

@@ -42,6 +42,7 @@ function openBrowser() {
   const cacheOf = (store: Map<string, Response>) => ({
     match: async (key: Key) => store.get(pathOf(key))?.clone(),
     put: async (key: Key, response: Response) => void store.set(pathOf(key), response),
+    keys: async () => [...store.keys()],
   })
   const caches = {
     keys: async () => [...stores.keys()],
@@ -161,4 +162,25 @@ describe('배포가 퍼지는 사이 없는 파일 대신 온 index.html', () =>
     browser.serve({ ...release('1'), 'assets/font.woff2': '글꼴' })
     expect(await browser.open('/assets/font.woff2')).toBe('글꼴')
   })
+})
+
+// 글꼴 조각은 배포마다 파일 이름이 바뀌어 안 쓰는 것이 지워지지 않고 쌓인다.
+it('글꼴 조각이 상한을 넘게 쌓이면 새 버전을 켤 때 통째로 비운다. 넘지 않으면 남긴다', async () => {
+  const browser = openBrowser()
+  await browser.activate(await browser.install(release('1')))
+  browser.serve({ ...release('1'), 'assets/f0.woff2': '글꼴 0' })
+  await browser.open('/assets/f0.woff2')
+  await browser.activate(await browser.install(release('2')))
+  // 상한 아래면 남아서, 서버에서 내려간 글꼴도 저장한 것으로 보여 준다.
+  browser.serve(release('2'))
+  expect(await browser.open('/assets/f0.woff2')).toBe('글꼴 0')
+
+  const fonts: Files = Object.fromEntries(Array.from({ length: 257 }, (_, i) => [`assets/f${i}.woff2`, `글꼴 ${i}`] as const))
+  browser.serve({ ...release('2'), ...fonts })
+  for (const path of Object.keys(fonts)) await browser.open(`/${path}`)
+  await browser.activate(await browser.install(release('3')))
+  expect(browser.cacheNames()).not.toContain('fonts-v1')
+  // 비워도 쓰는 글꼴은 다음에 열 때 다시 받는다.
+  browser.serve({ ...release('3'), 'assets/f0.woff2': '글꼴 0' })
+  expect(await browser.open('/assets/f0.woff2')).toBe('글꼴 0')
 })

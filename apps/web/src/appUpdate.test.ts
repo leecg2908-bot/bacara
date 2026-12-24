@@ -41,6 +41,18 @@ describe('watchForUpdate', () => {
     expect(update.ready.getSnapshot()).toBe(true)
   })
 
+  it('설치하는 도중에 새로고침해도 설치가 끝나면 알린다', async () => {
+    const { container, registration } = fakeContainer()
+    // 새 페이지가 열릴 때는 updatefound가 이미 지나가 다시 오지 않는다.
+    const worker = Object.assign(new EventTarget(), { state: 'installing' })
+    registration.installing = worker
+    const update = await watchForUpdate(container, vi.fn())
+    expect(update.ready.getSnapshot()).toBe(false)
+    worker.state = 'installed'
+    worker.dispatchEvent(new Event('statechange'))
+    expect(update.ready.getSnapshot()).toBe(true)
+  })
+
   it('처음 설치할 때는 새 버전이라고 하지 않는다', async () => {
     const { container, registration } = fakeContainer({ controlled: false })
     const update = await watchForUpdate(container, vi.fn())

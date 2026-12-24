@@ -16,13 +16,15 @@ export async function watchForUpdate(container: ServiceWorkerContainer, reload: 
 
   // 처음 설치할 때는 지금 화면이 이미 최신이다.
   const announce = () => controller && ready.set(true)
-  if (registration.waiting) announce()
-  registration.addEventListener('updatefound', () => {
-    const { installing } = registration
+  const watch = (installing: ServiceWorker | null) => {
     installing?.addEventListener('statechange', () => {
       if (installing.state === 'installed') announce()
     })
-  })
+  }
+  if (registration.waiting) announce()
+  // 설치 도중 새로고침하면 updatefound가 다시 오지 않는다. 이미 설치 중인 것도 끝나면 알리게 지켜본다.
+  watch(registration.installing)
+  registration.addEventListener('updatefound', () => watch(registration.installing))
   container.addEventListener('controllerchange', () => {
     if (applying) reload()
     // 다른 탭에서 적용한 경우에는 이 탭을 다시 열지 않고 알리기만 한다.
