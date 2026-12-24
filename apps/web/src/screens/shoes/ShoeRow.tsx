@@ -49,7 +49,8 @@ export const ShoeRow = memo(function ShoeRow({ shoe, index, total, height, canDe
 })
 
 const NO_ROUNDS: readonly Round[] = []
-const WIDEST_DATE = new Date(2028, 11, 28, 22, 58).getTime()
+/** 올해 날짜에는 연도를 붙이지 않아 짧다. 올해가 될 수 없는 해로 잰다. */
+const WIDEST_DATE = new Date(2088, 11, 28, 22, 58).getTime()
 const WIDEST_COUNTS = { roundCount: MAX_ROUNDS, bankerCount: MAX_ROUNDS, playerCount: MAX_ROUNDS, tieCount: MAX_ROUNDS }
 
 /** 줄 높이를 재는, 글이 가장 긴 줄. 보이지도 읽히지도 않는다. */

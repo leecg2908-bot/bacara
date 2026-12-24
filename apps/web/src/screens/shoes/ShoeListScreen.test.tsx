@@ -200,6 +200,17 @@ it('줄 높이는 가장 긴 내용이 잘리지 않는 높이로 정한다', as
   expect(list.querySelector('.shoe-sample')!.textContent).toContain('충돌로 만든 사본')
 })
 
+it('줄 높이를 재는 날짜에는 어느 해에나 연도가 있다', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  for (const year of [2026, 2028, 2032]) {
+    vi.setSystemTime(new Date(year, 5, 1))
+    show()
+    const list = await loaded()
+    expect(list.querySelector('.shoe-sample .shoe-meta')!.textContent, `${year}년`).toMatch(/\d{4}년/)
+    cleanup()
+  }
+})
+
 describe('삭제', () => {
   const remove = (name: string) => userEvent.click(screen.getByRole('button', { name: `${name} 삭제` }))
 
