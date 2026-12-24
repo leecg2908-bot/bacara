@@ -53,7 +53,9 @@ export function useToast() {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { android } = useServices()
   const [toasts, setToasts] = useState<readonly ShownToast[]>([])
-  const [isHeld, setHeld] = useState(false)
+  /** 가리키거나 초점이 있는 알림. 사라질 때는 떠났다는 이벤트가 오지 않으므로 화면에 있는 것만 친다. */
+  const [held, setHeld] = useState<ShownToast | null>(null)
+  const isHeld = held !== null && toasts.includes(held)
   const shown = useRef(toasts)
   const sequence = useRef(0)
 
@@ -82,7 +84,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (toast: ShownToast, undo: boolean) => {
       if (!shown.current.includes(toast)) return
       update(shown.current.filter((item) => item !== toast))
-      setHeld(false)
       if (undo) toast.onUndo?.()
       else toast.onExpire?.()
     },
@@ -96,7 +97,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {/* 새로 뜬 것만 읽는다. */}
       <div className="toast-region" role="status" aria-atomic="false">
         {toasts.map((toast) => (
-          <Toast key={toast.key} toast={toast} isPaused={isHeld || (isUnseen && toast.auto === true)} onHold={setHeld} onFinish={finish} />
+          <Toast key={toast.key} toast={toast} isPaused={isHeld || (isUnseen && toast.auto === true)} onHold={(isOn) => setHeld(isOn ? toast : null)} onFinish={finish} />
         ))}
       </div>
     </ToastContext>
@@ -140,7 +141,8 @@ function Toast({ toast, isPaused, onHold, onFinish }: ToastProps) {
   return (
     <div
       className="toast"
-      onPointerEnter={() => onHold(true)}
+      // 멈춰 있는 포인터 아래에 새로 뜬 알림에는 React가 onPointerEnter를 부르지 않는다.
+      onPointerOver={() => onHold(true)}
       onPointerLeave={() => onHold(false)}
       onFocus={() => onHold(true)}
       onBlur={() => onHold(false)}

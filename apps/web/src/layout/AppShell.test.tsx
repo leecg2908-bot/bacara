@@ -323,6 +323,37 @@ describe('저절로 뜨는 알림', () => {
     expect(shown()).toBe('새 슈를 시작했어요되돌리기')
   })
 
+  it('가리키던 알림이 새 알림으로 바뀌면 새 알림은 제 시간에 사라지고, 포인터가 알림 위에 남아 있으면 계속 멈춘다', () => {
+    open()
+    const box = (message: string) => screen.getByText(message).parentElement!
+    press('이어 감')
+    fireEvent.pointerEnter(box('이어 가요'))
+    wait(20_000)
+    expect(shown()).toBe('이어 가요')
+    // 사라진 알림에는 포인터가 떠났다는 이벤트가 오지 않는다.
+    press('끄기')
+    wait(8100)
+    expect(shown()).toBe('')
+
+    // 새 알림이 멈춰 있는 포인터 아래에 뜨면 크롬은 알림을 감싼 상자에서 옮겨 온 것으로 알린다.
+    press('이어 감')
+    fireEvent.pointerEnter(box('이어 가요'))
+    press('끄기')
+    fireEvent.pointerOver(box('자동 인식을 껐어요'), { relatedTarget: screen.getByRole('status') })
+    wait(20_000)
+    expect(shown()).toBe('자동 인식을 껐어요')
+    fireEvent.pointerLeave(box('자동 인식을 껐어요'))
+    wait(8100)
+    expect(shown()).toBe('')
+
+    press('삭제')
+    press('이어 감')
+    fireEvent.pointerEnter(box('슈를 삭제했어요'))
+    press('끄기')
+    wait(20_000)
+    expect(shown()).toBe('슈를 삭제했어요되돌리기자동 인식을 껐어요')
+  })
+
   it('뒤에 한 일 때문에 되돌려도 소용없게 된 알림은 바로 거둔다', () => {
     const { onExpire } = open()
     press('판 바꿈')
