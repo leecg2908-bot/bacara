@@ -154,6 +154,8 @@ export interface CaptureSession<Preview = unknown> {
   shouldRealign: boolean
   relation?: 'continues' | 'differs'
   lastSeenAt?: number
+  /** 확인을 요청한 기록의 마지막 판이 화면에 나온 적 없는 직접 입력이다. 앞 슈의 판인지 새 슈의 판인지 화면으로는 알 수 없다. */
+  isLastTyped?: boolean
 }
 
 export interface Calibration {

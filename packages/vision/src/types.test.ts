@@ -30,6 +30,7 @@ const session = {
   shouldRealign: true,
   relation: true,
   lastSeenAt: true,
+  isLastTyped: true,
 } satisfies Keys<CaptureSession>
 
 const calibration = {

@@ -42,7 +42,7 @@ function HoldDialog({ onEdit }: HoldPanelProps) {
   const { t } = useI18n()
   const words = t.auto.panel
   const { android, capture, recorder } = useServices()
-  const { holdReason, candidates, shouldRealign } = useCapture()
+  const { holdReason, candidates, shouldRealign, isLastTyped } = useCapture()
   const recorded = useRecorder().shoe?.rounds ?? NO_ROUNDS
   const toast = useToast()
   const errorText = useCaptureErrorText()
@@ -154,6 +154,7 @@ function HoldDialog({ onEdit }: HoldPanelProps) {
       {mayBeNewShoe && (
         <p id={`${id}-new-shoe`} className="muted">
           {words.newShoeHint}
+          {isLastTyped && ` ${words.lastTypedHint}`}
         </p>
       )}
       {rounds.length > 0 && (

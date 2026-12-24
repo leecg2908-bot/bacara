@@ -12,6 +12,8 @@ export interface HoldAction {
   /** 화면에 맞는 판 순서 전체. 화면에서 순서를 정하지 못하면 비어 있다. */
   candidates: Winner[][]
   diff: BoardDiff[]
+  /** 마지막 판이 화면에 나온 적 없는 직접 입력이다. */
+  isLastTyped?: boolean
 }
 
 export type ReconcileAction =
@@ -110,11 +112,20 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
   /** 기록이 따라가지 못한 동안 화면의 집계가 지나온 값. 판 수마다 하나씩 */
   const passed = new Map<number, BoardCounts>()
 
+  /** 사용자가 화면보다 먼저 입력한 판 */
+  const isTyped = (round: Round) => round.source === 'manual' && !seen.some(({ id }) => id === round.id)
+
   function hold(reason: HoldReason, candidates: Winner[][], ledger: readonly Round[]): HoldAction {
     const diffs = candidates.map((candidate) => diffRounds(screenRounds(candidate, recent, profile.columns), ledger))
     // 후보가 여럿이면 기록과 가장 비슷한 것을 먼저 보여 준다.
     const order = candidates.map((_, index) => index).sort((a, b) => (diffs[a]?.length ?? 0) - (diffs[b]?.length ?? 0))
-    return { type: 'hold', reason, candidates: order.map((index) => candidates[index] ?? []), diff: diffs[order[0] ?? 0] ?? [] }
+    return {
+      type: 'hold',
+      reason,
+      candidates: order.map((index) => candidates[index] ?? []),
+      diff: diffs[order[0] ?? 0] ?? [],
+      ...(ledger.slice(-1).some(isTyped) && { isLastTyped: true }),
+    }
   }
 
   /** 화면만 보고 정한 순서. 밀렸거나 읽지 못하면 비어 있다. */
@@ -202,8 +213,6 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
       shaky = null
 
       const seenIds = new Set(seen.map((round) => round.id))
-      /** 사용자가 화면보다 먼저 입력한 판 */
-      const isTyped = (round: Round) => round.source === 'manual' && !seenIds.has(round.id)
       const isFresh = ledger.length <= MAX_AHEAD && ledger.every(isTyped)
 
       // 집계가 있어야 할 화면에서 못 읽었으면 메뉴나 결과 창에 가려진 것으로 본다.

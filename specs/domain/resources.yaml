@@ -114,6 +114,7 @@ resources:
       shouldRealign: { type: boolean, description: 내 기록을 유지했는데 다시 달라져 영역을 다시 맞추기를 권하는지 }
       relation: { type: string, required: false, description: "continues | differs. 현재 슈와 이어지는지" }
       lastSeenAt: { type: number, required: false }
+      isLastTyped: { type: boolean, required: false, description: 확인을 요청한 기록의 마지막 판이 화면에 나온 적 없는 직접 입력인지 }
 
   screen_profiles:
     name: 화면 프로필
@@ -191,8 +192,8 @@ resources:
       - { method: POST, path: /api/v1/auth/verify }
       - { method: POST, path: /api/v1/auth/logout, auth: true }
     fields:
-      email: { type: string }
-      code: { type: string, description: 6자리. 10분 유효 }
+      email: { type: string, description: 코드를 보내면 쓸 때까지 expiresAt과 함께 기기에도 둔다 }
+      code: { type: string, description: 6자리. 10분 유효. 기기에 두지 않는다 }
       attemptsRemaining: { type: number, description: 5회 실패하면 폐기 }
       expiresAt: { type: number }
 

@@ -782,6 +782,25 @@ describe('사용자가 기록을 바꾸면', () => {
     expect([record(), session().state]).toEqual(['', 'tracking'])
   })
 
+  it('화면에 나온 적 없는 마지막 판은 어느 슈의 판인지 알 수 없다고 알리고, 되돌린 뒤 새 슈를 시작하면 새 슈에만 적는다', async () => {
+    const { track, play, record, recorder, session, capture } = await setup()
+    await track('BPPB')
+    const before = recorder.getSnapshot().shoe!.id
+    // 로드가 보이지 않는 사이에 슈가 바뀌어 새 슈의 첫 판을 직접 입력했다.
+    await play({ ...boardOf(''), counts: null }, 20)
+    recorder.record(input('player'))
+    await play('P', 8)
+    expect(session()).toMatchObject({ state: 'hold', candidates: [winnersOf('P')], isLastTyped: true })
+    recorder.dispatch({ type: 'undo' })
+    await play('P', 8)
+    expect(session().state).toBe('hold')
+    expect(session().isLastTyped).toBeUndefined()
+    expect(await capture.resolveHold({ type: 'new-shoe', winners: session().candidates[0]! })).toBeNull()
+    expect(record()).toBe('P')
+    await recorder.openShoe(before)
+    expect(record()).toBe('BPPB')
+  })
+
   it('화면에 앞 슈가 남은 채로 새 슈를 시작하면, 앞 슈의 판을 넣거나 묻지 않고 기다린다', async () => {
     const { track, show, play, record, recorder, session } = await setup()
     await track('BPB')
@@ -840,6 +859,32 @@ describe('확인 요청', () => {
     await play('', 3)
     await play('P', 3)
     expect([record(), session().state]).toEqual(['P', 'tracking'])
+  })
+
+  it('화면에 앞 슈가 남아 있는 채 새 슈로 넘기면, 앞 슈의 판을 새 슈로 옮기지 않고 화면이 바뀔 때까지 기다린다', async () => {
+    const { track, play, record, capture, session } = await setup()
+    await track('BPPB')
+    await play('BPPBPBPBB', 2)
+    expect(session()).toMatchObject({ state: 'hold', holdReason: 'gap-too-large', candidates: [winnersOf('BPPBPBPBB')] })
+    expect(await capture.resolveHold({ type: 'new-shoe', winners: session().candidates[0]! })).toBeNull()
+    await play('BPPBPBPBB', 20)
+    expect([record(), session().state]).toEqual(['', 'tracking'])
+    await play('', 3)
+    await play('P', 3)
+    expect([record(), session().state]).toEqual(['P', 'tracking'])
+  })
+
+  it('순서를 고르지 않고 새 슈로 넘겨도, 화면의 판이 앞 슈와 다르면 새 슈에서 바로 다시 묻는다', async () => {
+    const { track, play, record, capture, session } = await setup()
+    await track('BPPBPB')
+    // 첫 칸의 타이는 첫 판의 앞인지 뒤인지 알 수 없다.
+    await play('BTPPBPB', 8)
+    const { candidates } = session()
+    expect(candidates).toHaveLength(2)
+    expect(await capture.resolveHold({ type: 'new-shoe', winners: [] })).toBeNull()
+    await play('BTPPBPB', 3)
+    expect([record(), session().state]).toEqual(['', 'hold'])
+    expect(session().candidates).toEqual(expect.arrayContaining(candidates))
   })
 
   it.each(['PPBBPBBP', 'PPBBPBBPP'])('같은 자리에서 다른 테이블(%s)을 보고 돌아오면 그사이에 나온 판까지 넣고 스스로 이어 간다', async (other) => {
@@ -1529,6 +1574,26 @@ describe('화면에 로드 판이 둘 이상 보일 때', () => {
       await watch(null, other, 12, scrolled)
       expect(record()).toBe(code)
       expect(session()).toMatchObject({ state: 'hold', candidates: [winnersOf(other)] })
+    })
+
+    it.each([
+      ['P', ['', 'P', 'PB', 'PBB']],
+      ['BPP', ['', 'B', 'BP', 'BPP', 'BPPB']],
+    ])('옆 테이블의 판이 늘다가 내 기록(%s)과 잠시 같아져도, 그다음 판을 넣기 전에 묻는다', async (code, grows) => {
+      const { track, watch, record, session } = await setupTables()
+      await track(code)
+      for (const other of grows) await watch(`${code}T`, other, 12, scrolled)
+      expect([record(), session().state]).toEqual([code, 'hold'])
+    })
+
+    it('옆 테이블이 내 기록과 잠시 같아졌다가 비어도 내 슈를 닫지 않고 묻는다', async () => {
+      const { track, watch, record, session, capture } = await setupTables()
+      const told = vi.fn()
+      capture.onNewShoe(told)
+      await track('BPP')
+      for (const other of ['BP', 'BPP', '']) await watch(null, other, 12, scrolled)
+      expect([record(), session().state]).toEqual(['BPP', 'hold'])
+      expect(told).not.toHaveBeenCalled()
     })
 
     it('슈 사이라 두 테이블이 모두 비어 있으면 그 자리의 첫 판부터 묻고, 맞다고 하면 이어서 기록한다', async () => {

@@ -230,6 +230,9 @@ describe('선택', () => {
     // 빈 화면을 놓치고 새 슈의 첫 판들을 보면 화면의 판이 내 기록보다 적다.
     change({ holdReason: 'mismatch', candidates: [winnersOf('PP')] })
     expect(hint()).toBeTruthy()
+    // 먼저 입력한 새 슈의 판을 두고 넘기면 앞 슈에 남는다.
+    change({ isLastTyped: true })
+    expect(button('새 슈 시작')!.getAttribute('aria-describedby')).toBe(panel().getByText(/되돌리기부터 눌러 주세요/).id)
   })
 
   it('화면이 비어 있으면 베낄 판이 없으므로 기록을 모두 지우는 화면대로 고치기는 주지 않는다', () => {
