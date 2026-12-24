@@ -12,6 +12,8 @@ beforeEach(() => {
     <button id="first"><span>삭제</span></button>
     <button id="second">삭제</button>
     <label id="label">함께 삭제 <input id="box" type="checkbox"></label>
+    <input id="code" inputmode="numeric">
+    <select id="language"><option>한국어</option></select>
     <dialog id="dialog"></dialog>`
   document.elementFromPoint = () => shown
   document.body.addEventListener('click', pressed)
@@ -81,8 +83,20 @@ it('멀리 있는 것, 잠시 뒤에 누른 것, 그대로 있는 것 옆을 누
 
 it.each(['input', 'keydown'])('사이에 글을 넣었으면(%s) 막지 않는다', (type) => {
   press(at('#first'), 1000)
-  at('#box').dispatchEvent(new Event(type, { bubbles: true }))
+  at('#code').dispatchEvent(new Event(type, { bubbles: true }))
   expect(press(at('#second'), 1250).defaultPrevented).toBe(false)
+})
+
+it('사이에 목록에서 골랐으면 막지 않는다', () => {
+  press(at('#first'), 1000)
+  at('#language').dispatchEvent(new Event('input', { bubbles: true }))
+  expect(press(at('#second'), 1250).defaultPrevented).toBe(false)
+})
+
+it('체크박스나 라디오를 고르면서 배치가 밀려도 그 자리로 온 것을 누르지 않는다', () => {
+  // 고르면 브라우저가 input 이벤트도 보낸다.
+  press(at('#box'), 1000)
+  expect(press(at('#second'), 1150).defaultPrevented).toBe(true)
 })
 
 it('키보드로 누른 것과 이름표가 옮겨 준 누름은 막지 않는다', () => {

@@ -11,6 +11,11 @@
   border-radius: var(--radius-control);
 }
 
+/* 순서를 고르면 아래에 비교가 끼어든다. 가운데에 두면 대화상자가 위로도 커져 누르던 순서가 밀려난다. */
+.dialog:has(.candidates) {
+  margin-top: var(--space-3);
+}
+
 .hold-comparison {
   display: grid;
   gap: var(--space-3);

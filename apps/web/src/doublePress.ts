@@ -27,8 +27,10 @@ export function ignoreDoublePress(view: Window): () => void {
     }
     last = { x, y, time, control: controlOf(event.target) }
   }
-  // 그사이 글을 넣었으면(메일로 받은 코드) 이어서 누른 것이 아니다.
-  const forget = () => void (last = null)
+  // 그사이 글을 넣었으면(메일로 받은 코드) 이어서 누른 것이 아니다. 라디오와 체크박스는 누르기만 해도 input이 오므로 뺀다.
+  const forget = (event: Event) => {
+    if (event.type === 'keydown' || !(event.target as Element).matches('[type=radio], [type=checkbox]')) last = null
+  }
   const stopper = new AbortController()
   const options = { capture: true, signal: stopper.signal }
   view.addEventListener('click', onClick, options)

@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test as base } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
-import { button, expectAccessible, expectNoHorizontalOverflow, letters, openBoard, record, roundCount, saved, storedShoes } from './helpers.ts'
+import { button, expectAccessible, expectNoHorizontalOverflow, letters, nextStep, openBoard, record, roundCount, saved, storedShoes } from './helpers.ts'
 import { fakeScreenShare, startRecording, tracking } from './screenShare.ts'
 
 /** 같은 context의 모든 탭에서 페이지 오류를 모은다. */
@@ -310,6 +310,29 @@ test('화면과 기록이 다르면 멈춤: 3번째 판만 강조하고, 화면�
   await undo.click()
   await saved(page)
   expect(letters((await storedShoes(page))[0])).toBe('BPPTB')
+})
+
+test('확인 요청에서 순서를 두 번 눌러도 목록이 제자리에 있어 처음 누른 순서로 고친다', async ({ page }) => {
+  test.slow()
+  const screen = await fakeScreenShare(page)
+  await openBoard(page)
+  await startRecording(page, screen, 'BPPTBPPB')
+  await screen.show('BPTTBTPPB')
+  await page.getByRole('region', { name: '자동 인식' }).getByRole('button', { name: '확인하기' }).click({ timeout: 15_000 })
+  const panel = page.getByRole('dialog', { name: '확인이 필요해요' })
+  const [first, second] = [panel.getByRole('radio', { name: '순서 1' }), panel.getByRole('radio', { name: '순서 2' })]
+  await expect(second).not.toBeChecked()
+  await nextStep(page)
+  const { x, y } = (await first.boundingBox())!
+  await page.mouse.click(x, y)
+  await expect(panel.getByRole('listitem').first()).toBeAttached()
+  expect((await first.boundingBox())!.y).toBeCloseTo(y, 0)
+  await page.mouse.click(x, y)
+  await expect(first).toBeChecked()
+  await panel.getByRole('button', { name: '화면대로 고치기' }).click()
+  await expect(panel).toBeHidden()
+  await saved(page)
+  expect(letters((await storedShoes(page))[0])).toBe('BPTTBTPPB')
 })
 
 test('아래로 내려 보던 중에 멈춰도 확인하기가 보이고, 낮은 창에서는 로드를 가리지 않는다', async ({ page }) => {
