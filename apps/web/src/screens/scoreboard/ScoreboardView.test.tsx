@@ -80,6 +80,20 @@ describe('기록판 표시', () => {
     expect(banker.disabled).toBe(false)
   })
 
+  it('판 고치기에서 다른 판으로 옮기면 몇 판이고 결과가 무엇인지 읽어 주고, 처음 열 때는 제목만 읽힌다', async () => {
+    const { user } = open({ shoes: [shoeOf('BPT')] })
+    await user.click(screen.getByRole('button', { name: '1판 뱅커 고치기' }))
+    const dialog = screen.getByRole('dialog', { name: '1판 고치기' })
+    const spoken = () => dialog.querySelector('[aria-live="polite"]')!.textContent
+    expect(spoken()).toBe('')
+    const [previous, next] = [within(dialog).getByRole('button', { name: '이전 판' }), within(dialog).getByRole('button', { name: '다음 판' })]
+    await user.click(next)
+    expect(spoken()).toBe('2판 플레이어')
+    expect(document.activeElement).toBe(next)
+    await user.click(previous)
+    expect(spoken()).toBe('1판 뱅커')
+  })
+
   it('색의 뜻 도움말을 열고 닫는다', async () => {
     const { user } = open({ shoes: [shoeOf('BP')] })
     await user.click(screen.getByRole('button', { name: '중국점 색의 뜻 보기' }))

@@ -46,6 +46,13 @@ function EditRound({ rounds, index, round, onSelect, onInsert, onClose }: EditRo
   const changed = draft.winner !== winner || draft.bankerPair !== bankerPair || draft.playerPair !== playerPair
   const [previous, next] = [rounds[index - 1], rounds[index + 1]]
   const move = useRef<HTMLDivElement>(null)
+  // 초점이 누른 버튼에 그대로 있어 낭독기는 제목이 바뀐 것을 모른다. 처음 열 때는 제목이 읽히므로 옮긴 뒤에만 말한다.
+  const [hasMoved, setMoved] = useState(false)
+  const goTo = (target: Round | undefined) => {
+    if (!target) return
+    setMoved(true)
+    onSelect(target.id)
+  }
   // 끝까지 옮기면 누르던 버튼이 꺼져 초점을 잃는다.
   useLayoutEffect(() => {
     const focused = move.current?.querySelector<HTMLElement>(':disabled:focus')
@@ -64,13 +71,16 @@ function EditRound({ rounds, index, round, onSelect, onInsert, onClose }: EditRo
   return (
     <Dialog title={format(t.board.edit.title, { number: index + 1 })} onClose={onClose}>
       <div className="round-move" ref={move}>
-        <button type="button" className="button" disabled={changed || !previous} onClick={() => previous && onSelect(previous.id)}>
+        <button type="button" className="button" disabled={changed || !previous} onClick={() => goTo(previous)}>
           {t.board.edit.previous}
         </button>
-        <button type="button" className="button" disabled={changed || !next} onClick={() => next && onSelect(next.id)}>
+        <button type="button" className="button" disabled={changed || !next} onClick={() => goTo(next)}>
           {t.board.edit.next}
         </button>
       </div>
+      <p className="visually-hidden" aria-live="polite">
+        {hasMoved && format(t.common.road_board.round, { number: index + 1, winner: t.common.winner[winner] })}
+      </p>
       {changed && <p className="muted">{t.board.edit.unsaved}</p>}
       <RoundFields value={draft} onChange={(patch) => setEdited({ id, value: { ...draft, ...patch } })} />
       <p className="muted">{format(t.board.edit.source, { source: t.board.edit[round.source] })}</p>
