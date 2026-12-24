@@ -71,12 +71,18 @@ export function roundCells(winners: readonly Winner[], columns: number): Array<{
   return places
 }
 
-/** 판 순서에 화면의 페어 점을 붙인다. 여러 장이면 절반 넘게 보인 것만 인정한다. 타이 판의 페어는 화면에 나오지 않을 수 있어 비워 둔다. */
+/**
+ * 판 순서에 화면의 페어 점을 붙인다. 여러 장이면 절반 넘게 보인 것만 인정한다.
+ * 타이는 다른 판과 칸을 함께 써서, 그 칸의 점이 어느 판의 페어인지 알 수 없다. 두 판 모두 비워 둔다.
+ */
 export function screenRounds(winners: readonly Winner[], frames: readonly BoardSnapshot[], columns: number): ScreenRound[] {
   const places = roundCells(winners, columns)
+  const keyOf = (place: { col: number; row: number }) => `${place.col}:${place.row}`
+  const shared = new Set(places.flatMap((place, index) => (place && winners[index] === 'tie' ? [keyOf(place)] : [])))
   return winners.map((winner, index) => {
-    const place = winner === 'tie' ? null : places[index]
-    const seen = place ? frames.flatMap((frame) => frame.cells.filter((cell) => cell.col === place.col && cell.row === place.row)) : []
+    const place = places[index]
+    if (!place || shared.has(keyOf(place))) return { winner, playerPair: false, bankerPair: false }
+    const seen = frames.flatMap((frame) => frame.cells.filter((cell) => cell.col === place.col && cell.row === place.row))
     const most = (pair: 'playerPair' | 'bankerPair') => seen.filter((cell) => cell[pair]).length * 2 > frames.length
     return { winner, playerPair: most('playerPair'), bankerPair: most('bankerPair') }
   })

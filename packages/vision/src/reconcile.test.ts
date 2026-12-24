@@ -77,6 +77,17 @@ describe('TRD 6.3 대조 규칙표', () => {
     expect(watch().show(paired, ledgerOf('BPB'))).toEqual({ type: 'append', rounds: [{ winner: 'tie', playerPair: false, bankerPair: false }] })
   })
 
+  it.each([
+    ['판과 타이가 한꺼번에 나오면', 'BPBT', 'BP', 2],
+    ['첫 결과 전의 타이가 첫 판의 칸으로 옮겨지면', 'TB', 'T', 0],
+  ])('%s 페어가 어느 판의 것인지 몰라 비워 둔다', (_, screen, ledger, col) => {
+    const board = see(screen)
+    const paired = { ...board, cells: board.cells.map((cell) => (cell.col === col ? { ...cell, playerPair: true, bankerPair: true } : cell)) }
+    const action = watch().show(paired, ledgerOf(ledger))
+    expect(added(action)).toBe(screen.slice(ledger.length))
+    expect(action.type === 'append' && action.rounds.some((round) => round.playerPair || round.bankerPair)).toBe(false)
+  })
+
   it('둘 이상 일치하면 후보를 모두 담아 확인을 요청한다', () => {
     // 집계가 없는 화면에서는 같은 칸에 타이가 몇 번 나왔는지 알 수 없다.
     const noCounts = { ...wide, parts: { main: wide.parts.main! } }
