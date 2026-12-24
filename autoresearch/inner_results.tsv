@@ -1,0 +1,11 @@
+iteration	commit	metric	delta	guard	status	description
+0	1037fe2	44.52	0	pass	baseline	기준
+1	fffca92	52.52	8.0	pass	keep	안드로이드: 다시 고르는 동안 온 종료 알림을 살아 있는 캡처에 전달
+2	5d50039	52.52	0.0	pass	discard	서비스 워커: 쓰던 버전을 다시 받다 실패해도 그 캐시를 남김
+3	e896770	56.52	4.0	pass	keep	서비스 워커: 쓰던 버전을 다시 받다 실패해도 그 캐시를 남김(keys로 확인)
+4	93f0d98	64.52	8.0	pass	keep	동기화: 돌려받은 슈로 풀 수 없는 충돌은 새 슈로 올림
+5	0708324	68.52	4.0	pass	keep	기록기: 복구하는 사이 적은 판을 같은 사본에 이어 씀
+6	bf3faea	73.01	4.49	pass	keep	대로 판독: 뒤의 줄이 닿을 수 없는 칸을 남기는 길을 일찍 버림
+7	6e41aea	77.01	4.0	pass	keep	기록기: 완전히 지운 슈를 저장 실패로 알리지 않음
+8	9640018	85.01	8.0	pass	keep	화면대로 고치기: 밀린 기록은 같은 판끼리 이은 뒤 페어를 옮김
+9	9640018	79.79	0	pass	baseline	가중치를 바꾼 뒤의 기준
