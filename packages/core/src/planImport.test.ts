@@ -38,7 +38,12 @@ describe('백업의 슈마다 할 일', () => {
   })
 
   test('지운 슈와 빈 슈는 빼고, 이름만 붙인 슈는 남긴다', () => {
-    expect(actions([], [shoe(1, [a], { deletedAt: 5 }), shoe(2, []), shoe(3, [], { title: '저녁' })])).toEqual(['new'])
+    expect(actions([], [shoe(1, [a], { deletedAt: 5 }), shoe(2, []), shoe(4, [], { title: '   ' }), shoe(3, [], { title: '저녁' })])).toEqual(['new'])
     expect(actions([shoe(3, [], { title: '저녁' })], [shoe(3, [], { title: '저녁' })])).toEqual(['same'])
+    // 새 ID로 다시 저장된 이름만 있는 슈도 같은 백업을 다시 고르면 건너뛴다.
+    expect(actions([shoe(9, [], { title: '저녁', startedAt: 1 })], [shoe(3, [], { title: '  저녁  ', startedAt: 1 })])).toEqual(['same'])
+    // 백업 뒤에 판을 이어 적었으면 건너뛰고, 기기 슈에 이름도 판도 없으면 백업의 이름을 사본으로 남긴다.
+    expect(actions([shoe(3, [a], { title: '새 이름' })], [shoe(3, [], { title: '저녁' })])).toEqual(['same'])
+    expect(actions([shoe(3, [], { title: '' })], [shoe(3, [], { title: '저녁' })])).toEqual(['copy'])
   })
 })

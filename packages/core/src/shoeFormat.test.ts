@@ -235,6 +235,27 @@ describe('JSON 내보내기', () => {
     expect(decodeShoeExport(withShoe({ title: '🎲'.repeat(60) })).ok).toBe(true)
     expect(decodeShoeExport(withShoe({ title: '🎲'.repeat(61) })).ok).toBe(false)
   })
+
+  test('버전은 1보다 큰 정수일 때만 미래 버전으로 알리고, 빠졌거나 깨진 값은 잘못된 값으로 본다', () => {
+    expect(decodeShoeExport({ format: 'baccarat-scoreboard', v: 2, shoes: [], extra: true })).toEqual({
+      ok: false,
+      error: { code: 'unknown-version', field: 'v' },
+    })
+    for (const bad of [{ format: 'baccarat-scoreboard', shoes: [] }, { ...exported, v: 0 }, { ...exported, v: '1' }]) {
+      expect(decodeShoeExport(bad)).toMatchObject({ ok: false, error: { code: 'invalid-value' } })
+    }
+    expect(decodeShoeExport(withShoe({ schemaVersion: 0 }))).toMatchObject({ ok: false, error: { code: 'invalid-value', field: 'schemaVersion' } })
+  })
+
+  test('대문자 UUID도 소문자로 통일해 같은 ID 중복을 막는다', () => {
+    const upper = SHOE_A.toUpperCase()
+    const single = decodeShoeExport(withShoe({ id: upper, conflictOf: SHOE_B.toUpperCase() }))
+    expect(single.ok && [single.value[0]?.id, single.value[0]?.conflictOf]).toEqual([SHOE_A, SHOE_B])
+    expect(decodeShoeExport({ ...exported, shoes: [exported.shoes[0], { ...exported.shoes[0], id: upper }] })).toEqual({
+      ok: false,
+      error: { code: 'duplicate-id', field: 'id', index: 1 },
+    })
+  })
 })
 
 describe('서버로 보내는 형식', () => {

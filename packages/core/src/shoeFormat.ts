@@ -86,6 +86,11 @@ const isCount = (value: unknown, max = Number.MAX_SAFE_INTEGER): value is number
 const isTime = (value: unknown): value is number => isCount(value, MAX_TIME)
 
 const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
+const isFutureVersion = (value: unknown): boolean => typeof value === 'number' && Number.isSafeInteger(value) && value > 1
+
+export function cleanTitle(title: string): string {
+  return [...title.replaceAll('\u0000', '').trim()].slice(0, MAX_TITLE_LENGTH).join('').trimEnd()
+}
 
 // SQLite의 length()는 코드 포인트를 세고 NUL에서 멈추므로 NUL을 거절한다.
 const isTitle = (value: unknown): value is string =>
@@ -127,9 +132,10 @@ function decodeRound(input: unknown, index: number): FormatResult<Round> {
 /** 파싱된 rounds_json을 검증한다. round_count 일치는 결과의 length로 호출자가 확인한다. */
 export function decodeRounds(input: unknown): FormatResult<Round[]> {
   if (!isObject(input)) return fail('not-object')
-  if (Object.hasOwn(input, 'v') && input.v !== 1) return fail('unknown-version', 'v')
+  if (isFutureVersion(input.v)) return fail('unknown-version', 'v')
   const shape = shapeError(input, ['v', 'rounds'])
   if (shape) return fail(shape)
+  if (input.v !== 1) return fail('invalid-value', 'v')
   const list = input.rounds
   if (!Array.isArray(list)) return fail('invalid-value', 'rounds')
   if (list.length > MAX_ROUNDS) return fail('too-many-rounds')
@@ -181,11 +187,12 @@ const shoeKeys = ['id', 'title', 'status', 'rounds', 'startedAt', 'updatedAt', '
 
 function decodeShoe(input: unknown, optional: readonly string[]): FormatResult<Shoe> {
   if (!isObject(input)) return fail('not-object')
-  if (Object.hasOwn(input, 'schemaVersion') && input.schemaVersion !== 1) {
+  if (isFutureVersion(input.schemaVersion)) {
     return fail('unknown-version', 'schemaVersion')
   }
   const shape = shapeError(input, shoeKeys, optional)
   if (shape) return fail(shape)
+  if (input.schemaVersion !== 1) return fail('invalid-value', 'schemaVersion')
   const { id, title, status, startedAt, updatedAt, revision, deletedAt, conflictOf } = input
   if (!isUuid(id)) return fail('invalid-value', 'id')
   if (!isTitle(title)) return fail('invalid-value', 'title')
@@ -200,7 +207,7 @@ function decodeShoe(input: unknown, optional: readonly string[]): FormatResult<S
   return {
     ok: true,
     value: {
-      id,
+      id: id.toLowerCase(),
       title,
       status,
       rounds: rounds.value,
@@ -209,7 +216,7 @@ function decodeShoe(input: unknown, optional: readonly string[]): FormatResult<S
       revision,
       schemaVersion: 1,
       ...(isTime(deletedAt) && { deletedAt }),
-      ...(isUuid(conflictOf) && { conflictOf }),
+      ...(isUuid(conflictOf) && { conflictOf: conflictOf.toLowerCase() }),
     },
   }
 }
@@ -235,9 +242,10 @@ export function shoesToJson(shoes: readonly Shoe[]): string {
 export function decodeShoeExport(input: unknown): FormatResult<Shoe[]> {
   if (!isObject(input)) return fail('not-object')
   if (input.format !== 'baccarat-scoreboard') return fail('invalid-value', 'format')
-  if (input.v !== 1) return fail('unknown-version', 'v')
+  if (isFutureVersion(input.v)) return fail('unknown-version', 'v')
   const shape = shapeError(input, ['format', 'v', 'shoes'])
   if (shape) return fail(shape)
+  if (input.v !== 1) return fail('invalid-value', 'v')
   if (!Array.isArray(input.shoes)) return fail('invalid-value', 'shoes')
 
   const shoes: Shoe[] = []
