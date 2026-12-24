@@ -1,0 +1,67 @@
+# 바카라 스코어보드
+
+라이브 바카라 화면을 보면서 판 결과를 기록하고 구슬판, 대로, 대안로, 소로, 갑충로와 問路(Ask Road)를 그리는 기록 도구다. 결과를 손으로 넣거나, 공유한 화면에서 자동으로 읽는다. 읽은 값이 확실하지 않으면 기록을 멈추고 사용자에게 묻는다.
+
+**다음 결과를 예측하지 않고, 베팅 기능이 없다.** 서비스명은 아직 정하지 않았다.
+
+## 지금 상태
+
+개발은 끝났지만 **아직 배포할 수 없다.** 실제 라이브 화면과 실제 안드로이드 기기에서 확인하지 않았고, 법률 검토와 서버 계정이 남아 있다. 남은 조건은 [운영 배포 준비 확인](docs/validation/release-checklist.md)에 있다.
+
+| 쓰는 곳 | 손으로 입력 | 자동 인식 |
+|---|---|---|
+| PC 웹 (Chrome, Edge 최신 2개 버전) | 됨 | 녹화 영상으로만 확인 |
+| 모바일 웹 | 됨 | 브라우저가 화면 공유를 지원하지 않음 |
+| 안드로이드 앱 (안드로이드 10 이상, WebView 111 이상) | 됨 | 에뮬레이터로만 확인 |
+
+- 한국어, 영어, 중국어 간체를 지원한다.
+- 로그인하지 않아도 쓸 수 있다. 기록은 기기에 저장하고, 로그인하면 기기끼리 맞춘다.
+- 화면 이미지는 기기 안에서만 읽고 저장하거나 보내지 않는다.
+- 설정에서 모든 기록을 JSON 파일로 내보내고 다시 가져올 수 있다.
+- 웹은 홈 화면에 설치할 수 있고 인터넷이 없어도 열린다.
+
+## 시작하기
+
+Node.js 24.2 이상이 필요하다.
+
+```bash
+npm ci
+npm run dev
+```
+
+로그인과 동기화까지 보려면 `.dev.vars.example`을 `.dev.vars`로 복사해 값을 넣고 `npm run dev:functions`를 실행한다. `.dev.vars`는 커밋하지 않는다.
+
+## 자주 쓰는 명령
+
+| 명령 | 하는 일 |
+|---|---|
+| `npm run check` | 타입, 린트, 단위 시험, 빌드, 패키지 경계, 라이선스, 서버 코드를 한 번에 검사 |
+| `npm test` | 단위 시험만 |
+| `npm run test:e2e` | 브라우저 시험. 처음 한 번은 `npx playwright install chromium` 필요 |
+| `npm run android:check` | 안드로이드 앱 시험과 디버그 앱 빌드. JDK 21 이상과 안드로이드 SDK 37 필요 |
+| `npm run gate:p3` | 실제 화면 확인이 끝났는지 검사. 아직 끝나지 않아 실패하는 것이 정상 |
+| `npm run release:check -- preview --local` | 배포 전 점검. Cloudflare에 접속하지 않음 |
+
+녹화 영상은 저장소에 없다. 영상이 없으면 영상으로 하는 인식 시험은 건너뛴다.
+
+## 구조
+
+| 위치 | 내용 |
+|---|---|
+| `packages/core` | 로드 계산, 問路, 판 기록, 저장 형식. 화면과 네트워크를 모른다 |
+| `packages/vision` | 화면에서 대로를 읽고 기록과 대조하는 규칙 |
+| `apps/web` | React 화면, 기기 저장소, 동기화 |
+| `apps/android` | 웹 화면을 담은 안드로이드 앱. 화면 캡처와 떠 있는 창 |
+| `functions`, `migrations` | Cloudflare Pages Functions API와 D1 표 |
+| `fixtures` | 인식 정답 데이터 |
+| `tests` | 브라우저, 서버, 연결점 시험 |
+
+## 문서
+
+- 기획과 설계: [요구사항](docs/planning/01-prd.md), [기술 설계](docs/planning/02-trd.md), [화면](docs/planning/06-screens.md), [태스크](docs/planning/06-tasks.md)
+- 고치기 전에: [코딩 규칙](docs/planning/07-coding-convention.md)
+- 확인 결과: [출시 전 점검](docs/validation/release-qa.md), [보안](docs/validation/security.md), [안드로이드](docs/validation/android-devices.md), [화면 인식](docs/validation/p3-recognition.md)
+
+## 출처와 라이선스
+
+가져다 쓴 코드와 글꼴은 [ATTRIBUTION.md](ATTRIBUTION.md)와 `LICENSES/`에 있다. LGPL이나 GPL로 배포되는 로드 구현의 코드는 보거나 가져오지 않는다. 이 저장소 자체의 라이선스는 아직 정하지 않았다.
