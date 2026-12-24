@@ -69,6 +69,8 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
   let savedRounds: readonly Readonly<Round>[] = []
   /** 저장하지 못한 판을 쥔 사이에 다른 탭이나 동기화가 저장된 슈를 바꿨다. */
   let overtaken = false
+  /** 목록에서 지웠지만 남은 판을 저장하지 못해 아직 내려놓지 못한 슈의 변경 번호. 그 뒤에 이어 적으면 슈를 다시 보여 준다. */
+  let deletedAtVersion: number | null = null
   let fence: string | null = null
   let busy = 0
   /** 저장된 슈를 읽지 못했거나 토큰을 쓰지 못했다. 저장할 것이 없어도 다시 시도한다. */
@@ -126,6 +128,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
     savedVersion = version
     savedRounds = current?.ledger.rounds ?? []
     overtaken = false
+    deletedAtVersion = null
     readFailed = false
     saveState.set('saved')
   }
@@ -136,10 +139,11 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
     while (dirty() && current && lock.holdsLock()) {
       const { shoe, isNew } = current
       const saving = version
+      const isRevived = deletedAtVersion !== null && saving > deletedAtVersion
       saveState.set('saving')
       try {
         fence ??= await shoes.takeFence()
-        const stored = await shoes.saveRecorded(shoe, { isNew, fence, base: savedRounds })
+        const stored = await shoes.saveRecorded(shoe, { isNew, fence, base: savedRounds, isRevived })
         if (!stored) {
           // 다른 곳에서 지운 슈다. 되살리지 않고, 저장한 적이 없는 판만 새 슈로 이어 간다.
           const known = new Set(savedRounds.map(({ id }) => id))
@@ -154,6 +158,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
         savedVersion = saving
         savedRounds = shoe.rounds
         overtaken = false
+        if (isRevived) deletedAtVersion = null
         readFailed = false
         const { id, title, revision, conflictOf } = stored
         if (id !== current.shoe.id || title !== current.shoe.title || revision !== current.shoe.revision) {
@@ -242,6 +247,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
         overtaken = !isUntouched(stored)
         publish()
         if (stored?.deletedAt === undefined) {
+          deletedAtVersion = null
           if (stored && current && stored.title !== current.shoe.title) {
             current.shoe = { ...current.shoe, title: stored.title }
             publish()
@@ -250,7 +256,10 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
         }
         // 목록에서 지운 슈다. 되돌리면 함께 돌아오도록 남은 판을 마저 저장하고 내려놓는다.
         await drain()
-        if (dirty()) return
+        if (dirty()) {
+          deletedAtVersion ??= seen
+          return
+        }
       }
       const active = await shoes.getActive()
       // 읽는 동안 입력이 있었으면 그 저장의 알림에서 다시 읽는다.

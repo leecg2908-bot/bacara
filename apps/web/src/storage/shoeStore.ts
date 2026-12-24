@@ -60,8 +60,9 @@ export interface RecorderShoeStore extends ShoeStore {
   /**
    * 토큰이 최신일 때만 저장한다. 저장한 적이 있는데 지워진 슈는 되살리지 않고 null.
    * 저장된 판이 base와 다르면 동기화가 바꾼 것이다. 덮어쓰지 않고 새 ID의 사본에 저장해 돌려준다.
+   * isRevived면 지우려고 숨긴 슈에 이어 적은 것이므로 다시 보여 준다.
    */
-  saveRecorded(shoe: Shoe, options: { isNew: boolean; fence: string; base?: readonly Readonly<Round>[] }): Promise<Shoe | null>
+  saveRecorded(shoe: Shoe, options: { isNew: boolean; fence: string; base?: readonly Readonly<Round>[]; isRevived?: boolean }): Promise<Shoe | null>
   /** 숨기지 않은 슈도 바로 지운다. ifEmpty면 저장된 슈에 판도 이름도 없을 때만 지운다. 화면이 읽은 뒤에 동기화가 채웠을 수 있다. */
   discard(id: string, options?: { ifEmpty: boolean }): Promise<void>
   /** 슈, outbox, calibrations를 지운다. 설정은 남긴다. */
@@ -201,8 +202,9 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
   }
 
   /** 이미 있는 슈는 판만 바꾼다. 이름, 상태, 숨김 표시는 전용 명령만, revision은 동기화만 바꾼다. */
-  async function upsert(tx: IDBTransaction, shoe: Shoe, changed: () => void): Promise<Shoe> {
+  async function upsert(tx: IDBTransaction, shoe: Shoe, changed: () => void, isRevived = false): Promise<Shoe> {
     const stored = await load(tx, shoe.id)
+    if (stored && isRevived) delete stored.deletedAt
     const merged = stored
       ? { ...stored, rounds: shoe.rounds, updatedAt: now() }
       : { ...shoe, title: cleanTitle(shoe.title), updatedAt: now() }
@@ -381,7 +383,7 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         return token
       }),
 
-    saveRecorded: (shoe, { isNew, fence, base }) =>
+    saveRecorded: (shoe, { isNew, fence, base, isRevived }) =>
       write(async (tx, changed) => {
         const held = (await requestResult(tx.objectStore('settings').get(FENCE_KEY))) as
           | { value: unknown }
@@ -394,7 +396,7 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         if (held.value !== fence) throw new NotWriterError()
         const moved = !isNew && base ? await saveMoved(tx, shoe, base, changed) : undefined
         if (moved) return moved
-        return isNew || (await rawGet(tx, shoe.id)) !== undefined ? upsert(tx, shoe, changed) : null
+        return isNew || (await rawGet(tx, shoe.id)) !== undefined ? upsert(tx, shoe, changed, isRevived) : null
       }),
 
     discard: (id, { ifEmpty } = { ifEmpty: false }) =>

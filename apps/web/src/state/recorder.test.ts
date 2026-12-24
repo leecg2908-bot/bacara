@@ -240,6 +240,31 @@ describe('저장 실패', () => {
     expect(await all()).toEqual(['active t', 'closed bp'])
   })
 
+  it('저장하지 못한 채 지운 슈에 이어 적으면, 그 판이 지운 슈와 함께 사라지지 않게 슈를 다시 보여 준다', async () => {
+    const { tab } = await world()
+    const { recorder, shoes, rounds, all } = await tab()
+    recorder.record(B)
+    await recorder.settled()
+    failSaves()
+    recorder.record(P)
+    await recorder.settled()
+    vi.restoreAllMocks()
+    const { id } = recorder.getSnapshot().shoe!
+    // 숨기기는 됐지만 남은 판은 여전히 저장하지 못한다.
+    const saveRecorded = vi.spyOn(shoes, 'saveRecorded').mockRejectedValue(new DOMException('full', 'QuotaExceededError'))
+    await shoes.hide(id)
+    await until(() => saveRecorded.mock.calls.length > 0)
+    await recorder.settled()
+    expect([rounds(), recorder.saveState.getSnapshot(), await all()]).toEqual(['bp', 'failed', []])
+    saveRecorded.mockRestore()
+    recorder.record(T)
+    await recorder.settled()
+    // 되돌리기 알림이 끝났다.
+    await shoes.purge(id)
+    await recorder.settled()
+    expect([rounds(), await all()]).toEqual(['bpt', ['active bpt']])
+  })
+
   it('다른 곳에서 완전히 지운 슈에 적은 판은 새 슈에 남는다', async () => {
     const { tab } = await world()
     const { recorder, shoes, rounds, all } = await tab()
