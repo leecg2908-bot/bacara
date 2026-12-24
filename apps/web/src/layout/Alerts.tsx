@@ -13,19 +13,21 @@ import './alerts.css'
 export function SaveErrorAlert() {
   const { t, shoeName } = useI18n()
   const { android, recorder } = useServices()
-  const { shoe } = useRecorder()
+  const { shoe, needsClaim } = useRecorder()
   const saveFile = useSaveFile()
   if (useDevice().saveState !== 'failed') return null
   return (
     <div className="alert alert-danger" role="alert">
       <div>
         <strong>{t.common.save.errorTitle}</strong>
-        <p>{android ? t.android.notSaved : t.common.save.errorBody}</p>
+        <p>{needsClaim ? t.common.save.claimBody : android ? t.android.notSaved : t.common.save.errorBody}</p>
       </div>
       <div className="alert-actions">
-        <button type="button" className="button" onClick={() => void recorder.retrySave()}>
-          {t.common.save.retry}
-        </button>
+        {!needsClaim && (
+          <button type="button" className="button" onClick={() => void recorder.retrySave()}>
+            {t.common.save.retry}
+          </button>
+        )}
         {shoe && (
           <button
             type="button"

@@ -86,11 +86,13 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
     const status = busy > 0 ? 'loading' : 'ready'
     const shoe = current?.shoe ?? null
     const canUndo = lock.isWriter() && (current?.ledger.history.length ?? 0) > 0
+    const needsClaim = dirty() && !lock.isWriter()
     // 저장한 적이 없는 새 슈는 다른 탭이 모른다. 권한을 넘기면 그 탭은 저장된 슈에 이어 적는다.
-    const isOvertaken = dirty() && (overtaken || (current?.isNew === true && !lock.isWriter()))
+    const isOvertaken = dirty() && (overtaken || (needsClaim && current?.isNew === true))
     const last = snapshot.getSnapshot()
-    if (last.status !== status || last.shoe !== shoe || last.canUndo !== canUndo || Boolean(last.isOvertaken) !== isOvertaken) {
-      snapshot.set({ status, shoe, canUndo, ...(isOvertaken && { isOvertaken }) })
+    const isSame = last.status === status && last.shoe === shoe && last.canUndo === canUndo
+    if (!isSame || Boolean(last.isOvertaken) !== isOvertaken || Boolean(last.needsClaim) !== needsClaim) {
+      snapshot.set({ status, shoe, canUndo, ...(isOvertaken && { isOvertaken }), ...(needsClaim && { needsClaim }) })
     }
   }
 

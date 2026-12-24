@@ -53,6 +53,8 @@ export interface RecorderSnapshot {
   canUndo: boolean
   /** 저장하지 못한 판을 쥔 사이에 다른 탭이 기록을 이어 갔다. 저장된 슈가 더 새것이고, 그 판은 이 탭에만 있다. */
   isOvertaken?: boolean
+  /** 저장하지 못한 판이 있는데 기록 권한이 없다. 권한을 되찾아야 저장한다. */
+  needsClaim?: boolean
 }
 
 /** 기록 중인 슈 하나를 맡는다. 수동 입력과 자동 인식이 모두 이곳을 거친다. */

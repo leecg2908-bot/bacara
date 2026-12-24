@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../app/ServicesContext.ts'
 import { cancelAppUpdate } from '../appUpdate.ts'
-import { fakeServices } from '../testing/fakeServices.ts'
+import { fakeServices, shoeOf } from '../testing/fakeServices.ts'
 import { SaveErrorAlert, UpdateNotice } from './Alerts.tsx'
 import { ToastProvider } from './Toast.tsx'
 
@@ -71,4 +71,18 @@ it('안드로이드에서 저장에 실패하면 창이나 내려받기 대신 �
   const alert = screen.getByRole('alert').textContent
   expect(alert).toContain('앱을 닫기 전에 다시 시도하거나 파일로 저장해 주세요.')
   expect(alert).not.toMatch(/내려받아/)
+})
+
+it('저장하지 못한 판을 쥔 채 기록 권한을 넘긴 탭에서는, 들지 않는 다시 시도 대신 여기서 기록하기를 누르면 저장한다고 알린다', () => {
+  const { services } = fakeServices({ shoes: [shoeOf('BP')], recorder: { needsClaim: true }, device: { saveState: 'failed', isWriter: false } })
+  render(
+    <ServicesContext value={services}>
+      <ToastProvider>
+        <SaveErrorAlert />
+      </ToastProvider>
+    </ServicesContext>,
+  )
+  const alert = screen.getByRole('alert')
+  expect(alert.textContent).toContain('저장하지 못한 판은 이 탭에만 있어요. 여기서 기록하기를 누르면 저장해요.')
+  expect(within(alert).getAllByRole('button').map((button) => button.textContent)).toEqual(['JSON 내보내기'])
 })

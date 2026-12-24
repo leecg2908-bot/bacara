@@ -363,6 +363,9 @@ describe('두 탭', () => {
     vi.restoreAllMocks()
     // 아직 아무도 잇지 않았다. 쥔 판은 저장된 판의 다음 판이다.
     expect(isOvertaken()).toBe(false)
+    // 권한이 없으면 다시 시도해도 저장하지 못한다.
+    await first.recorder.retrySave()
+    expect(first.recorder.getSnapshot().needsClaim).toBe(true)
     second.recorder.record(T)
     await until(isOvertaken)
     expect([first.rounds(), await first.stored()]).toEqual(['bp', 'bt'])
@@ -372,6 +375,7 @@ describe('두 탭', () => {
     await first.lock.claim()
     await first.recorder.settled()
     expect([first.lock.isWriter(), isOvertaken()]).toEqual([true, true])
+    expect(first.recorder.getSnapshot().needsClaim).toBeFalsy()
     vi.restoreAllMocks()
     await first.recorder.retrySave()
     expect(isOvertaken()).toBe(false)
