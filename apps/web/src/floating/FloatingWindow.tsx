@@ -19,7 +19,7 @@ const NO_ROUNDS: readonly Round[] = []
 interface FloatingWindowProps {
   /** 問路 대신 보일 안내 */
   panel?: ReactNode
-  /** 단축키를 들을 창. 안드로이드처럼 기록판과 같은 창이면 기록판이 듣는다. */
+  /** 단축키를 들을 창. 안드로이드의 떠 있는 창에는 키보드가 없어 넘기지 않는다. */
   view?: Window
 }
 

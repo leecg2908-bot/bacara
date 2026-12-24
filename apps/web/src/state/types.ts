@@ -152,7 +152,7 @@ export interface CaptureService extends Readable<CaptureSession<MediaStream>> {
   stop(): void
   /**
    * 자동 인식이 새 슈를 시작했을 때 부른다. undo는 이전 슈로 돌아간다.
-   * mayMissRounds는 확인 요청에 답하지 않은 채 넘어가서 이전 슈에 빠진 판이 있을 수 있다는 뜻이다.
+   * mayMissRounds는 확인 요청에 답하지 않았거나 화면을 5초 넘게 보지 못한 채 넘어가서 이전 슈에 빠진 판이 있을 수 있다는 뜻이다.
    */
   onNewShoe(listener: (undo: () => Promise<void>, mayMissRounds: boolean) => void): Unsubscribe
 }
