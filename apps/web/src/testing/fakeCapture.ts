@@ -59,6 +59,7 @@ export function fakeCapture(options: FakeCaptureOptions, store: Store) {
     getSnapshot: calibrations.getSnapshot,
     subscribe: calibrations.subscribe,
     save: async (area) => calibrations.set([{ ...area, id: `area-${(savedAreas += 1)}`, savedAt: Date.now() }, ...calibrations.getSnapshot()]),
+    restore: async (area) => calibrations.set([area, ...calibrations.getSnapshot()].sort((a, b) => b.savedAt - a.savedAt)),
     remove: async (id) => calibrations.set(calibrations.getSnapshot().filter((area) => area.id !== id)),
   }
   const profileStore: ProfileStore = { getSnapshot: profiles.getSnapshot, subscribe: profiles.subscribe, refresh: async () => {} }

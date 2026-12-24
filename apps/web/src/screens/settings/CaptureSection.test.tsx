@@ -106,8 +106,9 @@ describe('저장된 화면 영역', () => {
     expect(screen.getByText('지우면 다음 연결 때 로드 위치를 다시 맞춰요.')).toBeTruthy()
   })
 
-  it('지우면 목록에서 빼고 알리며, 되돌리면 다시 저장한다', async () => {
+  it('지우면 목록에서 빼고 알리며, 되돌리면 저장한 때와 차례까지 그대로 다시 저장한다', async () => {
     const { services } = fakeServices({ calibrations: three() })
+    const before = services.calibrations.getSnapshot()
     const user = show(services)
     await user.click(removeButton(`${NAME} 1600×900`))
     expect(services.calibrations.getSnapshot().map((area) => area.id)).toEqual(['removed-profile', 'oldest'])
@@ -118,6 +119,9 @@ describe('저장된 화면 영역', () => {
     expect(rows()).toHaveLength(3)
     expect(rows()[0]).toContain('1600×900')
     expect(services.calibrations.getSnapshot()[0]).toMatchObject({ profileId: PROFILE_ID, region: REGION, sourceSize: { width: 1600, height: 900 } })
+    await user.click(removeButton('old-profile 1024×1366'))
+    await user.click(screen.getByRole('button', { name: '되돌리기' }))
+    expect(services.calibrations.getSnapshot()).toEqual(before)
   })
 
   it('여러 영역을 지우면 알림마다 어느 영역인지 알 수 있다', async () => {
@@ -130,7 +134,7 @@ describe('저장된 화면 영역', () => {
 
   it('되돌린 영역을 저장하지 못하면 알린다', async () => {
     const { services } = fakeServices({ calibrations: three() })
-    vi.spyOn(services.calibrations, 'save').mockRejectedValueOnce(new Error('quota'))
+    vi.spyOn(services.calibrations, 'restore').mockRejectedValueOnce(new Error('quota'))
     const user = show(services)
     await user.click(removeButton(`${NAME} 1600×900`))
     await user.click(screen.getByRole('button', { name: '되돌리기' }))

@@ -41,7 +41,7 @@ function SavedAreas() {
   const nameOf = ({ profileId }: Calibration) => profiles.find((profile) => profile.id === profileId)?.name ?? profileId
 
   const restore = (area: Calibration) => {
-    void calibrations.save(area).catch(() => toast.show({ message: (android ? t.android : words).areaRestoreFailed }))
+    void calibrations.restore(area).catch(() => toast.show({ message: (android ? t.android : words).areaRestoreFailed }))
     // 누른 되돌리기 버튼이 사라진다. 그사이 화면을 옮겼으면 그 화면의 본문으로 간다.
     const target = title.current ?? document.getElementById('content')
     target?.focus()

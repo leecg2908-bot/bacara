@@ -102,6 +102,8 @@ export interface ProfileStore extends Readable<readonly ScreenProfile[]> {
 export interface CalibrationStore extends Readable<readonly Calibration[]> {
   /** 같은 프로필과 가로세로 비율의 영역은 하나만 남긴다. */
   save(calibration: Pick<Calibration, 'profileId' | 'region' | 'sourceSize'>): Promise<void>
+  /** 지운 영역을 저장한 때까지 그대로 되돌린다. */
+  restore(calibration: Calibration): Promise<void>
   remove(id: string): Promise<void>
 }
 

@@ -20,6 +20,8 @@ export interface CalibrationController extends CalibrationStore {
 
 type Size = Calibration['sourceSize']
 
+const byRecent = (a: Calibration, b: Calibration) => b.savedAt - a.savedAt
+
 /** 창 모양을 바꿀 때마다 하나씩 늘어나므로 최근 것만 남긴다. */
 const MAX_SAVED = 10
 /** 창 크기를 조금 바꾼 정도는 같은 비율로 본다. */
@@ -51,7 +53,7 @@ export async function createCalibrationStore({ db, now, newId, createChannel = b
 
   const readAll = async (tx: IDBTransaction) => {
     const rows = (await requestResult(tx.objectStore('calibrations').getAll())) as unknown[]
-    return rows.filter(isCalibration).sort((a, b) => b.savedAt - a.savedAt)
+    return rows.filter(isCalibration).sort(byRecent)
   }
 
   async function read(): Promise<void> {
@@ -66,26 +68,29 @@ export async function createCalibrationStore({ db, now, newId, createChannel = b
   // DB를 쓸 수 없으면 이번 실행 동안 메모리에만 둔다.
   await read().catch(() => {})
 
+  async function put(area: Calibration): Promise<void> {
+    // 되돌린 영역이 가장 오래되었어도 남도록 먼저 넣고 자른다.
+    const withArea = (rows: readonly Calibration[]) => [area, ...rows.filter((row) => !fits(row, area.profileId, area.sourceSize))].slice(0, MAX_SAVED).sort(byRecent)
+    updates += 1
+    list.set(withArea(list.getSnapshot()))
+    if (!db) return
+    await transact(db, ['calibrations'], 'readwrite', async (tx) => {
+      const kept = new Set(withArea(await readAll(tx)).map((row) => row.id))
+      const store = tx.objectStore('calibrations')
+      for (const key of await requestResult(store.getAllKeys())) {
+        if (!kept.has(String(key))) await requestResult(store.delete(key))
+      }
+      await requestResult(store.put(area))
+    })
+    notify()
+  }
+
   return {
     getSnapshot: list.getSnapshot,
     subscribe: list.subscribe,
 
-    async save({ profileId, region, sourceSize }) {
-      const created: Calibration = { id: newId(), profileId, region, sourceSize, savedAt: now() }
-      const withCreated = (rows: readonly Calibration[]) => [created, ...rows.filter((row) => !fits(row, profileId, sourceSize))].slice(0, MAX_SAVED)
-      updates += 1
-      list.set(withCreated(list.getSnapshot()))
-      if (!db) return
-      await transact(db, ['calibrations'], 'readwrite', async (tx) => {
-        const kept = new Set(withCreated(await readAll(tx)).map((row) => row.id))
-        const store = tx.objectStore('calibrations')
-        for (const key of await requestResult(store.getAllKeys())) {
-          if (!kept.has(String(key))) await requestResult(store.delete(key))
-        }
-        await requestResult(store.put(created))
-      })
-      notify()
-    },
+    save: ({ profileId, region, sourceSize }) => put({ id: newId(), profileId, region, sourceSize, savedAt: now() }),
+    restore: put,
 
     async remove(id) {
       if (db) await transact(db, ['calibrations'], 'readwrite', (tx) => requestResult(tx.objectStore('calibrations').delete(id)))

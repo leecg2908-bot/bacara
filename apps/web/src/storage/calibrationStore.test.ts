@@ -66,6 +66,33 @@ describe('화면 영역 저장', () => {
     expect((await make()).getSnapshot()).toEqual([])
   })
 
+  it('지운 영역을 되돌리면 저장한 때와 차례가 그대로다', async () => {
+    const { make } = await setup()
+    const store = await make()
+    for (const width of [1000, 1200, 1400]) await store.save(area({ sourceSize: { width, height: 500 } }))
+    const before = store.getSnapshot()
+    await store.remove(before[1]!.id)
+    await store.restore(before[1]!)
+    expect(store.getSnapshot()).toEqual(before)
+    expect((await make()).getSnapshot()).toEqual(before)
+  })
+
+  it('되돌린 영역은 가장 오래되었어도 남기고, 그사이 같은 비율로 다시 맞춘 것은 바꾼다', async () => {
+    const { make } = await setup()
+    const store = await make()
+    for (let width = 1000; width <= 1900; width += 100) await store.save(area({ sourceSize: { width, height: 500 } }))
+    const oldest = store.getSnapshot().at(-1)!
+    await store.remove(oldest.id)
+    await store.save(area({ sourceSize: { width: 2000, height: 500 } }))
+    await store.save(area({ sourceSize: { width: 2000, height: 1000 } }))
+    await store.restore(oldest)
+    const saved = (await make()).getSnapshot()
+    expect(saved).toEqual(store.getSnapshot())
+    expect(saved).toHaveLength(10)
+    expect(saved.at(-1)).toEqual(oldest)
+    expect(saved.filter((one) => one.sourceSize.width / one.sourceSize.height === 2)).toEqual([oldest])
+  })
+
   it('기기에서 지우지 못하면 목록에도 그대로 둔다', async () => {
     const { make } = await setup()
     const store = await make()
