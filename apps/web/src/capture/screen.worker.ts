@@ -18,6 +18,7 @@ const frames = createFrameReader<VideoFrame | ImageBitmap | NativePicture>({
   sizeOf: (picture) => ('displayWidth' in picture ? { width: picture.displayWidth, height: picture.displayHeight } : { width: picture.width, height: picture.height }),
   areaOf: (picture) => ('area' in picture ? picture.area : null),
   coverOf: (picture) => ('cover' in picture ? picture.cover : null),
+  mayRepeat: (picture) => picture instanceof ImageBitmap,
   pixelsOf(picture, box, width) {
     if ('pixels' in picture) return cutNative(picture, box, width)
     if (!context) throw new Error('캔버스를 만들 수 없습니다.')

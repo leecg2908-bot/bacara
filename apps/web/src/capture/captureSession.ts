@@ -49,14 +49,19 @@ interface Share {
   shoeId: string | undefined
   /** 마지막으로 화면과 기록이 같았던 자리 */
   home: { region: Region; size: Size | null } | null
-  /** 새 자리에서 찾은 로드 판이 같은 테이블인지 읽어 보는 중. framesLeft장 안에 알아내지 못하면 돌아간다. */
-  trial: { reconciler: Reconciler; framesLeft: number } | null
-  /** 판이 적은 기록에 여러 판이 이어진 새 자리라 옆 테이블일 수 있다. 화면과 기록이 같아질 때까지 여러 판을 스스로 넣지 않고 물어본다. */
+  /**
+   * 새 자리에서 찾은 로드 판이 같은 테이블인지 읽어 보는 중. framesLeft장 안에 알아내지 못하면 돌아간다.
+   * isScrolled면 화면의 크기는 그대로이고 그 안에서 움직였다. 목록을 내렸으면 옆 테이블이 내 자리로 온다.
+   */
+  trial: { reconciler: Reconciler; framesLeft: number; isScrolled: boolean } | null
+  /** 판이 적은 기록이 우연히 이어진 새 자리라 옆 테이블일 수 있다. 화면과 기록이 같아질 때까지 스스로 넣지 않고 물어본다. */
   isUnsure: boolean
   /** 마지막으로 화면과 기록이 같았던 때 */
   settledAt: number
   /** 마지막으로 화면을 제대로 읽은 때 */
   seenAt: number
+  /** 마지막으로 화면에서 기록과 같은 판을 본 때 */
+  matchedAt: number
   searchedAt: number
   /** 영역을 맞추는 동안 마지막으로 찾아 본 화면의 크기 */
   searchedFor: Size | null
@@ -76,14 +81,18 @@ const STABLE_FRAMES = 3
 const BLACK_FRAMES = 3
 /** 화면을 이만큼 읽지 못하면 자동 기록 중이라고 하지 않는다. */
 const UNREADABLE_MS = 30_000
+/** 이보다 오래 보지 못한 사이에는 판이 하나 나왔을 수 있다. 결과를 보여 주느라 가리는 것은 이보다 짧다. */
+const UNSEEN_MS = 5000
 /** 화면과 기록이 이만큼 어긋나 있으면 창이 움직인 것일 수 있어 로드 판을 다시 찾는다. */
 const SEARCH_AFTER_MS = 3000
 const SEARCH_EVERY_MS = 5000
 const PROFILE_CHECK_MS = 5 * 60_000
 /** 내 기록을 유지한 뒤 이만큼은 다시 묻지 않는다. */
 const KEPT_MS = 5000
-/** 원래 자리와 이만큼 겹치면 같은 로드 판이 조금 움직인 것이다. 덜 겹치면 옆 테이블일 수 있다. */
-const SAME_PLACE = 0.5
+/** 원래 자리와 이만큼 겹치면 같은 자리를 다시 잰 것이다. */
+const SAME_PLACE = 0.95
+/** 이만큼 겹치면 내 로드 판이 조금 움직였을 수 있다. 목록을 내렸으면 옆 테이블도 이만큼 가까이 온다. */
+const NEARBY = 0.5
 /** 이보다 판이 적으면 다른 테이블의 기록과 우연히 이어질 수 있다. */
 const ENOUGH_ROUNDS = 5
 /** 로드 판이 기준 크기의 이만큼보다 작게 보이면 위치가 맞아도 숫자와 작은 표시를 읽지 못한다. */
@@ -239,7 +248,7 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     mine.trial = null
     mine.isUnsure = false
     mine.isUnderWindow = false
-    mine.settledAt = mine.seenAt = now()
+    mine.settledAt = mine.seenAt = mine.matchedAt = now()
     mine.kept = false
     saveRegion(mine)
     const { isCovered } = session.getSnapshot()
@@ -261,8 +270,10 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
 
   /** 화면과 기록이 같다. */
   function settle(mine: Share) {
+    mine.matchedAt = now()
     stay(mine)
-    mine.isUnsure = false
+    // 둘 다 비어 있는 것만으로는 내 테이블인지 알 수 없다.
+    if (rounds().length > 0) mine.isUnsure = false
     mine.kept = false
     resume(mine)
   }
@@ -313,16 +324,17 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     }
     // 화면 크기가 바뀌면 원래 자리와 겹쳐 보여도 같은 로드 판이라고 볼 수 없다.
     const isSameSize = sameSize(home.size, found.sourceSize)
-    const isNear = overlapOf(found.region, home.region) >= SAME_PLACE
-    if (isNear && isSameSize) mine.trial = null
+    const overlap = overlapOf(found.region, home.region)
+    if (overlap >= SAME_PLACE && isSameSize) mine.trial = null
     else {
+      const isNear = overlap >= NEARBY
       // 읽어 보러 간 자리를 창이 덮으면 더 읽을 수 없으므로 새로 찾은 자리로 바꾼다.
       const isBlocked = mine.trial !== null && mine.isUnderWindow
       // 읽어 보는 중이면 내 테이블이 다시 보이는지만 본다. 지금 자리에서 읽히고 있으면 다른 테이블을 찾은 것이다.
       if (!isBlocked && (mine.trial || (!isNear && now() - mine.seenAt < SEARCH_AFTER_MS))) return
-      // 판이 적으면 우연히 이어질 수 있어, 화면 크기도 그대로면 옮겨 볼 까닭이 없다.
-      if (isSameSize && rounds().length < ENOUGH_ROUNDS) return
-      mine.trial = { reconciler: createReconciler(mine.profile), framesLeft: TRIAL_FRAMES }
+      // 판이 적으면 우연히 이어질 수 있어, 화면 크기도 그대로면 떨어진 자리로 옮겨 볼 까닭이 없다.
+      if (isSameSize && !isNear && rounds().length < ENOUGH_ROUNDS) return
+      mine.trial = { reconciler: createReconciler(mine.profile), framesLeft: TRIAL_FRAMES, isScrolled: isSameSize }
     }
     move(mine, found.region, found.sourceSize)
   }
@@ -338,7 +350,7 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     const goesOn = action?.type === 'hold' && !isShort && action.candidates.some((winners) => winners.length > own.length && continues(winners, own))
     if (action?.type === 'keep' || action?.type === 'append' || goesOn) {
       mine.trial = null
-      mine.isUnsure = isShort && action?.type === 'append' && action.rounds.length > 1
+      mine.isUnsure = own.length === 0 || (isShort && action?.type === 'append' && (trial.isScrolled || action.rounds.length > 1))
       stay(mine)
       mine.seenAt = time
       mine.reconciler.reset()
@@ -382,7 +394,9 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     const board = reading.board && mine.fixes.apply(reading.board)
     if (board) {
       collect(mine, board)
-      if (board.minConfidence >= MIN_CONFIDENCE && (board.counts || !mine.profile.parts.counts)) mine.seenAt = time
+      const isRead = board.minConfidence >= MIN_CONFIDENCE && (board.counts !== null || !mine.profile.parts.counts)
+      // 한 장씩 띄엄띄엄 읽히면 새 판을 기록할 수 없다. 판 수가 내 기록과 같으면 한 장만 보여도 빠진 판은 없다.
+      if (isRead && (mine.stable.length >= STABLE_FRAMES || board.counts?.total === rounds().length)) mine.seenAt = time
       decide(mine, board, time)
       if (share !== mine) return
     }
@@ -399,7 +413,7 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
       case 'keep':
         return settle(mine)
       case 'append': {
-        if (mine.isUnsure && action.rounds.length > 1) {
+        if (mine.isUnsure) {
           const onScreen = [...rounds(), ...action.rounds]
           return hold(mine, { reason: 'mismatch', candidates: [onScreen.map((round) => round.winner)], diff: diffRounds(onScreen, rounds()) })
         }
@@ -415,7 +429,7 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
       }
       case 'new-shoe':
         mine.settledAt = time
-        void startShoe(mine, stateNow() === 'hold').then((failed) => {
+        void startShoe(mine, stateNow() === 'hold' || action.since - mine.matchedAt > UNSEEN_MS).then((failed) => {
           if (!failed && share === mine) resume(mine)
         })
         return
@@ -525,6 +539,7 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
         isUnsure: false,
         settledAt: time,
         seenAt: time,
+        matchedAt: time,
         searchedAt: 0,
         searchedFor: null,
         isSearching: false,
@@ -615,11 +630,18 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
       if (!mine || stateNow() !== 'hold') return { reason: 'ended' }
       if (choice.type !== 'keep-mine') {
         const imported = importRounds(mine, choice.winners)
+        const { reconciler } = mine
         const failed = choice.type === 'new-shoe' ? await startShoe(mine) : null
         if (failed) return failed
+        if (choice.type === 'new-shoe' && imported.length === 0) {
+          // 옮길 판을 정하지 못했으면 화면에는 앞 슈가 남아 있을 수 있다.
+          mine.reconciler = reconciler
+          reconciler.leave()
+        }
         const error = choice.type === 'new-shoe' ? append(imported) : recorder.dispatch({ type: 'replaceAll', rounds: correctRounds(mine, choice.winners) })
         if (error) return error
         mine.reconciler.agree(rounds())
+        mine.isUnsure = false
       }
       mine.kept = choice.type === 'keep-mine'
       mine.reconciler.reset()

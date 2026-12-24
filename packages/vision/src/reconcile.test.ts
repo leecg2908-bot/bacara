@@ -344,6 +344,13 @@ describe('기록이 화면을 따라가지 못한 동안', () => {
     expect(show(hideTie('BPPBTPT', 2), ledger, 3)).toMatchObject({ type: 'hold', reason: 'mismatch' })
   })
 
+  it.each(['PPBBPBBP', 'PPBBPBBPP'])('다른 테이블(%s)이 보였다가 돌아오면 그 테이블의 집계와는 견주지 않는다', (other) => {
+    const { show } = watch()
+    const ledger = ledgerOf('BPPBPB')
+    expect(show(see(other), ledger, 8)).toMatchObject({ type: 'hold', reason: 'mismatch' })
+    expect(added(show(see('BPPBPBBBT'), ledger, 2.5))).toBe('BBT')
+  })
+
   // 확인용 영상에서 값이 흔들린 구간은 길어도 4초였다.
   it('마지막 칸이 10초 넘게 깜빡여 세 장이 이어지지 않으면 확인을 요청한다', () => {
     const { reconciler } = watch()
@@ -354,6 +361,24 @@ describe('기록이 화면을 따라가지 못한 동안', () => {
     expect(actions.findIndex((action) => action.type !== 'wait')).toBe(20)
     // 순서가 보이지 않는 장면에서도 같은 내용으로 묻는다.
     for (const action of actions.slice(20)) expect(action).toMatchObject({ type: 'hold', reason: 'mismatch', candidates: [winnersOf('BPB')], diff: [{ index: 2 }] })
+  })
+
+  it('깜빡이며 가려지면 보인 시간만 10초를 모아 묻는다', () => {
+    const { reconciler } = watch()
+    const hidden = { ...see('BPB'), counts: null }
+    const actions = Array.from({ length: 44 }, (_, index) => reconciler.next(index % 2 ? hidden : see('BPB'), ledgerOf('BP'), index * FRAME_MS))
+    expect(actions.findIndex((action) => action.type !== 'wait')).toBe(40)
+    expect(actions[40]).toMatchObject({ type: 'hold', reason: 'mismatch', candidates: [winnersOf('BPB')] })
+  })
+
+  it('새 판이 한 장 보이고 오래 가려졌다가 다시 보이면 묻지 않고 세 장을 읽어 기록한다', () => {
+    const { reconciler } = watch()
+    // 가린 창이 움직여 장면마다 다르게 읽힌다.
+    const hidden = ['BPB', 'BP'].map((code) => ({ ...see(code), counts: null }))
+    const frames = [see('BPB'), ...Array.from({ length: 80 }, (_, index) => hidden[index % 2]!), see('BPB'), see('BPB'), see('BPB')]
+    const actions = frames.map((screen, index) => reconciler.next(screen, ledgerOf('BP'), index * FRAME_MS))
+    expect(actions.slice(0, -1).map((action) => action.type)).toEqual(Array.from({ length: 83 }, () => 'wait'))
+    expect(added(actions.at(-1)!)).toBe('B')
   })
 
   it('어느 장면에서도 순서를 정하지 못하면 또렷하게 읽지 못한다고 알린다', () => {

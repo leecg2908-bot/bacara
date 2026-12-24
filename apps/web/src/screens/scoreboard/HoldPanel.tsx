@@ -128,6 +128,8 @@ function HoldDialog({ onEdit }: HoldPanelProps) {
   }
 
   const mustChoose = candidates.length > 1 && !chosen
+  // 빈 화면에는 베낄 판이 없다.
+  const canCopy = candidates.some((winners) => winners.length > 0)
   // 빈 화면을 놓치고 새 슈의 첫 판들을 보면 화면의 판이 내 기록보다 적다.
   const isBehind = candidates.some((winners) => winners.length < rounds.length)
   const mayBeNewShoe = rounds.length > 0 && (holdReason === 'gap-too-large' || isBehind)
@@ -179,7 +181,7 @@ function HoldDialog({ onEdit }: HoldPanelProps) {
         <button type="button" className="button" disabled={isBusy} onClick={() => void keepMine()}>
           {words.keepMine}
         </button>
-        {candidates.length > 0 && (
+        {canCopy && (
           <button
             type="button"
             className="button button-primary"

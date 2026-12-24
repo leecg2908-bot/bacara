@@ -27,6 +27,8 @@ export function createCellFixes(): CellFixes {
   /** 열이 밀리거나 새 슈가 나오면 있던 칸의 색이 한꺼번에 바뀐다. 대로는 열마다 색이 번갈아 나온다. */
   function hasMoved(cells: ReadonlyMap<string, BoardCell>, total: number): boolean {
     const others = base.filter((cell) => !fixes.has(keyOf(cell)))
+    // 견줄 칸이 없으면 판 수로만 안다.
+    if (others.length === 0) return total < most
     // 판 수가 줄지 않았는데 사라진 칸은 어두운 창에 가려진 것이다.
     const rest = total < most ? others : others.filter((cell) => cells.has(keyOf(cell)))
     return rest.filter((cell) => cells.get(keyOf(cell))?.winner !== cell.winner).length * 3 > rest.length

@@ -21,6 +21,8 @@ export interface FrameReaderOptions<Picture> {
   areaOf?(picture: Picture): PixelBox | null
   /** 우리 앱이나 떠 있는 창이 가린 자리. 안드로이드 앱에만 있다. */
   coverOf?(picture: Picture): PixelBox | null
+  /** 화면이 멈춰도 같은 장면을 다시 보내는 방식인지 */
+  mayRepeat?(picture: Picture): boolean
   /** 장면의 box 부분을 가로 width 화소로 꺼낸다. */
   pixelsOf(picture: Picture, box: PixelBox, width: number): FrameImage
   post(message: FromWorker): void
@@ -43,6 +45,14 @@ const SYSTEM_BARS = 0.12
 const contains = (outer: PixelBox, inner: PixelBox) =>
   outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height
 const overlaps = (a: PixelBox, b: PixelBox) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+/** 장면을 남겨 두지 않고 앞 장면과 같은지 알아보는 값. 한 화소만 달라도 값이 달라진다(FNV-1a). */
+function sumOf({ data }: FrameImage): number {
+  const pixels = new Uint32Array(data.buffer, data.byteOffset, data.length / 4)
+  let sum = 0
+  for (let index = 0; index < pixels.length; index += 1) sum = Math.imul(sum ^ (pixels[index] ?? 0), 16777619)
+  return sum
+}
 
 /** 영역을 포함하는 정수 화소 상자와, 그 상자 안에서의 영역 위치 */
 export function cutOut(region: Region, { width, height }: Size): { box: PixelBox; inside: Region } {
@@ -73,6 +83,7 @@ export function createFrameReader<Picture extends { close(): void }>(options: Fr
   let isDue = true
   let last: ScreenReading | null = null
   let arrivedAt = 0
+  let lastSum: number | null = null
   let muted = false
   let searches: Array<{ id: number; profileId: string; near?: Region }> = []
 
@@ -133,9 +144,20 @@ export function createFrameReader<Picture extends { close(): void }>(options: Fr
     }
   }
 
+  /** 앞 장면과 화소가 모두 같은지 */
+  function isRepeated(picture: Picture): boolean {
+    if (!options.mayRepeat?.(picture)) return false
+    const size = sizeOf(picture)
+    const before = lastSum
+    lastSum = sumOf(pixelsOf(picture, wholeOf(size), size.width))
+    return lastSum === before
+  }
+
   return {
     take(picture: Picture) {
-      arrivedAt = now()
+      if (!isRepeated(picture)) arrivedAt = now()
+      // 자동 기록 중에 화면이 멈췄으면 새 장면이 오지 않은 것과 같다.
+      else if (!isDue && !target.keepsFrame && searches.length === 0) return picture.close()
       const cover = coverOf(picture)
       if (cover && isWhole(cover, picture)) {
         // 앱을 보는 동안에는 앱만 찍힌다. 영역을 맞출 때는 그 앞에 받은 라이브 화면을 계속 쓴다.

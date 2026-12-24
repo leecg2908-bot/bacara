@@ -20,6 +20,8 @@ interface Picture {
   /** 안드로이드에서 화면의 일부만 받았을 때 그 자리 */
   area?: PixelBox
   cover?: PixelBox
+  /** 화면이 멈춰도 같은 장면을 계속 보내는 브라우저에서 꺼낸 것 */
+  isGrabbed?: boolean
   closed: boolean
   close(): void
 }
@@ -49,6 +51,7 @@ function setup() {
     sizeOf: ({ frame }) => ({ width: frame.width, height: frame.height }),
     areaOf: ({ area }) => area ?? null,
     coverOf: ({ cover }) => cover ?? null,
+    mayRepeat: ({ isGrabbed }) => isGrabbed ?? false,
     pixelsOf,
     post: (message) => sent.push(message),
     defer: (callback) => waiting.push(callback),
@@ -62,7 +65,7 @@ function setup() {
     reader, sent, pictures, flush,
     readings: () => sent.flatMap((message) => (message.type === 'reading' ? [message.reading] : [])),
     located: () => sent.flatMap((message) => (message.type === 'located' ? [message] : [])),
-    take(frame: FrameImage, parts: Pick<Picture, 'area' | 'cover'> = {}) {
+    take(frame: FrameImage, parts: Pick<Picture, 'area' | 'cover' | 'isGrabbed'> = {}) {
       const picture: Picture = { frame, ...parts, closed: false, close: () => void (picture.closed = true) }
       pictures.push(picture)
       reader.take(picture)
@@ -206,6 +209,25 @@ describe('자동 기록 중', () => {
     take(draw('BPPBP').frame)
     pass(500)
     expect(readings().at(-1)?.board?.counts?.total).toBe(5)
+  })
+
+  it('멈춘 화면의 같은 장면을 계속 보내는 브라우저에서도 30초 넘게 그대로면 읽지 못했다고 알린다', () => {
+    const { pass, readings, take } = tracking()
+    const { frame } = draw('BPPB')
+    const watch = (seconds: number, next = frame) => {
+      take(next, { isGrabbed: true })
+      pass(seconds * 1000)
+    }
+    watch(15)
+    watch(14)
+    expect(readings().at(-1)?.board?.counts?.total).toBe(4)
+    watch(1.5)
+    expect(readings().at(-1)?.board).toBeNull()
+    // 한 화소만 바뀌어도 살아 있는 화면이다.
+    const alive = { ...frame, data: new Uint8ClampedArray(frame.data) }
+    alive.data[0] = (alive.data[0] ?? 0) ^ 1
+    watch(0.5, alive)
+    expect(readings().at(-1)?.board?.counts?.total).toBe(4)
   })
 
   it('브라우저가 영상을 보내지 않는 동안에는 읽지 못했다고 알린다', () => {

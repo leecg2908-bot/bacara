@@ -78,6 +78,16 @@ describe('고친 칸', () => {
     }
   })
 
+  it.each(['B', ''])('화면에 있던 칸을 모두 고쳐 견줄 칸이 없어도(%s) 판 수가 줄면 새 슈이므로 잊는다', (seen) => {
+    const fixes = createCellFixes()
+    // 첫 판의 칸을 아예 읽지 못하면 집계만 보인다.
+    const first = { ...boardOf('B'), cells: boardOf(seen).cells }
+    fixes.add(fix({ winner: 'banker', bankerPair: true }), first)
+    expect(cellAt(fixes.apply(first), 0, 0)).toMatchObject({ winner: 'banker', bankerPair: true })
+    expect(fixes.apply(boardOf(''))).toEqual(boardOf(''))
+    expect(cellAt(fixes.apply(boardOf('B')), 0, 0)).toMatchObject({ winner: 'banker', bankerPair: false })
+  })
+
   it('가려져서 읽지 못한 장면만 보고 잊지는 않는다', () => {
     const fixes = createCellFixes()
     const wrong = misread(boardOf('BPPB'), 1, 1, 'banker')

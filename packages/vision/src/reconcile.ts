@@ -20,7 +20,8 @@ export type ReconcileAction =
   /** 아직 정하지 못했거나 가려져서 기다림. isLate는 어긋난 것이 아니라 화면이 기록을 뒤따라오는 중이라는 뜻이다. */
   | { type: 'wait'; isLate?: true }
   | { type: 'append'; rounds: ScreenRound[] }
-  | { type: 'new-shoe' }
+  /** since는 화면이 비기 시작한 때 */
+  | { type: 'new-shoe'; since: number }
   | HoldAction
 
 export interface Reconciler {
@@ -97,6 +98,7 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
   let emptySince: number | null = null
   /** 화면의 판이 더 많은데 세 장이 이어지지 않는 동안. candidates는 그 사이에 마지막으로 정할 수 있었던 순서 */
   let shaky: { since: number; candidates: Winner[][] } | null = null
+  let lastAt = 0
   /** 화면에 나온 것을 확인한 기록. 여기 있다가 기록에서 빠진 판은 사용자가 지운 것이다. */
   let seen: readonly Round[] = []
   /** 방금 자동으로 추가한 뒤의 순서. 다음 화면으로 다시 확인할 차례 */
@@ -130,6 +132,9 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
     })
   }
 
+  /** 지나온 집계에서 판이 늘어 지금 집계가 될 수 있는지. 아니면 그동안 다른 테이블을 보았거나 잘못 읽은 것이다. */
+  const grewTo = (counts: BoardCounts) => [...passed].every(([total, one]) => total <= counts.total && WINNERS.every((winner) => one[winner] <= counts[winner]))
+
   /** 화면이 지우기 전의 기록과 이어지는지. 남은 기록에서는 순서가 다르게 나와도 그림이 같을 수 있어 그림으로 비교한다. */
   function showsSeen(screen: BoardSnapshot, total: number): boolean {
     const all = winnersOf(seen)
@@ -158,6 +163,8 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
     },
 
     next(screen, ledger, at) {
+      const elapsed = at - lastAt
+      lastAt = at
       const now = signatureOf(screen)
       recent = now === signature ? [...recent, screen].slice(-STABLE_FRAMES) : [screen]
       signature = now
@@ -165,6 +172,7 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
       const isClear = screen.minConfidence >= MIN_CONFIDENCE && (counts !== null || !profile.parts.counts)
       const isEmpty = isClear && screen.cells.length === 0 && counts?.total === 0
       emptySince = isEmpty ? (emptySince ?? at) : null
+      if (isClear && counts && recent.length >= STABLE_FRAMES && !grewTo(counts)) passed.clear()
 
       const winners = winnersOf(ledger)
       const gap = counts ? counts.total - ledger.length : null
@@ -177,7 +185,12 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
 
       if (recent.length < STABLE_FRAMES) {
         // 표시가 계속 깜빡이면 세 장이 이어지지 않아 판이 빠져도 모르고 지나간다.
-        if (gap === null || gap <= 0) {
+        if (gap === null) {
+          // 가려진 시간은 넣지 않고 보인 시간만 모은다.
+          if (shaky) shaky.since += elapsed
+          return { type: 'wait' }
+        }
+        if (gap <= 0) {
           shaky = null
           return { type: 'wait' }
         }
@@ -208,7 +221,8 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
         return at - troubleSince >= HOLD_AFTER_MS ? hold('low-confidence', fromScreen(screen), ledger) : { type: 'wait' }
       }
       settled = now
-      if (counts && counts.total > ledger.length) passed.set(counts.total, counts)
+      // 내 기록에 판을 더해 나올 수 없는 집계는 나중에 견줄 값이 못 된다.
+      if (counts && counts.total > ledger.length && WINNERS.every((winner) => winners.filter((one) => one === winner).length <= counts[winner])) passed.set(counts.total, counts)
 
       // 사용자가 슈를 바꾼 뒤 화면이 그대로면 앞 슈가 남아 있는 것이다. 되돌리거나 다시 연 슈는 빈 화면을 보고 닫지 않는다.
       const isStale = left !== null && (isEmpty ? ledger.length > 0 : now === left && isFresh)
@@ -217,8 +231,10 @@ export function createReconciler(profile: ScreenProfile): Reconciler {
         return { type: 'wait', isLate: true }
       }
       if (!isEmpty) left = null
-      if (isEmpty && ledger.some((round) => seenIds.has(round.id))) {
-        return at - (emptySince ?? at) >= NEW_SHOE_AFTER_MS ? { type: 'new-shoe' } : { type: 'wait' }
+      // 마지막 판이 화면에 나온 적 없는 직접 입력이면 앞 슈의 판인지 새 슈의 판인지 알 수 없어 닫지 않고 묻는다.
+      if (isEmpty && ledger.some((round) => seenIds.has(round.id)) && !ledger.slice(-1).some(isTyped)) {
+        const since = emptySince ?? at
+        return at - since >= NEW_SHOE_AFTER_MS ? { type: 'new-shoe', since } : { type: 'wait' }
       }
 
       if (candidates.length > 1) return hold('ambiguous', candidates, ledger)

@@ -232,6 +232,12 @@ describe('선택', () => {
     expect(hint()).toBeTruthy()
   })
 
+  it('화면이 비어 있으면 베낄 판이 없으므로 기록을 모두 지우는 화면대로 고치기는 주지 않는다', () => {
+    open({ candidates: [[]] })
+    expect(buttons()).toEqual(['닫기', '직접 고치기', '새 슈 시작', '내 기록 유지'])
+    expect(panel().getByText('테이블에서 새 슈가 시작됐으면 새 슈 시작을 눌러 주세요.')).toBeTruthy()
+  })
+
   it('직접 고치기는 처음으로 다른 판을 연다. 확인 요청은 그대로 남는다', async () => {
     const { user, resolveHold, session } = open()
     await user.click(button('직접 고치기')!)
