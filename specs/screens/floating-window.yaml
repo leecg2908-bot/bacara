@@ -22,7 +22,7 @@ data_requirements:
   - resource: device_status
     needs: [saveState, isWriter, platform]
   - resource: settings
-    needs: [markStyle, haptics, leftHanded]
+    needs: [markStyle, haptics, leftHanded, shortcutsEnabled]
 
 components:
   - id: float_header
@@ -47,7 +47,7 @@ components:
   - id: float_ask_road
     type: card
     position: main
-    function: 問路 6개를 두 줄로 표시
+    function: 問路 6개를 두 줄로 표시. 자동 인식이 새 슈를 시작하면 問路를 계산할 수 있을 때까지 이 자리에 "새 슈를 시작했어요"를 표시. 앞 슈에 빠진 판이 있을 수 있으면 그것도 알림
     data_source: { resource: ask_road }
     events:
       - { on: change:rounds, do: 기록판과 동시에 갱신 }
@@ -66,8 +66,8 @@ components:
     function: 플레이어, 타이, 뱅커, 되돌리기 버튼. 페어 입력은 기록판에서만 제공
     data_source: { resource: rounds }
     events:
-      - { on: click:result, do: 기록판과 같은 명령으로 한 판 추가 }
-      - { on: click:undo, do: 마지막 변경 하나 취소 }
+      - { on: "click:result, key:B/P/T", do: 기록판과 같은 명령으로 한 판 추가 }
+      - { on: "click:undo, key:Z", do: 마지막 변경 하나 취소 }
 
   - id: float_setup
     type: form
@@ -153,4 +153,5 @@ notes:
   - PC는 기본 320×240px, 최소 260×180px이다. 안드로이드는 머리줄 44px을 포함해 320×240dp이고 크기를 바꿀 수 없다. 창 안에서 스크롤할 수 없어 모두 한눈에 보여야 한다.
   - 안드로이드에서는 앱이 뒤로 가면 같은 웹 화면이 창으로 옮겨진다. 앱 화면은 내리지 않고 그 위를 덮는다.
   - PC에서는 사용자가 버튼을 눌러야만 열 수 있고 하나만 연다.
+  - 단축키는 PC의 창에서만 쓴다. 규칙은 기록판과 같다 (05-design-system.md 9장).
   - 별도 상태를 만들지 않고 기록판과 같은 상태를 읽는다.

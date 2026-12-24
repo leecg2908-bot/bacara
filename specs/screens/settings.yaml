@@ -20,6 +20,8 @@ data_requirements:
     needs: [id]
   - resource: device_status
     needs: [platform]
+  - resource: sync_status
+    needs: [pendingCount]
 
 components:
   - id: language_section
@@ -47,7 +49,7 @@ components:
     data_source: { resource: calibrations }
     events:
       - { on: change:hold_sound, do: 확인이 필요할 때 소리 켜기 또는 끄기 }
-      - { on: click:remove, do: 저장된 영역 삭제. 다음 연결 때 다시 맞춤 }
+      - { on: click:remove, do: 저장된 영역을 삭제하고 되돌리기 알림 표시. 다음 연결 때 다시 맞춤 }
 
   - id: data_section
     type: section
@@ -56,7 +58,7 @@ components:
     data_source: { resource: shoes }
     events:
       - { on: click:export_all, do: 모든 슈를 JSON 파일 하나로 저장 }
-      - { on: click:clear_device, do: 삭제할 슈 수를 보여 주고 확인받은 뒤 기기 기록 삭제. 되돌릴 수 없음을 알림 }
+      - { on: click:clear_device, do: 삭제할 슈 수를 보여 주고 확인받은 뒤 기기 기록 삭제. 되돌릴 수 없음을 알림. 로그인 상태에서 서버에 올리지 않은 변경이 있으면 그 수도 알림 }
 
   - id: link_list
     type: navigation
@@ -72,7 +74,7 @@ connections:
     - { from: link_list, to: /about }
     - { from: link_list, to: /terms }
     - { from: link_list, to: /privacy }
-  shared_components: [main_nav, legal_footer]
+  shared_components: [main_nav, legal_footer, undo_toast]
 
 tests:
   - name: 언어 바꾸기
@@ -103,4 +105,4 @@ tests:
 
 notes:
   - 단축키와 확인 요청 소리는 05-design-system.md에 있으나 06-screens.md의 설정 목록에는 빠져 있어 추가했다.
-  - 로그인 상태에서 기기 기록을 지운 뒤 다시 동기화하면 서버 기록이 내려온다. 삭제 전에 알린다.
+  - 로그인 상태에서 기기 기록을 지운 뒤 다시 동기화하면 서버 기록이 내려온다. 올리지 않은 변경은 서버에 없어 돌아오지 않는다. 삭제 전에 알린다.

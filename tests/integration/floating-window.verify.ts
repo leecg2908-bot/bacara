@@ -72,7 +72,7 @@ describe('Field Coverage', () => {
 
   it('device_status와 settings', async () => {
     expect(needs('device_status')).toEqual(['saveState', 'isWriter', 'platform'])
-    expect(needs('settings')).toEqual(['markStyle', 'haptics', 'leftHanded'])
+    expect(needs('settings')).toEqual(['markStyle', 'haptics', 'leftHanded', 'shortcutsEnabled'])
     const { services, target } = await openFloating({ mine: 'B' })
     expect(services.device.getSnapshot()).toMatchObject({ isWriter: true, platform: 'desktop-web' })
     expect(services.device.getSnapshot()).toHaveProperty('saveState')

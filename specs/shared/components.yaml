@@ -21,7 +21,7 @@ components:
     props: { kind: "beadPlate | bigRoad | eye | small | cockroach", readOnly: boolean, highlight: "칸 목록" }
     used_in: [scoreboard, shoe-detail]
     rules:
-      - 새 판이 추가되면 최신 열로 이동한다. 직접 옮긴 뒤에는 멈추고 "최신으로" 버튼을 보여 준다
+      - 새 판이 추가되면 방금 찍힌 칸이 보이게 이동한다. 직접 옮겨 그 칸이 보이지 않으면 멈추고 "최신으로" 버튼을 보여 준다. 모든 열이 보이면 버튼을 거둔다 (05-design-system.md 5장)
       - 화면 낭독기에 "대로, 42판, 마지막 결과 뱅커 3연속" 같은 요약을 준다
 
   ask_road_rows:
@@ -49,13 +49,15 @@ components:
 
   save_error:
     type: alert
-    function: "\"기록을 저장하지 못했어요\"와 다시 시도, JSON 내보내기"
+    function: "\"기록을 저장하지 못했어요\"와 다시 시도, JSON 내보내기. 기록 권한이 없는 탭에서는 다시 시도 대신 여기서 기록하기를 누르라고 알림"
     used_in: [scoreboard, shoe-list, shoe-detail]
 
   undo_toast:
     type: toast
     function: 새 슈 자동 시작, 슈 삭제처럼 되돌릴 수 있는 일을 알림
-    used_in: [scoreboard, shoe-list, shoe-detail]
+    used_in: [scoreboard, capture, shoe-list, shoe-detail, settings]
+    rules:
+      - 쌓이는 개수, 보이는 시간, 초점은 05-design-system.md 6장의 알림을 따른다
 
 dialogs:
   first_visit:
@@ -76,11 +78,11 @@ dialogs:
     opens_on: [scoreboard]
     data: { rounds: [id, winner, playerPair, bankerPair, source] }
     events:
-      - { on: click:prev_next, do: 앞뒤 판으로 이동 (휴대폰에서 칸을 누르기 어려울 때 사용) }
+      - { on: click:prev_next, do: 앞뒤 판으로 이동 (휴대폰에서 칸을 누르기 어려울 때 사용). 이어서 누를 수 있게 초점을 그대로 둠 }
       - { on: click:save, do: "edit 명령. 이후 로드를 모두 다시 계산" }
       - { on: click:delete, do: remove 명령 }
-      - { on: click:insert_before, do: insert 명령 }
-    rules: [모든 변경은 되돌리기로 취소 가능]
+      - { on: click:insert_before, do: insert 명령. 200판이 찼으면 추가하지 않고 이유를 알림 }
+    rules: [모든 변경은 되돌리기로 취소 가능, 고치던 판이 없어지면 닫힘]
 
   new_shoe:
     ref: M-03
@@ -89,6 +91,6 @@ dialogs:
     opens_on: [scoreboard]
     data: { shoes: [title], shoe_stats: [roundCount] }
     events:
-      - { on: click:confirm, do: 현재 슈를 닫고 새 슈를 만듦 }
+      - { on: click:confirm, do: 현재 슈를 닫고 새 슈를 만듦. 저장하지 못하면 슈를 바꾸지 않음 }
       - { on: click:cancel, do: 그대로 닫음 }
     rules: [기록이 0판이면 묻지 않고 현재 슈를 그대로 사용]
