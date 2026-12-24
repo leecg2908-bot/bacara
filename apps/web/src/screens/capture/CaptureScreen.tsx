@@ -175,7 +175,7 @@ function useConnection(view: View, profileId: string | undefined) {
     navigate('/')
     // 새 슈로 시작한 것은 앱 공통 알림이 알린다.
     if (mode === 'continue') toast.show({ message: t.capture.start.started })
-    if (mode === 'replace') toast.show({ message: t.capture.start.replaced, onUndo: undoReplace(recorder, before) })
+    if (mode === 'replace') toast.show({ message: t.capture.start.replaced, onUndo: undoReplace(recorder, before), kind: 'replace' })
   }
 
   return { pick: pick.state, select: () => void select(), finish }

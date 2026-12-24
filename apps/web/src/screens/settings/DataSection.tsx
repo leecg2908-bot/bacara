@@ -7,6 +7,7 @@ import { fileName } from '../../downloadFile.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { returnFocus } from '../../layout/keepFocus.ts'
 import { useToast } from '../../layout/Toast.tsx'
+import { listWithRecorded } from '../../state/withRecorded.ts'
 import { useSaveFile } from '../../useSaveFile.ts'
 
 /** 저장된 슈. 읽는 중이면 null, 읽지 못하면 'error'. */
@@ -31,25 +32,18 @@ function useStoredShoes(): Shoe[] | 'error' | null {
   return list
 }
 
-/** 저장에 실패한 판도 빠지지 않도록 지금 기록 중인 슈는 메모리의 것을 쓴다. */
-function withCurrent(stored: Shoe[], current: Shoe | null): Shoe[] {
-  if (!current) return stored
-  const found = stored.some((shoe) => shoe.id === current.id)
-  return found ? stored.map((shoe) => (shoe.id === current.id ? current : shoe)) : [current, ...stored]
-}
-
 export function DataSection() {
   const { t, format } = useI18n()
   const words = t.settings
   const { android } = useServices()
   const saveFile = useSaveFile()
   const stored = useStoredShoes()
-  const { shoe: current } = useRecorder()
+  const { shoe: recording } = useRecorder()
   const { isWriter } = useDevice()
   const [confirming, setConfirming] = useState(false)
   const id = useId()
 
-  const shoes = Array.isArray(stored) ? withCurrent(stored, current) : null
+  const shoes = Array.isArray(stored) ? listWithRecorded(stored, recording) : null
   const exportReason = stored === 'error' ? words.listFailed : shoes === null ? t.common.loading : shoes.length === 0 ? words.noShoes : null
   const clearReason = !isWriter ? words.clearNotWriter : null
   const close = useCallback(() => setConfirming(false), [])
@@ -122,7 +116,7 @@ function ClearDialog({ message, onClose }: { message: string; onClose: () => voi
       return
     }
     onClose()
-    toast.show({ message: words.cleared })
+    toast.show({ message: words.cleared, kind: 'cleared' })
   }
 
   return (

@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 import type { Browser, Page } from '@playwright/test'
 import { openBoard } from './helpers.ts'
 
-const port = 4174
+const port = Number(process.env.E2E_SERVER_PORT ?? 4174)
 export const SERVER_URL = `http://127.0.0.1:${port}`
 
 /** 요청 제한은 접속 주소마다 센다. 시험끼리 영향을 주지 않게 기기마다 다른 주소를 쓴다. */

@@ -138,16 +138,19 @@ describe('저장된 화면 영역', () => {
     await user.click(removeButton(`${NAME} 1024×768`))
     expect(document.activeElement).toBe(title())
     act(() => title().blur())
-    await user.click(screen.getByRole('button', { name: '되돌리기' }))
+    await user.click(screen.getAllByRole('button', { name: '되돌리기' }).at(-1)!)
     expect(document.activeElement).toBe(title())
   })
 
-  it('Enter를 누르고 있어도 초점이 옮겨 간 다음 영역까지 지우지 않는다', async () => {
+  it('키보드로 지우면 되돌리기로, 거기서 떠나면 다음 삭제 버튼으로 간다. Enter를 누르고 있어도 한 번만 지운다', async () => {
     const { services } = fakeServices({ calibrations: three() })
     const user = show(services)
     removeButton(`${NAME} 1600×900`).focus()
     await user.keyboard('{Enter>4/}')
     expect(rows()).toHaveLength(2)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '되돌리기' }))
+    await user.tab()
+    expect(document.activeElement).toBe(removeButton('old-profile 1024×1366'))
     await user.keyboard('{Enter}')
     expect(rows()).toHaveLength(1)
   })

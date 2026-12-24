@@ -1,21 +1,44 @@
-import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useReadable, useServices } from '../app/ServicesContext.ts'
+import { ignoreHeldEnter } from '../components/heldEnter.ts'
+import { isDialogOpen } from '../dialogs/openDialogs.ts'
 import { useI18n } from '../i18n/useI18n.ts'
+import type { Readable } from '../state/types.ts'
 import './toast.css'
 
 export const TOAST_MS = 8000
+/** 되돌릴 수 있는 알림이 이보다 많이 쌓이면 화면을 덮으므로 가장 오래된 것부터 확정한다. */
+const MAX_UNDO = 3
+
+/** replace: 슈의 판을 통째로 바꿈, new-shoe: 새 슈를 시작함, cleared: 기기의 기록을 모두 지움 */
+type ToastKind = 'replace' | 'new-shoe' | 'cleared'
 
 interface ToastOptions {
   message: string
   onUndo?: () => void
   /** 되돌리지 않고 사라졌을 때. 삭제처럼 뒤늦게 확정할 일을 한다. */
   onExpire?: () => void
-  /** 사용자가 누르지 않았는데 뜨는 알림. 되돌릴 시간이 남은 일이 있으면 그 뒤에 보여 준다. */
+  /** 앞의 일을 되돌려도 소용없게 만드는 일. 그런 앞 알림은 바로 거둔다. */
+  kind?: ToastKind
+  /** 사용자가 누르지 않았는데 뜨는 알림. 볼 수 없는 동안에는 시간을 세지 않는다. */
   auto?: boolean
+  /** 키보드로 한 일. 알림은 문서의 끝에 있어 시간 안에 가기 어려우므로 되돌리기에 초점을 두고, 그냥 떠나면 이것을 불러 돌려준다. */
+  onLeave?: (() => void) | undefined
 }
+type ShownToast = ToastOptions & { key: number }
 
-const NEVER = { getSnapshot: () => false, subscribe: () => () => {} }
+const isOutdated = (before: ToastOptions, kind: ToastKind | undefined) =>
+  kind === 'cleared' || (kind !== undefined && before.kind === kind) || (kind === 'new-shoe' && before.kind === 'replace')
+
+const NEVER: Readable<boolean> = { getSnapshot: () => false, subscribe: () => () => {} }
+const isTabHidden: Readable<boolean> = {
+  getSnapshot: () => document.hidden,
+  subscribe(listener) {
+    document.addEventListener('visibilitychange', listener)
+    return () => document.removeEventListener('visibilitychange', listener)
+  },
+}
 
 const ToastContext = createContext<{ show(options: ToastOptions): void } | null>(null)
 
@@ -25,74 +48,111 @@ export function useToast() {
   return toast
 }
 
-/** 화면을 옮겨도 남아 있도록 라우터 바깥에 둔다. 한 번에 하나만 보여 준다. */
+/** 화면을 옮겨도 남아 있도록 라우터 바깥에 둔다. 되돌리기가 있는 알림은 새 알림이 떠도 제 시간을 채운다. */
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const { t } = useI18n()
   const { android } = useServices()
-  const isAway = useReadable(android?.isFloating ?? NEVER)
-  const [toast, setToast] = useState<(ToastOptions & { key: number }) | null>(null)
-  const [held, setHeld] = useState(false)
-  const current = useRef<ToastOptions | null>(null)
+  const [toasts, setToasts] = useState<readonly ShownToast[]>([])
+  const [isHeld, setHeld] = useState(false)
+  const shown = useRef(toasts)
   const sequence = useRef(0)
-  const waiting = useRef<ToastOptions[]>([])
 
-  const present = useCallback((options: ToastOptions) => {
-    current.current = options
-    setToast({ ...options, key: ++sequence.current })
+  // 안드로이드의 떠 있는 창이나 다른 탭을 보는 동안에는 보이지 않고, 대화상자가 열려 있으면 뒤에 깔려 누를 수 없다.
+  const isAway = useReadable(android?.isFloating ?? NEVER)
+  const isHidden = useReadable(isTabHidden)
+  const isCovered = useReadable(isDialogOpen)
+  const isUnseen = isAway || isHidden || isCovered
+
+  const update = useCallback((next: readonly ShownToast[]) => {
+    shown.current = next
+    setToasts(next)
   }, [])
 
-  const finish = useCallback((undo: boolean) => {
-    const options = current.current
-    current.current = null
-    setToast(null)
-    setHeld(false)
-    if (undo) options?.onUndo?.()
-    else options?.onExpire?.()
-    const next = current.current ? undefined : waiting.current.shift()
-    if (next) present(next)
-  }, [present])
+  const show = useCallback(
+    (options: ToastOptions) => {
+      const before = shown.current
+      const kept = before.filter((toast) => toast.onUndo && !isOutdated(toast, options.kind)).slice(options.onUndo ? 1 - MAX_UNDO : 0)
+      update([...kept, { ...options, key: ++sequence.current }])
+      for (const toast of before) if (!kept.includes(toast)) toast.onExpire?.()
+    },
+    [update],
+  )
 
-  const show = useCallback((options: ToastOptions) => {
-    // 밀어내면 앞 알림의 일(삭제 등)이 그 자리에서 확정된다.
-    if (options.auto && current.current?.onExpire) {
-      waiting.current.push(options)
-      return
-    }
-    current.current?.onExpire?.()
-    present(options)
-  }, [present])
-
-  // 안드로이드에서 떠 있는 창이 앱을 덮은 사이에 저절로 뜬 알림은 돌아와야 보이므로 시간을 세지 않는다.
-  const isPaused = held || (isAway && toast?.auto === true)
-  useEffect(() => {
-    if (!toast || isPaused) return
-    const timer = setTimeout(() => finish(false), TOAST_MS)
-    return () => clearTimeout(timer)
-  }, [toast, isPaused, finish])
+  const finish = useCallback(
+    (toast: ShownToast, undo: boolean) => {
+      if (!shown.current.includes(toast)) return
+      update(shown.current.filter((item) => item !== toast))
+      setHeld(false)
+      if (undo) toast.onUndo?.()
+      else toast.onExpire?.()
+    },
+    [update],
+  )
 
   const value = useMemo(() => ({ show }), [show])
   return (
     <ToastContext value={value}>
       {children}
-      <div className="toast-region" role="status">
-        {toast && (
-          <div
-            className="toast"
-            key={toast.key}
-            onPointerEnter={() => setHeld(true)}
-            onPointerLeave={() => setHeld(false)}
-            onFocus={() => setHeld(true)}
-            onBlur={() => setHeld(false)}
-          >
-            <span>{toast.message}</span>
-            {toast.onUndo && (
-              <button type="button" className="button" onClick={() => finish(true)}>
-                {t.common.undo}
-              </button>
-            )}
-          </div>
-        )}
+      {/* 새로 뜬 것만 읽는다. */}
+      <div className="toast-region" role="status" aria-atomic="false">
+        {toasts.map((toast) => (
+          <Toast key={toast.key} toast={toast} isPaused={isHeld || (isUnseen && toast.auto === true)} onHold={setHeld} onFinish={finish} />
+        ))}
       </div>
     </ToastContext>
+  )
+}
+
+interface ToastProps {
+  toast: ShownToast
+  isPaused: boolean
+  /** 가리키거나 초점이 있는 동안에는 모두 멈춘다. 하나가 사라지면 누르려던 버튼의 자리가 바뀐다. */
+  onHold: (isHeld: boolean) => void
+  onFinish: (toast: ShownToast, undo: boolean) => void
+}
+
+function Toast({ toast, isPaused, onHold, onFinish }: ToastProps) {
+  const { t } = useI18n()
+  const { onLeave } = toast
+  const undoButton = useRef<HTMLButtonElement>(null)
+  const hasLeft = useRef(false)
+  const isKeyboard = onLeave !== undefined
+  useLayoutEffect(() => {
+    if (isKeyboard) undoButton.current?.focus()
+  }, [isKeyboard])
+
+  const expire = useEffectEvent(() => {
+    // 다른 창을 보는 사이에 끝나면 초점이 이 버튼에 남아 있다.
+    if (document.activeElement === undoButton.current) onLeave?.()
+    onFinish(toast, false)
+  })
+  useEffect(() => {
+    if (isPaused) return
+    const timer = setTimeout(expire, TOAST_MS)
+    return () => clearTimeout(timer)
+  }, [isPaused])
+
+  return (
+    <div
+      className="toast"
+      onPointerEnter={() => onHold(true)}
+      onPointerLeave={() => onHold(false)}
+      onFocus={() => onHold(true)}
+      onBlur={() => onHold(false)}
+      onKeyDown={(event) => {
+        ignoreHeldEnter(event)
+        // 한 번만 돌려준다. 다시 찾아왔을 때는 Tab이 원래 순서대로 움직여야 한다.
+        if (!onLeave || hasLeft.current || (event.key !== 'Tab' && event.key !== 'Escape')) return
+        hasLeft.current = true
+        event.preventDefault()
+        onLeave()
+      }}
+    >
+      <span>{toast.message}</span>
+      {toast.onUndo && (
+        <button ref={undoButton} type="button" className="button" onClick={() => onFinish(toast, true)}>
+          {t.common.undo}
+        </button>
+      )}
+    </div>
   )
 }

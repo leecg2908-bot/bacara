@@ -173,7 +173,7 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
     await account.remove()
     try {
       if (alsoDevice) await clearDevice()
-      toast.show({ message: alsoDevice ? words.doneAll : words.done })
+      toast.show(alsoDevice ? { message: words.doneAll, kind: 'cleared' } : { message: words.done })
     } catch {
       toast.show({ message: words.deviceFailed })
     }

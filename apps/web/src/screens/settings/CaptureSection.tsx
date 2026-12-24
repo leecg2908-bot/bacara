@@ -46,7 +46,7 @@ function SavedAreas() {
     target?.focus()
   }
 
-  const remove = async (area: Calibration, button: HTMLButtonElement) => {
+  const remove = async (area: Calibration, button: HTMLButtonElement, isKeyboard: boolean) => {
     setFailedId(null)
     // 지우면 누른 버튼이 사라지므로 초점을 옮길 곳을 먼저 정한다.
     const next = button.closest('li')?.nextElementSibling?.querySelector('button') ?? title.current
@@ -56,8 +56,8 @@ function SavedAreas() {
       setFailedId(area.id)
       return
     }
-    next?.focus()
-    toast.show({ message: words.areaRemoved, onUndo: () => restore(area) })
+    if (!isKeyboard) next?.focus()
+    toast.show({ message: words.areaRemoved, onUndo: () => restore(area), onLeave: isKeyboard ? () => next?.focus() : undefined })
   }
 
   return (
@@ -88,7 +88,7 @@ function SavedAreas() {
                   aria-label={format(words.removeAreaLabel, { name, width, height })}
                   // Enter를 누르고 있거나 두 번 클릭할 때, 초점이나 줄이 옮겨 온 다음 영역까지 지우지 않게 한다.
                   onKeyDown={(event) => event.repeat && event.preventDefault()}
-                  onClick={(event) => event.detail < 2 && void remove(area, event.currentTarget)}
+                  onClick={(event) => event.detail < 2 && void remove(area, event.currentTarget, event.detail === 0)}
                 >
                   {words.removeArea}
                 </button>

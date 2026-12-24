@@ -23,7 +23,7 @@ export function ActionBar() {
     const { undo } = await recorder.startNewShoe()
     // 저장하지 못하면 슈가 바뀌지 않는다. 이유는 저장 실패 알림이 말한다.
     if (recorder.getSnapshot().shoe?.id === previousId) return
-    toast.show({ message: t.board.newShoe.started, onUndo: () => void undo() })
+    toast.show({ message: t.board.newShoe.started, onUndo: () => void undo(), kind: 'new-shoe' })
   }
   const open = () => {
     if (shoe?.rounds.length) setConfirming(true)

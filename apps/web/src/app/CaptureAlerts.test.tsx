@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -64,9 +64,10 @@ it('슈를 삭제한 직후에 새 슈가 시작돼도 삭제를 되돌릴 수 �
   const { shared, user } = open({}, onExpire)
   await user.click(screen.getByRole('button', { name: '삭제' }))
   act(() => shared.announceNewShoe())
-  expect(screen.getByText('슈를 삭제했어요')).toBeTruthy()
+  expect(screen.getByText('새 슈를 시작했어요')).toBeTruthy()
   expect(onExpire).not.toHaveBeenCalled()
-  await user.click(screen.getByRole('button', { name: '되돌리기' }))
+  await user.click(within(screen.getByText('슈를 삭제했어요').parentElement!).getByRole('button', { name: '되돌리기' }))
+  expect(screen.queryByText('슈를 삭제했어요')).toBeNull()
   expect(screen.getByText('새 슈를 시작했어요')).toBeTruthy()
   expect(onExpire).not.toHaveBeenCalled()
 })

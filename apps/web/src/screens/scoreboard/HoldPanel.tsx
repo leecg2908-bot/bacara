@@ -90,7 +90,7 @@ function HoldDialog({ onEdit }: HoldPanelProps) {
   const takeScreen = async (winners: readonly Winner[]) => {
     const before = recorder.getSnapshot().shoe?.rounds ?? []
     if (!(await decide({ type: 'use-screen', winners }))) return
-    toast.show({ message: words.fixed, onUndo: undoReplace(recorder, before) })
+    toast.show({ message: words.fixed, onUndo: undoReplace(recorder, before), kind: 'replace' })
   }
   const keepMine = async () => {
     if (await decide({ type: 'keep-mine' })) toast.show({ message: words.kept })

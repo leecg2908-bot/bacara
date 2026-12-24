@@ -7,6 +7,7 @@ import type { NativeBridge } from './android/androidApp.ts'
 import { App } from './App.tsx'
 import { startAppUpdate } from './appUpdate.ts'
 import { ServicesContext } from './app/ServicesContext.ts'
+import { ignoreDoublePress } from './doublePress.ts'
 import { createServices } from './state/createServices.ts'
 
 const root = document.getElementById('root')
@@ -25,6 +26,7 @@ const loadChineseFont = () => {
 loadChineseFont()
 services.settings.subscribe(loadChineseFont)
 
+ignoreDoublePress(window)
 createRoot(root).render(
   <StrictMode>
     <ServicesContext value={services}>

@@ -58,6 +58,9 @@ function Cover({ children }: { children: ReactNode }) {
         // 브라우저는 취소를 두 번 막으면 닫아 버리므로 키부터 막는다.
         if (event.key === 'Escape') event.preventDefault()
       }}
+      onClose={({ currentTarget }) => {
+        if (currentTarget.isConnected && !currentTarget.open) currentTarget.showModal()
+      }}
     >
       {children}
     </dialog>

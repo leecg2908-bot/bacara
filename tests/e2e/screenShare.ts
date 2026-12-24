@@ -105,6 +105,8 @@ export const tracking = (page: Page) => expect(page.getByText('자동 기록 중
 export async function startRecording(page: Page, screen: SharedScreen, code: string) {
   await pickScreen(page, screen, code)
   await checkResults(page)
+  // 휴대폰에서는 앞 단계의 버튼과 자리가 같다. 바로 누르면 앱이 두 번 누른 것으로 보고 막는다.
+  await page.waitForTimeout(600)
   await button(page, '자동 기록 시작').click()
   await tracking(page)
 }
