@@ -247,6 +247,26 @@ describe('되돌리기 알림', () => {
     }
     expect(onExpire).not.toHaveBeenCalled()
   })
+
+  it('초점이 있던 되돌리기가 눌리거나 새 알림에 밀려 사라지면 초점을 본문에 둔다', async () => {
+    function Replace() {
+      const toast = useToast()
+      return <button onClick={() => toast.show({ message: '화면대로 고쳤어요', onUndo: () => {}, kind: 'replace' })}>고치기</button>
+    }
+    show(<AppShell title="기록판"><Replace /></AppShell>)
+    const undo = () => screen.getByRole('button', { name: '되돌리기' })
+    const fix = () => act(() => screen.getByRole('button', { name: '고치기' }).click())
+    fix()
+    act(() => undo().focus())
+    await userEvent.keyboard('{Enter}')
+    expect(screen.queryByText('화면대로 고쳤어요')).toBeNull()
+    await waitFor(() => expect(document.activeElement?.id).toBe('content'))
+
+    fix()
+    act(() => undo().focus())
+    fix()
+    await waitFor(() => expect(document.activeElement?.id).toBe('content'))
+  })
 })
 
 describe('저절로 뜨는 알림', () => {

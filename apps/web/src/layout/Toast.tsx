@@ -5,6 +5,7 @@ import { ignoreHeldEnter } from '../components/heldEnter.ts'
 import { isDialogOpen } from '../dialogs/openDialogs.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import type { Readable } from '../state/types.ts'
+import { keepFocus } from './keepFocus.ts'
 import './toast.css'
 
 export const TOAST_MS = 8000
@@ -117,7 +118,12 @@ function Toast({ toast, isPaused, onHold, onFinish }: ToastProps) {
   const hasLeft = useRef(false)
   const isKeyboard = onLeave !== undefined
   useLayoutEffect(() => {
-    if (isKeyboard) undoButton.current?.focus()
+    const button = undoButton.current
+    if (isKeyboard) button?.focus()
+    // 초점이 있는 채로 사라지면(되돌리기를 누름, 새 알림에 밀림) 본문에 둔다.
+    return () => {
+      if (button && document.activeElement === button) requestAnimationFrame(keepFocus)
+    }
   }, [isKeyboard])
 
   const expire = useEffectEvent(() => {
