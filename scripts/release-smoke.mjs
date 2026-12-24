@@ -44,9 +44,47 @@ const checks = [
   // 지어낸 세션이라 DB에서 찾아본 뒤에 거절한다. DB를 쓸 수 없으면 500이 나온다.
   ['/api/v1/me', { headers: { cookie: `__Host-session=${'0'.repeat(43)}` } }, 'DB에 없는 세션이면 401', ({ status }) => status === 401],
   ['/api/v1/shoes', {}, '로그인하지 않으면 401', ({ status }) => status === 401],
-  // Origin 검사가 먼저이므로 메일을 보내지 않고 끝난다.
-  ['/api/v1/auth/code', { method: 'POST', headers: { origin: 'https://other.invalid', 'content-type': 'application/json' }, body: '{}' }, '다른 사이트의 요청은 403', ({ status }) => status === 403],
+  // Origin 검사가 먼저이므로 메일을 보내지 않고 끝난다. 위조한 IP 헤더를 넣어도 우회되지 않아야 한다.
+  [
+    '/api/v1/auth/code',
+    {
+      method: 'POST',
+      headers: {
+        origin: 'https://other.invalid',
+        'cf-connecting-ip': '127.0.0.1',
+        'x-forwarded-for': '127.0.0.1',
+        'content-type': 'application/json',
+      },
+      body: '{}',
+    },
+    '다른 사이트의 요청은 403',
+    ({ status }) => status === 403,
+  ],
 ]
+
+/**
+ * 미리보기 환경에서 클라이언트가 보낸 CF-Connecting-IP 헤더로 IP 요청 제한을 피할 수 없는지 확인한다.
+ * 형식이 틀린 본문을 보내므로 메일은 발송되지 않고, verify 경로의 IP 제한(15분에 30회)이 걸리는지만 본다.
+ */
+export async function verifyIpLimit(url, { maxRequests = 31 } = {}) {
+  const { origin } = new URL(url)
+  const target = new URL('/api/v1/auth/verify', origin)
+  for (let i = 1; i <= maxRequests; i += 1) {
+    const response = await request(target, {
+      method: 'POST',
+      headers: {
+        origin,
+        'cf-connecting-ip': `198.51.100.${(i % 250) + 1}`,
+        'x-forwarded-for': `198.51.100.${(i % 250) + 1}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ email: `ip-check-${i}@invalid.example`, code: '000000' }),
+    })
+    if (isLogin(response)) return [LOGIN_WALL]
+    if (response.status === 429) return []
+  }
+  return ['/api/v1/auth/verify: CF-Connecting-IP 헤더를 바꿔 보냈을 때 IP 요청 제한(429)이 걸리지 않았습니다.']
+}
 
 /** 방금 배포한 주소는 잠시 열리지 않을 수 있어 다시 시도한다. */
 export async function smoke(url, { attempts = 10, delayMs = 3000 } = {}) {
@@ -73,7 +111,8 @@ export async function smoke(url, { attempts = 10, delayMs = 3000 } = {}) {
 }
 
 if (import.meta.main) {
-  const problems = await smoke(process.argv[2], { attempts: 3 })
+  const [targetUrl, flag] = process.argv.slice(2)
+  const problems = [...(await smoke(targetUrl, { attempts: 3 })), ...(flag === '--verify-ip-limit' ? await verifyIpLimit(targetUrl) : [])]
   console.log(problems.length === 0 ? `동작 확인 ${checks.length}가지를 통과했습니다.` : problems.join('\n'))
   if (problems.length > 0) process.exitCode = 1
 }

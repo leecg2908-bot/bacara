@@ -11,6 +11,7 @@ export const limits = {
   codeVerifyPerEmail: { bucket: 'code-verify', max: 10, windowMs: 15 * MINUTE },
   codeVerifyPerIp: { bucket: 'code-verify', max: 30, windowMs: 15 * MINUTE },
   syncWritePerUser: { bucket: 'sync-write', max: 120, windowMs: MINUTE },
+  syncReadPerUser: { bucket: 'sync-read', max: 300, windowMs: MINUTE },
 } as const
 
 /** subject는 `ip:...`, `email:...`, `user:...`. 원문은 저장하지 않는다. */

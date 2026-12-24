@@ -10,8 +10,8 @@ import { gateProblems } from './check-p0-gate.mjs'
 
 export const root = resolve(import.meta.dirname, '..')
 export const PRODUCTION_BRANCH = 'main'
-/** 메일 서비스를 정하면(06-tasks.md H-05) 발송기가 쓰는 비밀값의 이름을 적는다. null이면 운영에 배포할 수 없다. */
-const EMAIL_SECRET = null
+/** Resend 메일 발송기(functions/api/v1/_lib/email.ts)가 쓰는 비밀값 이름. */
+const EMAIL_SECRET = 'RESEND_API_KEY'
 const DEV_ONLY = 'DEV_MAILBOX_URL'
 const LOCALES = ['ko', 'en', 'zh-Hans']
 const DOCUMENTS = { terms: '이용약관', privacy: '개인정보처리방침' }

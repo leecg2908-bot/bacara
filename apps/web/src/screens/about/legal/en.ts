@@ -53,11 +53,11 @@ export function createEnLegal({ capture }: { capture: boolean }): LegalDocuments
           id: 'storage',
           title: 'Where it is stored',
           paragraphs: [
-            'If you do not sign in, this information stays only in the browser storage of this device and is not sent to a server.',
+            'If you do not sign in, this information stays only in the app or browser storage of this device and is not sent to a server or operating-system cloud backup.',
             capture
               ? 'If you sign in, your email address and shoe records are also saved on the server. Settings and the position of the roads are not sent to the server.'
               : 'If you sign in, your email address and shoe records are also saved on the server. Settings are not sent to the server.',
-            'Your email address is passed to an email delivery service to send the login code.',
+            'Your email address is passed to a transactional email delivery service (Resend) to send the login code.',
           ],
         },
         ...(capture

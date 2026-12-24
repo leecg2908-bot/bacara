@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { hmac } from '../../../../functions/api/v1/_lib/crypto.ts'
 import type { Database } from '../../../../functions/api/v1/_lib/db.ts'
 import { onRequest as me } from '../../../../functions/api/v1/me.ts'
-import { call, migrate, openDatabase, reset, rows, SECRET, type TestEnv } from './_lib/helpers.ts'
+import { call, migrate, openDatabase, reset, rows, SECRET, useUp, type TestEnv } from './_lib/helpers.ts'
 import { signIn } from './_lib/signIn.ts'
 
 let db: Database
@@ -104,5 +104,13 @@ describe('/api/v1/me', () => {
     expect(response.status).toBe(405)
     expect(response.headers.get('allow')).toBe('GET, DELETE')
     expect(await rows(db, 'SELECT * FROM users')).toHaveLength(1)
+  })
+
+  it('읽기 API도 계정당 분당 300회를 넘으면 429와 Retry-After로 제한한다', async () => {
+    const { cookie, userId } = await signIn(db, 'a@example.com')
+    await useUp(db, `user:${userId}`, 'sync-read', 300)
+    const response = await call(me, env, { cookie })
+    expect(response.status).toBe(429)
+    expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0)
   })
 })

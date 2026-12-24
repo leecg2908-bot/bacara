@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { onRequest as me } from '../functions/api/v1/me.ts'
 import { deploy } from './deploy-pages.mjs'
 import { localProblems, readState, remoteProblems, root } from './release-guard.mjs'
-import { LOGIN_WALL, smoke } from './release-smoke.mjs'
+import { LOGIN_WALL, smoke, verifyIpLimit } from './release-smoke.mjs'
 
 const ids = { local: '00000000-0000-0000-0000-000000000000', preview: '5a1f0c1e-7d1b-4b53-9b56-0d6c1c2f4a01', production: '8c2e9b77-3f0a-4a0e-8a6d-6b1f3f9e2b02' }
 const database = (environment) => ({ binding: 'DB', database_name: `baccarat-scoreboard-${environment}`, database_id: ids[environment], migrations_dir: 'migrations' })
@@ -350,5 +350,35 @@ describe('동작 확인', () => {
     vi.stubEnv('CLOUDFLARE_ACCESS_CLIENT_ID', 'id')
     vi.stubEnv('CLOUDFLARE_ACCESS_CLIENT_SECRET', 'secret')
     await against(access, (problems) => expect(problems).toEqual([]))
+  })
+
+  it('CF-Connecting-IP 헤더 위조로 요청 제한을 피할 수 있는지 점검한다', async () => {
+    let count = 0
+    const makeServer = async (handler) => {
+      const server = createServer(handler)
+      await new Promise((done) => server.listen(0, '127.0.0.1', done))
+      return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() }
+    }
+
+    // 실제 접속 IP로 묶어 제한하는 정상 배포: 헤더를 바꿔도 429가 나온다.
+    const safe = await makeServer((_, response) => {
+      count += 1
+      response.writeHead(count >= 5 ? 429 : 400, { 'content-type': 'application/json' }).end('{}')
+    })
+    try {
+      expect(await verifyIpLimit(safe.url, { maxRequests: 10 })).toEqual([])
+    } finally {
+      safe.close()
+    }
+
+    // 클라이언트가 보낸 헤더를 그대로 믿어 매번 새 IP로 세는 취약한 배포: 429가 걸리지 않아 실패로 알린다.
+    const spoofable = await makeServer((_, response) => {
+      response.writeHead(400, { 'content-type': 'application/json' }).end('{}')
+    })
+    try {
+      expect(await verifyIpLimit(spoofable.url, { maxRequests: 5 })).toEqual([expect.stringContaining('CF-Connecting-IP')])
+    } finally {
+      spoofable.close()
+    }
   })
 })

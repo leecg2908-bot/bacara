@@ -11,9 +11,9 @@
 | 법률 검토 완료 | **안 됨.** 약관과 개인정보처리방침이 초안이고 이용 연령(만 21세)도 임시값 | H-06. 검토 결과를 `apps/web/src/screens/about/legal/`과 `ageRequirement.ts`에 반영 |
 | 실제 화면에서 자동 인식 확인 (`npm run gate:p3`) | **1차 선출시에서 제외 (`features.capture = false`).** 운영 기본 빌드에서는 자동 인식을 꺼 두어 `release-guard`가 막지 않는다. 2차(자동 인식) 출시 전에는 H-02, H-03 완료 후 `p0-result.md` 갱신 필요 | 2차 출시 전 H-02, H-03 |
 | 누적 3,000판 자동 기록 오류 0건 | **1차 선출시에서 제외.** 자동 인식을 켜고 출시하기 전에 충족해야 함 | 2차 출시 전 H-08. 절차는 [recognition-3000.md](recognition-3000.md) |
-| Cloudflare 계정과 D1 2개 | **없음.** `wrangler.jsonc`에 가짜 ID가 있음 | H-05 |
-| 로그인 메일 서비스 | **없음.** 지금 배포하면 로그인은 503 | H-05. 발송기를 만들고 `scripts/release-guard.mjs`의 `EMAIL_SECRET`에 비밀값 이름을 적음 |
-| 미리보기 배포와 동작 확인 | **안 됨** | 위 두 가지가 끝난 뒤 |
+| Cloudflare 계정과 D1 2개 | **계정 생성 대기.** `wrangler.jsonc`에 가짜 ID가 있음 | H-05. `wrangler d1 create` 실행 후 ID 반영 |
+| 로그인 메일 서비스 | **발송기 구현 완료(Resend).** `functions/api/v1/_lib/email.ts`와 `EMAIL_SECRET = 'RESEND_API_KEY'` 연동 완료. 실제 배포 환경 시크릿(`RESEND_API_KEY`, `EMAIL_FROM`) 등록만 남음 | H-05. Pages 환경에 `RESEND_API_KEY`, `EMAIL_FROM` 등록 |
+| 미리보기 배포와 동작 확인 | **도구 준비 완료 (`release:smoke -- --verify-ip-limit`).** 실제 Cloudflare 계정 연결 후 실행 | 위 두 가지가 끝난 뒤 |
 | 서비스명, 도메인, 출시 국가 | **미정.** 안드로이드 앱의 ID(`com.example.scoreboard`)도 임시값이다 | H-07. 앱 ID는 스토어에 올린 뒤에는 바꿀 수 없으므로 올리기 전에 정함 |
 | 안드로이드 실제 기기 확인 | **안 됨.** 에뮬레이터로만 확인함 | H-04. 절차는 [android-devices.md](android-devices.md) |
 | 안드로이드 앱 서명 | **없음.** 디버그 앱만 만든다 | 서명 키를 만들고 저장소 밖에 보관 |
@@ -35,7 +35,7 @@
 1. `npx wrangler login`으로 배포할 계정에 로그인하고 `CLOUDFLARE_ACCOUNT_ID` 환경 변수를 정한다. 이 값은 저장소에 적지 않는다.
 2. `npx wrangler d1 create baccarat-scoreboard-preview`와 `...-production`으로 D1을 두 개 만들고 `wrangler.jsonc`의 가짜 ID를 바꾼다.
 3. `npx wrangler pages project create baccarat-scoreboard --production-branch main`으로 프로젝트를 만든다.
-4. 환경마다 **서로 다른** `AUTH_SECRET`을 넣는다: `openssl rand -hex 32`로 만든 값을 `npx wrangler pages secret put AUTH_SECRET --project-name baccarat-scoreboard --env preview`에 입력한다. 운영도 새 값으로 반복한다. 비밀값은 다시 읽을 수 없어 스크립트가 같은 값인지 확인하지 못한다.
+4. 환경마다 **서로 다른** `AUTH_SECRET`과 메일 설정(`RESEND_API_KEY`, `EMAIL_FROM`)을 넣는다: `openssl rand -hex 32`로 만든 값을 `npx wrangler pages secret put AUTH_SECRET --project-name baccarat-scoreboard --env preview`에 입력하고, `RESEND_API_KEY`와 `EMAIL_FROM`도 등록한다. 운영도 새 값으로 반복한다. 비밀값은 다시 읽을 수 없어 스크립트가 같은 값인지 확인하지 못한다.
 5. 미리보기 주소는 누구나 열 수 있다. 법률 검토 전에는 Cloudflare Access로 막는다. 그러면 배포 스크립트의 동작 확인도 막히므로 Access에서 서비스 토큰을 만들어 이 주소에 Service Auth 정책으로 허용하고, `CLOUDFLARE_ACCESS_CLIENT_ID`와 `CLOUDFLARE_ACCESS_CLIENT_SECRET` 환경 변수에 넣는다. 이 값도 저장소에 적지 않는다.
 
 ## 배포 순서
@@ -44,10 +44,10 @@
 |---|---|
 | 점검만 하기 | `npm run release:check -- preview` (Cloudflare에 접속하지 않으려면 `--local` 추가) |
 | 미리보기 배포 | `npm run release:deploy -- preview` (main이 아닌 브랜치에서) |
-| 동작 확인만 다시 | `npm run release:smoke -- <주소>` |
+| 동작 확인만 다시 | `npm run release:smoke -- <주소>` (`CF-Connecting-IP` 위조 제한까지 확인하려면 `--verify-ip-limit` 추가) |
 | 운영 배포 | `npm run release:deploy -- production` (main, 커밋하지 않은 변경 없음, 사람이 확인) |
 
-미리보기를 배포한 뒤 한 번은 `cf-connecting-ip` 헤더를 넣어 요청해 보고, 요청 제한을 피할 수 없는지 확인한다.
+미리보기를 배포한 뒤 한 번은 `npm run release:smoke -- <주소> --verify-ip-limit`를 실행해 `cf-connecting-ip` 헤더 위조로 요청 제한을 피할 수 없는지 확인한다.
 
 ## 되돌리는 방법
 

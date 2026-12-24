@@ -4,7 +4,7 @@ import { onRequest as logout } from '../../../../../functions/api/v1/auth/logout
 import { onRequest as verify } from '../../../../../functions/api/v1/auth/verify.ts'
 import { generateCode } from '../../../../../functions/api/v1/_lib/crypto.ts'
 import type { Database } from '../../../../../functions/api/v1/_lib/db.ts'
-import { createEmailSender } from '../../../../../functions/api/v1/_lib/email.ts'
+import { createEmailSender, parseSenderAddress } from '../../../../../functions/api/v1/_lib/email.ts'
 import { call, migrate, openDatabase, reset, rows, SECRET, useUp, type TestEnv } from '../_lib/helpers.ts'
 import { signIn } from '../_lib/signIn.ts'
 
@@ -414,5 +414,34 @@ describe('코드 생성과 개발용 발송기', () => {
 
     await expect(sender.send({ to: EMAIL, code: '000000', expiresAt: 1 })).rejects.toThrow()
     expect(vi.mocked(globalThis.fetch).mock.calls[0]![1]).toMatchObject({ redirect: 'manual' })
+  })
+
+  it('Resend 발송기: 올바른 API 키와 발신 주소가 있을 때만 작동하며 로그인 코드를 보낸다', async () => {
+    expect(parseSenderAddress('noreply@example.com')).toBe('noreply@example.com')
+    expect(parseSenderAddress('Scoreboard <NoReply@Example.com>')).toBe('Scoreboard <noreply@example.com>')
+    for (const bad of [undefined, '', 'invalid', 'a@b.co\r\nBcc:evil@x.co', 'a@b.co,c@d.co', '"Name" <a@b.co>', '<a@b.co>']) {
+      expect(parseSenderAddress(bad), String(bad)).toBeNull()
+    }
+    expect(createEmailSender({ RESEND_API_KEY: 'short', EMAIL_FROM: 'noreply@example.com' })).toBeNull()
+    expect(createEmailSender({ RESEND_API_KEY: 're_valid_api_key_123456', EMAIL_FROM: 'bad' })).toBeNull()
+
+    vi.mocked(globalThis.fetch).mockResolvedValue(Response.json({ id: 'mail_1' }, { status: 200 }))
+    const response = await call(
+      requestCode,
+      { DB: db, AUTH_SECRET: SECRET, RESEND_API_KEY: 're_valid_api_key_123456', EMAIL_FROM: 'Scoreboard <noreply@example.com>' },
+      { method: 'POST', body: { email: EMAIL } },
+    )
+    expect(response.status).toBe(200)
+    const [target, init] = vi.mocked(globalThis.fetch).mock.calls[0]!
+    expect(target).toBe('https://api.resend.com/emails')
+    expect(init).toMatchObject({
+      method: 'POST',
+      redirect: 'manual',
+      headers: { authorization: 'Bearer re_valid_api_key_123456', 'content-type': 'application/json' },
+    })
+    const sent = JSON.parse(String(init?.body)) as { from: string; to: string[]; subject: string; text: string }
+    expect(sent.from).toBe('Scoreboard <noreply@example.com>')
+    expect(sent.to).toEqual([EMAIL])
+    expect(sent.text).toMatch(/로그인 코드: \d{6}/)
   })
 })

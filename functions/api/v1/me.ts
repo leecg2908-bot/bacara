@@ -2,11 +2,13 @@
 import { describeAccount } from './_lib/account.ts'
 import { hmac, requireSecret } from './_lib/crypto.ts'
 import { json, noContent, route } from './_lib/http.ts'
+import { enforceLimit, limits } from './_lib/rateLimit.ts'
 import { clearedCookie, requireSession } from './_lib/session.ts'
 
 export const onRequest = route({
   async GET({ request, env }) {
     const { userId, email, locale } = await requireSession(env.DB, request)
+    await enforceLimit(env.DB, requireSecret(env), `user:${userId}`, limits.syncReadPerUser)
     return json(await describeAccount(env, { id: userId, email, locale }))
   },
 

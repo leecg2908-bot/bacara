@@ -10,3 +10,8 @@ AUTH_SECRET=
 # 개발과 E2E 전용. 로그인 코드를 { "to", "code", "expiresAt" } JSON으로 POST 받을 메일함 주소.
 # 호스트가 127.0.0.1 또는 localhost일 때만 동작한다. 배포 환경에는 넣지 않는다.
 DEV_MAILBOX_URL=
+
+# 미리보기·운영 메일 발송용 (Resend). 로컬에서 DEV_MAILBOX_URL이 비어 있을 때도 시험할 수 있다.
+# 배포 환경에는 wrangler pages secret put으로 넣는다.
+RESEND_API_KEY=
+EMAIL_FROM=

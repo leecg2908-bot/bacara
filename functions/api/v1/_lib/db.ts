@@ -15,4 +15,6 @@ export interface Env {
   DB: Database
   AUTH_SECRET?: string
   DEV_MAILBOX_URL?: string
+  RESEND_API_KEY?: string
+  EMAIL_FROM?: string
 }
