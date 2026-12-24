@@ -33,6 +33,8 @@ export async function readState() {
   return {
     branch: capture('git', ['branch', '--show-current']).trim(),
     dirty: capture('git', ['status', '--porcelain']).trim() !== '',
+    // 이 폴더의 파일은 .DS_Store만 빼고 모두 배포된다. .gitignore에 걸린 녹화는 git status에 나오지 않는다.
+    strayFiles: capture('git', ['ls-files', '--others', '--exclude=.DS_Store', '-z', 'apps/web/public']).split('\0').filter(Boolean),
     config,
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
     emailSecret: EMAIL_SECRET,
@@ -66,6 +68,7 @@ export function localProblems(target, state) {
     need(branch, '브랜치에서 배포해야 합니다.')
     need(branch !== PRODUCTION_BRANCH, `${PRODUCTION_BRANCH} 브랜치에서 배포하면 운영에 올라갑니다. 다른 브랜치에서 미리보기를 배포하세요.`)
   }
+  need(state.strayFiles.length === 0, `git에 없는 파일이 함께 배포됩니다. 지우거나 커밋하세요: ${state.strayFiles.join(', ')}`)
   need(/^[0-9a-f]{32}$/.test(state.accountId ?? ''), 'CLOUDFLARE_ACCOUNT_ID 환경 변수에 배포할 계정의 ID를 넣으세요.')
 
   const [preview, production] = ['preview', 'production'].map((name) => databaseOf(config, name)?.database_id)
@@ -115,7 +118,7 @@ export function assertReady(target, problems) {
   if (problems.length > 0) throw new Error(`${target}에 배포할 수 없습니다.\n${problems.map((problem) => `- ${problem}`).join('\n')}`)
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   const [target, option] = process.argv.slice(2)
   try {
     const state = await readState()

@@ -100,7 +100,7 @@ it('계정 기능이 꺼진 앱에서는 안내 링크의 이름에 계정을 �
 
 describe('자동 인식', () => {
   const sections = () => screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
-  afterEach(() => void Object.assign(features, { capture: true }))
+  beforeEach(() => void Object.assign(features, { capture: true }))
 
   it('입력과 데이터 사이에 둔다', () => {
     show()

@@ -1,8 +1,13 @@
+import { execFile, execFileSync } from 'node:child_process'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { describe, expect, it } from 'vitest'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { onRequest as me } from '../functions/api/v1/me.ts'
 import { deploy } from './deploy-pages.mjs'
-import { localProblems, readState, remoteProblems } from './release-guard.mjs'
-import { smoke } from './release-smoke.mjs'
+import { localProblems, readState, remoteProblems, root } from './release-guard.mjs'
+import { LOGIN_WALL, smoke } from './release-smoke.mjs'
 
 const ids = { local: '00000000-0000-0000-0000-000000000000', preview: '5a1f0c1e-7d1b-4b53-9b56-0d6c1c2f4a01', production: '8c2e9b77-3f0a-4a0e-8a6d-6b1f3f9e2b02' }
 const database = (environment) => ({ binding: 'DB', database_name: `baccarat-scoreboard-${environment}`, database_id: ids[environment], migrations_dir: 'migrations' })
@@ -24,6 +29,7 @@ const ready = (change = {}) => ({
   legal: { ko: { terms: text, privacy: text }, en: { terms: text, privacy: text }, 'zh-Hans': { terms: text, privacy: text } },
   features: { capture: true },
   captureGate: [],
+  strayFiles: [],
   ...change,
 })
 const preview = (change = {}) => ready({ branch: 'worktree-phase-6-release', ...change })
@@ -96,12 +102,74 @@ describe('사전 점검: 이 컴퓨터에서 알 수 있는 것', () => {
     expect(localProblems('preview', preview({ captureGate }))).toEqual([])
   })
 
-  it('지금 저장소의 상태: 운영과 미리보기 모두 배포할 수 없다', async () => {
-    const state = await readState()
-    expect(Object.keys(state.legal)).toEqual(['ko', 'en', 'zh-Hans'])
-    const production = localProblems('production', state).join('\n')
+  it('git에 없는 파일이 배포되는 폴더에 있으면 어디에도 배포하지 않는다', () => {
+    const strayFiles = ['apps/web/public/녹화.mp4']
+    expect(localProblems('production', ready({ strayFiles }))).toEqual([expect.stringContaining('녹화.mp4')])
+    expect(localProblems('preview', preview({ strayFiles }))).toEqual([expect.stringContaining('녹화.mp4')])
+  })
+
+  it('준비한 것이 없으면 빠진 것을 모두 알린다', () => {
+    const draft = { status: 'draft', effectiveDate: null }
+    const documents = { terms: draft, privacy: draft }
+    const env = Object.fromEntries(['preview', 'production'].map((name) => [name, { d1_databases: [{ ...database(name), database_id: ids.local }] }]))
+    const change = { config: config({ env }), emailSecret: null, age: { minimum: 21, status: 'provisional' }, legal: { ko: documents, en: documents, 'zh-Hans': documents }, captureGate: ['pc_capture: pending'] }
+    const production = localProblems('production', ready(change)).join('\n')
     for (const word of ['연령', '이용약관', '개인정보처리방침', '메일', 'D1', '자동 인식']) expect(production).toContain(word)
-    expect(localProblems('preview', state).join('\n')).toContain('D1')
+    expect(localProblems('preview', preview(change))).toEqual([expect.stringContaining('D1')])
+  })
+
+  it('저장소에서 점검할 값을 읽는다. 준비하면서 바뀌는 값은 정해 두지 않는다', async () => {
+    const document = { status: expect.stringMatching(/^(draft|reviewed)$/) }
+    const documents = { terms: document, privacy: document }
+    const environment = { d1_databases: [{ binding: 'DB' }] }
+    await expect(readState()).resolves.toMatchObject({
+      config: { name: 'baccarat-scoreboard', env: { preview: environment, production: environment } },
+      age: { status: expect.stringMatching(/^(provisional|confirmed)$/) },
+      legal: { ko: documents, en: documents, 'zh-Hans': documents },
+      features: { capture: expect.any(Boolean) },
+      captureGate: expect.any(Array),
+      strayFiles: expect.any(Array),
+    })
+  })
+})
+
+describe('명령으로 부른 점검', { timeout: 60_000 }, () => {
+  const folder = mkdtempSync(join(tmpdir(), 'release-guard-'))
+  const repository = join(folder, 'repository')
+  const site = join(repository, 'apps/web/public')
+  beforeAll(() => {
+    mkdirSync(site, { recursive: true })
+    cpSync(join(root, 'apps/web/public/_headers'), join(site, '_headers'))
+    cpSync(import.meta.dirname, join(repository, 'scripts'), { recursive: true })
+    symlinkSync(join(root, 'node_modules'), join(repository, 'node_modules'))
+    symlinkSync(repository, join(folder, 'link'))
+  })
+  afterAll(() => rmSync(folder, { recursive: true, force: true }))
+  const run = (path, args = []) =>
+    new Promise((done) =>
+      execFile(process.execPath, [join(folder, path), ...args], { env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32) } }, (error, stdout, stderr) => done({ status: error ? error.code : 0, output: stdout + stderr })),
+    )
+
+  it.each(['release-guard', 'deploy-pages', 'release-smoke', 'check-p0-gate', 'android-check', 'android-assets'])('%s를 링크가 든 경로로 불러도 건너뛰지 않는다', async (name) => {
+    // 아직 빈 저장소라서 하는 일이 있으면 실패해야 한다.
+    const { status, output } = await run(`link/scripts/${name}.mjs`)
+    expect(output).not.toBe('')
+    expect(status).toBe(1)
+  })
+
+  it('준비를 마친 저장소는 통과하고, .gitignore에 걸린 녹화를 배포되는 폴더에 두면 막는다', async () => {
+    for (const path of ['docs', 'apps/web/src']) symlinkSync(join(root, path), join(repository, path))
+    cpSync(join(root, '.gitignore'), join(repository, '.gitignore'))
+    writeFileSync(join(repository, 'wrangler.jsonc'), JSON.stringify(config()))
+    execFileSync('git', ['init', '-q', '-b', 'feature'], { cwd: repository })
+    execFileSync('git', ['add', 'apps/web/public'], { cwd: repository })
+    // 맥이 만드는 이 파일은 wrangler가 올리지 않는다.
+    writeFileSync(join(site, '.DS_Store'), '')
+    const guard = () => run('repository/scripts/release-guard.mjs', ['preview', '--local'])
+    expect(await guard()).toEqual({ status: 0, output: 'preview 사전 점검을 통과했습니다.\n' })
+
+    writeFileSync(join(site, '녹화.mp4'), '')
+    expect(await guard()).toEqual({ status: 1, output: expect.stringContaining('녹화.mp4') })
   })
 })
 
@@ -192,6 +260,13 @@ describe('배포 순서', () => {
     }
   })
 
+  it('동작 확인에 실패하면 되돌리라고 하고, 로그인 화면에 막혀 확인하지 못했으면 그렇게만 알린다', async () => {
+    await expect(deploy('preview', tools({ smoke: ['health가 500'] }).options)).rejects.toThrow(/되돌리세요[^]*health가 500/)
+    const { message } = await deploy('preview', tools({ smoke: [LOGIN_WALL] }).options).catch((error) => error)
+    expect(message).toContain(LOGIN_WALL)
+    expect(message).not.toContain('되돌리세요')
+  })
+
   it('운영은 사람이 확인하지 않으면 아무것도 바꾸지 않는다', async () => {
     const secrets = { 'pages secret': 'The "production" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted' }
     const refused = tools({ state: ready(), wrangler: secrets })
@@ -204,35 +279,76 @@ describe('배포 순서', () => {
 })
 
 describe('동작 확인', () => {
-  async function against(change, look) {
-    const page = { status: 200, headers: { 'content-security-policy': "default-src 'none'", 'x-content-type-options': 'nosniff' }, body: '<div id="root"></div>' }
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
+  })
+  const policy = readFileSync(join(root, 'apps/web/public/_headers'), 'utf8').match(/Content-Security-Policy: (.+)/)[1]
+  const files = '<script type="module" crossorigin src="/assets/index-1.js"></script><link rel="stylesheet" crossorigin href="/assets/index-1.css">'
+  const page = ({ csp = policy, head = files } = {}) => ({
+    status: 200,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': csp, 'x-content-type-options': 'nosniff' },
+    body: `<!doctype html>${head}<div id="root"></div>`,
+  })
+  const file = (type) => ({ status: 200, headers: { 'content-type': type } })
+
+  /** answer가 답하지 않은 요청에는 정상 배포처럼 답한다. */
+  async function against(answer, look, options = { attempts: 1 }) {
     const answers = {
-      'GET /': page,
-      'GET /shoes': page,
+      'GET /': page(),
+      'GET /shoes': page(),
+      'GET /assets/index-1.js': file('application/javascript'),
+      'GET /assets/index-1.css': file('text/css; charset=utf-8'),
       'GET /api/v1/health': { status: 200, body: '{"status":"ok"}' },
       'GET /api/v1/me': { status: 401, body: '{}' },
       'GET /api/v1/shoes': { status: 401, body: '{}' },
       'POST /api/v1/auth/code': { status: 403, body: '{}' },
-      ...change,
     }
-    const server = createServer((request, response) => {
-      const answer = answers[`${request.method} ${request.url}`] ?? { status: 404 }
-      response.writeHead(answer.status, answer.headers).end(answer.body)
+    const server = createServer(async (request, response) => {
+      const key = `${request.method} ${request.url}`
+      const { status, headers, body } = (await answer(key, request)) ?? answers[key] ?? { status: 404 }
+      response.writeHead(status, headers).end(body)
     })
     await new Promise((done) => server.listen(0, '127.0.0.1', done))
     try {
-      look(await smoke(`http://127.0.0.1:${server.address().port}`, { attempts: 1 }))
+      look(await smoke(`http://127.0.0.1:${server.address().port}`, options))
     } finally {
       server.close()
     }
   }
 
-  it('모두 정상이면 문제가 없다', () => against({}, (problems) => expect(problems).toEqual([])))
+  it('모두 정상이면 문제가 없다', () => against(() => {}, (problems) => expect(problems).toEqual([])))
   it.each([
-    ['/', { 'GET /': { status: 200, body: '<div id="root"></div>' } }],
-    ['/shoes', { 'GET /shoes': { status: 404 } }],
-    ['/api/v1/health', { 'GET /api/v1/health': { status: 200, body: '<!doctype html>' } }],
-    ['/api/v1/me', { 'GET /api/v1/me': { status: 200, body: '{}' } }],
-    ['/api/v1/auth/code', { 'POST /api/v1/auth/code': { status: 200, body: '{}' } }],
-  ])('%s 문제를 알린다', (path, change) => against(change, (problems) => expect(problems).toEqual([expect.stringContaining(path)])))
+    ['/', '보안 헤더 없음', { 'GET /': { ...page(), headers: {} } }],
+    ['/', '앱의 코드를 막는 정책', { 'GET /': page({ csp: "default-src 'none'; frame-ancestors 'none'" }) }],
+    ['/', '아무 코드나 허용하는 정책', { 'GET /': page({ csp: `${policy}; script-src-elem *` }) }],
+    // Cloudflare Pages는 없는 파일에 index.html을 200으로 준다.
+    ['/', 'js 대신 온 화면', { 'GET /assets/index-1.js': page() }],
+    ['/', '없는 css', { 'GET /assets/index-1.css': { status: 404 } }],
+    ['/', 'js를 부르지 않는 화면', { 'GET /': page({ head: '' }) }],
+    ['/shoes', '없는 화면', { 'GET /shoes': { status: 404 } }],
+    ['/api/v1/health', 'API 대신 온 화면', { 'GET /api/v1/health': page() }],
+    ['/api/v1/me', '로그인하지 않아도 열림', { 'GET /api/v1/me': { status: 200, body: '{}' } }],
+    ['/api/v1/auth/code', '다른 사이트의 요청을 받음', { 'POST /api/v1/auth/code': { status: 200, body: '{}' } }],
+  ])('%s 문제를 알린다 (%s)', (path, _, change) => against((key) => change[key], (problems) => expect(problems).toEqual([expect.stringContaining(`${path}:`)])))
+
+  it('DB를 연결하지 않은 배포를 알린다', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    // 진짜 API로 확인한다. 쿠키의 이름이나 모양이 바뀌면 DB를 찾아보기 전에 401이 나온다.
+    const withoutDatabase = async (key, { headers }) => {
+      if (key !== 'GET /api/v1/me') return undefined
+      const response = await me({ request: new Request('http://localhost/api/v1/me', { headers }), env: {}, params: {} })
+      return { status: response.status, body: await response.text() }
+    }
+    await against(withoutDatabase, (problems) => expect(problems).toEqual([expect.stringContaining('/api/v1/me: ')]))
+  })
+
+  it('Cloudflare Access에 막히면 다시 시도하지 않고 확인하지 못했다고 알린다. 서비스 토큰이 있으면 확인한다', async () => {
+    const wall = { status: 302, headers: { location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login/x' } }
+    const access = (_, { headers }) => (headers['cf-access-client-id'] === 'id' && headers['cf-access-client-secret'] === 'secret' ? undefined : wall)
+    await against(access, (problems) => expect(problems).toEqual([LOGIN_WALL]), {})
+    vi.stubEnv('CLOUDFLARE_ACCESS_CLIENT_ID', 'id')
+    vi.stubEnv('CLOUDFLARE_ACCESS_CLIENT_SECRET', 'secret')
+    await against(access, (problems) => expect(problems).toEqual([]))
+  })
 })

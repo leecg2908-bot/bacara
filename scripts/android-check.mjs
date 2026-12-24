@@ -14,7 +14,7 @@ export function missingTools(root, env) {
   return missing
 }
 
-if (import.meta.filename === process.argv[1]) {
+if (import.meta.main) {
   const root = join(import.meta.dirname, '..')
   const missing = missingTools(root, process.env)
   if (missing.length > 0) {

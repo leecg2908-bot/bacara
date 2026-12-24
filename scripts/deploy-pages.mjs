@@ -7,9 +7,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
-import { pathToFileURL } from 'node:url'
 import { assertReady, localProblems, PRODUCTION_BRANCH, readState, remoteProblems, root, wrangler } from './release-guard.mjs'
-import { smoke } from './release-smoke.mjs'
+import { LOGIN_WALL, smoke } from './release-smoke.mjs'
 
 function runNpm(script) {
   const { status } = spawnSync('npm', ['run', '--silent', script], { cwd: root, stdio: 'inherit' })
@@ -69,13 +68,14 @@ export async function deploy(target, options = {}) {
 
   tools.log(`5/5 동작 확인: ${deployment.url}`)
   const problems = await tools.smoke(deployment.url)
+  if (problems.includes(LOGIN_WALL)) throw new Error(`배포는 됐습니다. ${LOGIN_WALL}`)
   if (problems.length > 0) {
     throw new Error(`배포는 됐지만 동작 확인에 실패했습니다. Cloudflare Pages의 이전 배포로 되돌리세요 (docs/validation/release-checklist.md).\n${problems.map((problem) => `- ${problem}`).join('\n')}`)
   }
   return deployment.url
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   try {
     console.log(`배포를 마쳤습니다: ${await deploy(process.argv[2])}`)
   } catch (error) {

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 
 const script = join(import.meta.dirname, 'check-architecture.mjs')
+const dependencies = (...names) => JSON.stringify({ dependencies: Object.fromEntries(names.map((name) => [name, '*'])) })
 const folders = []
 afterAll(() => folders.forEach((folder) => rmSync(folder, { recursive: true, force: true })))
 
@@ -36,6 +37,7 @@ describe.concurrent('check-architecture', () => {
       "export const text = 'Date.now() fetch() Math.random()' // new Date()",
     ].join('\n'))
     write('packages/vision/src/a.ts', "import type { ok } from '@scoreboard/core'\nexport type A = typeof ok\n")
+    write('apps/web/package.json', dependencies('react', '@scoreboard/vision'))
     write('apps/web/src/a.tsx', [
       "import { useState } from 'react'",
       "import '@scoreboard/vision'",
@@ -71,6 +73,9 @@ describe.concurrent('check-architecture', () => {
     ['DOM', 'export const a = () => document.title'],
     ['DOM 타입', 'export type A = HTMLCanvasElement'],
     ['reference 지시문', '/// <reference lib="dom" />\nexport const a = 1'],
+    ['같은 파일에 declare로 적은 전역', "declare const fetch: (url: string) => unknown\nexport const a = () => fetch('/x')"],
+    ['declare global에 적은 전역', 'declare global { var performance: { now(): number } }\nexport const a = () => performance.now()'],
+    ['현재 시각을 적는 Intl', "export const a = () => new Intl.DateTimeFormat('ko').format()"],
   ])('core 위반: %s', async (_, source, extension = 'ts') => {
       const { write, run } = project()
     write(`packages/core/src/bad.${extension}`, source)
@@ -93,14 +98,46 @@ describe.concurrent('check-architecture', () => {
     ['functions/bad.ts', "import '../packages/vision/src/index.ts'"],
   ])('%s 위반: %s', async (path, source) => {
       const { write, run } = project()
+    // 의존성에 적어도 쓸 수 없는 것들이다.
+    write('apps/web/package.json', dependencies('wrangler'))
+    write('package.json', dependencies('react', '@scoreboard/vision'))
     write(path, source)
     const { status, output } = await run()
     expect(status).toBe(1)
     expect(output).toContain(`${path}:1`)
   })
 
-  it('functions는 core와 외부 패키지를 쓸 수 있다', async () => {
+  it('배포되는 코드는 개발할 때만 쓰는 패키지를 가져올 수 없다', async () => {
+    const { write, run } = project()
+    write('package.json', JSON.stringify({ devDependencies: { 'axe-core': '*' } }))
+    write('apps/web/package.json', JSON.stringify({ devDependencies: { 'axe-core': '*' } }))
+    write('apps/web/src/a.ts', "import 'axe-core'")
+    write('functions/a.ts', "import 'axe-core'")
+    const { status, output } = await run()
+    expect(status).toBe(1)
+    expect(output).toContain('apps/web/src/a.ts:1')
+    expect(output).toContain('functions/a.ts:1')
+  })
+
+  it('안드로이드의 빌드 결과와 복사한 웹은 검사하지 않는다', async () => {
+    const { write, run } = project()
+    for (const path of ['app/build/a.js', 'build/a.js', '.gradle/a.js', 'app/src/main/assets/public/a.js']) write(`apps/android/${path}`, "import '@scoreboard/core'")
+    expect(await run()).toMatchObject({ status: 0 })
+  })
+
+  it('빌드 결과와 이름이 같은 소스 폴더는 검사한다', async () => {
+    const { write, run } = project()
+    write('packages/core/src/build/a.ts', 'export const a = Date.now()')
+    write('apps/web/src/assets/a.ts', 'export type A = D1Database')
+    const { status, output } = await run()
+    expect(status).toBe(1)
+    expect(output).toContain('packages/core/src/build/a.ts:1')
+    expect(output).toContain('apps/web/src/assets/a.ts:1')
+  })
+
+  it('functions는 core와 의존성에 적은 외부 패키지를 쓸 수 있다', async () => {
       const { write, run } = project()
+    write('package.json', dependencies('some-library'))
     write('functions/a.ts', "import '@scoreboard/core'\nimport 'some-library'\nexport const a = Date.now()\n")
     expect(await run()).toMatchObject({ status: 0 })
   })

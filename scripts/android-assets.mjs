@@ -47,7 +47,7 @@ export function copyAssets(root) {
   writeFileSync(join(assets, 'capacitor.plugins.json'), '[]')
 }
 
-if (import.meta.filename === process.argv[1]) {
+if (import.meta.main) {
   try {
     copyAssets(join(import.meta.dirname, '..'))
     console.log('apps/web/dist를 apps/android에 넣었다.')

@@ -36,7 +36,7 @@
 2. `npx wrangler d1 create baccarat-scoreboard-preview`와 `...-production`으로 D1을 두 개 만들고 `wrangler.jsonc`의 가짜 ID를 바꾼다.
 3. `npx wrangler pages project create baccarat-scoreboard --production-branch main`으로 프로젝트를 만든다.
 4. 환경마다 **서로 다른** `AUTH_SECRET`을 넣는다: `openssl rand -hex 32`로 만든 값을 `npx wrangler pages secret put AUTH_SECRET --project-name baccarat-scoreboard --env preview`에 입력한다. 운영도 새 값으로 반복한다. 비밀값은 다시 읽을 수 없어 스크립트가 같은 값인지 확인하지 못한다.
-5. 미리보기 주소는 누구나 열 수 있다. 법률 검토 전에는 Cloudflare Access로 막는다.
+5. 미리보기 주소는 누구나 열 수 있다. 법률 검토 전에는 Cloudflare Access로 막는다. 그러면 배포 스크립트의 동작 확인도 막히므로 Access에서 서비스 토큰을 만들어 이 주소에 Service Auth 정책으로 허용하고, `CLOUDFLARE_ACCESS_CLIENT_ID`와 `CLOUDFLARE_ACCESS_CLIENT_SECRET` 환경 변수에 넣는다. 이 값도 저장소에 적지 않는다.
 
 ## 배포 순서
 
@@ -56,7 +56,7 @@
 | 화면이나 API가 잘못됨 | Cloudflare 대시보드 → Pages → 프로젝트 → Deployments에서 이전 운영 배포의 "Rollback". DB는 바뀌지 않는다 |
 | DB 변경이 잘못됨 | 배포된 마이그레이션 파일은 고치지 않는다. 바로잡는 새 파일을 추가한다. 데이터가 망가졌으면 D1 Time Travel(`wrangler d1 time-travel restore`)로 되돌린다. 그 뒤에 저장된 기록은 서버에서 사라지지만 기기에는 남는다 |
 | 비밀값이 새어 나감 | `AUTH_SECRET`을 바꾼다. 진행 중이던 로그인 코드는 못 쓰게 된다. 로그인된 세션은 이 값을 쓰지 않으므로 `sessions` 표도 비운다 |
-| 오래된 화면이 계속 보임 | 서비스 워커가 새 버전을 받으면 바뀐다. 되돌린 배포도 새 버전으로 받는다 |
+| 오래된 화면이 계속 보임 | 앱을 열면 뒤에서 새 버전을 받는다. "새 버전 적용"을 누르거나 앱의 탭을 모두 닫았다가 다시 열면 바뀐다. 되돌린 배포와 `_headers`만 바꾼 배포도 새 버전으로 받는다 |
 
 ## 남은 위험
 

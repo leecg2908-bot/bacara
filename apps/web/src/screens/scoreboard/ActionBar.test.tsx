@@ -3,6 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
+import { features } from '../../features.ts'
 import { FloatingContext } from '../../floating/FloatingContext.ts'
 import { ToastProvider } from '../../layout/Toast.tsx'
 import { fakeServices, shoeOf } from '../../testing/fakeServices.ts'
@@ -28,6 +29,8 @@ function open(options: Parameters<typeof fakeServices>[0] = {}, isOpen = false) 
 const button = (name: string) => screen.queryByRole<HTMLButtonElement>('button', { name })
 
 describe('자동 인식 시작', () => {
+  beforeEach(() => void Object.assign(features, { capture: true }))
+
   it('누르면 화면 연결로 간다', async () => {
     const { user } = open()
     await user.click(button('자동 인식 시작')!)

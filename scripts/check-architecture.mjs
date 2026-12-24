@@ -8,8 +8,10 @@ const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..'))
 
 const sourcePattern = /\.[cm]?[jt]sx?$/
 const testPattern = /\.(test|spec|verify)(\.[cm]?[jt]sx?)?$/
-// assets는 안드로이드 프로젝트에 복사되는 웹 빌드 결과다.
-const skippedDirectories = new Set(['node_modules', 'dist', 'build', 'coverage', 'assets', '.wrangler', '.gradle'])
+/** 어디에 있든 .gitignore에 걸리는 폴더 */
+const skippedNames = new Set(['node_modules', 'dist', 'coverage', '.wrangler'])
+/** 안드로이드의 빌드 결과와 복사한 웹. 다른 곳에 있는 같은 이름의 폴더는 소스다. */
+const skippedPaths = new Set(['.gradle', 'build', 'app/build', 'app/src/main/assets'].map((path) => join(root, 'apps/android', path)))
 
 const reactPackage = /^(react($|-)|@react|scheduler$|@types\/react)/
 const cloudflarePackage = /^(wrangler$|miniflare$|@cloudflare\/)/
@@ -23,6 +25,15 @@ const domGlobals = new Set([
 const domGlobalPattern = /^(HTML|SVG)\w*Element$/
 const networkGlobals = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'WebTransport', 'EventSource', 'RTCPeerConnection'])
 
+function readManifest(home) {
+  const path = join(root, home, 'package.json')
+  return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {}
+}
+/** 배포되는 코드는 dependencies에 적은 것만 쓴다. 라이선스 검사가 나머지는 개발 도구로 보고 느슨하게 본다. */
+const deployed = (home) => Object.keys(readManifest(home).dependencies ?? {})
+const webPackages = deployed('apps/web')
+const functionsPackages = deployed('.')
+
 const layers = [
   {
     name: 'core',
@@ -34,7 +45,8 @@ const layers = [
     noJsx: true,
     forbidsGlobal: (name) =>
       domGlobals.has(name) || domGlobalPattern.test(name) || networkGlobals.has(name) ||
-      ['performance', 'crypto', 'Temporal', 'process'].includes(name),
+      // Intl.DateTimeFormat은 인자 없이 부르면 현재 시각을 적는다.
+      ['performance', 'crypto', 'Temporal', 'Intl', 'process'].includes(name),
     pureTime: true,
   },
   {
@@ -49,7 +61,7 @@ const layers = [
     name: 'web',
     home: 'apps/web',
     scan: 'apps/web/src',
-    allowsPackage: (name) => !cloudflarePackage.test(name),
+    allowsPackage: (name) => webPackages.includes(name) && !cloudflarePackage.test(name),
     forbidsGlobal: (name) => name === 'D1Database',
   },
   {
@@ -63,7 +75,7 @@ const layers = [
     home: 'functions',
     scan: 'functions',
     allowsPackage: (name) =>
-      name === '@scoreboard/core' || (!name.startsWith('@scoreboard/') && !reactPackage.test(name)),
+      name === '@scoreboard/core' || (functionsPackages.includes(name) && !name.startsWith('@scoreboard/') && !reactPackage.test(name)),
     noJsx: true,
   },
 ]
@@ -72,7 +84,7 @@ function sourceFiles(directory) {
   if (!existsSync(directory)) return []
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name)
-    if (entry.isDirectory()) return skippedDirectories.has(entry.name) ? [] : sourceFiles(path)
+    if (entry.isDirectory()) return skippedNames.has(entry.name) || skippedPaths.has(path) ? [] : sourceFiles(path)
     return sourcePattern.test(entry.name) && !testPattern.test(entry.name) ? [path] : []
   })
 }
@@ -119,13 +131,16 @@ function isMemberName(node) {
   )
 }
 
-/** 이 파일에서 선언하지 않은 이름, 곧 실행 환경의 전역을 가리키는지 */
+/** declare는 새로 만들지 않고 이미 있는 전역의 타입만 적는다. */
+const isDeclare = (node) => node.modifiers?.some(({ kind }) => kind === ts.SyntaxKind.DeclareKeyword)
+
+/** 이 파일에서 만들지 않은 이름, 곧 실행 환경의 전역을 가리키는지 */
 function isGlobalReference(checker, sourceFile, node) {
   if (isMemberName(node)) return false
   const symbol = ts.isShorthandPropertyAssignment(node.parent)
     ? checker.getShorthandAssignmentValueSymbol(node.parent)
     : checker.getSymbolAtLocation(node)
-  return !symbol?.declarations?.some((declaration) => declaration.getSourceFile() === sourceFile)
+  return !symbol?.declarations?.some((declaration) => declaration.getSourceFile() === sourceFile && !ts.findAncestor(declaration, isDeclare))
 }
 
 /** Date와 Math는 일부만 허용한다. 별칭이나 구조 분해로 빠져나가지 못하게 나머지 사용은 모두 막는다. */
@@ -184,9 +199,7 @@ function checkFile(layer, checker, sourceFile, report) {
 
 /** core와 vision은 package.json에도 다른 의존성을 적지 않는다. */
 function checkManifest(layer, violations) {
-  const path = join(root, layer.home, 'package.json')
-  if (!existsSync(path)) return
-  const manifest = JSON.parse(readFileSync(path, 'utf8'))
+  const manifest = readManifest(layer.home)
   for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
     for (const name of Object.keys(manifest[field] ?? {})) {
       if (!layer.allowsPackage(name)) violations.push(`${layer.home}/package.json (${layer.name}) ${field}의 ${name}: 허용되지 않는 의존성이다`)

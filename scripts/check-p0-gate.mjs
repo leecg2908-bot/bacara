@@ -2,7 +2,6 @@
 // 사용법: node scripts/check-p0-gate.mjs
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 
 const FILE = 'docs/validation/p0-result.md'
 const REQUIRED = {
@@ -21,7 +20,7 @@ export function gateProblems(text) {
   })
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   const problems = gateProblems(readFileSync(join(import.meta.dirname, '..', FILE), 'utf8'))
   if (problems.length > 0) {
     console.error(`P3를 시작할 수 없습니다. ${FILE}의 "사람이 할 일"을 마친 뒤 값을 바꾸세요.\n${problems.map((problem) => `- ${problem}`).join('\n')}`)

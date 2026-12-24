@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { App } from '../../apps/web/src/App.tsx'
 import { ServicesContext } from '../../apps/web/src/app/ServicesContext.ts'
+import { features } from '../../apps/web/src/features.ts'
 import { createServices } from '../../apps/web/src/state/createServices.ts'
 import { createFakeChannels, createFakeLocks } from '../../apps/web/src/state/testing/fakes.ts'
 import { shoeOf } from '../../apps/web/src/testing/fakeServices.ts'
@@ -21,6 +22,7 @@ const disposers: (() => void)[] = []
 // jsdom에는 scrollTo가 없다.
 window.scrollTo = () => {}
 beforeEach(() => Object.defineProperty(navigator, 'vibrate', { value: () => true, configurable: true }))
+beforeEach(() => void Object.assign(features, { capture: true }))
 afterEach(() => {
   cleanup()
   for (const dispose of disposers.splice(0)) dispose()

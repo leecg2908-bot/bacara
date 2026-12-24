@@ -10,6 +10,7 @@ import { parse } from 'yaml'
 import { App } from '../../apps/web/src/App.tsx'
 import { ServicesContext } from '../../apps/web/src/app/ServicesContext.ts'
 import { boardOf, createFakeScreen } from '../../apps/web/src/capture/testing/fakeScreen.ts'
+import { features } from '../../apps/web/src/features.ts'
 import { createServices } from '../../apps/web/src/state/createServices.ts'
 import { createFakeChannels, createFakeLocks } from '../../apps/web/src/state/testing/fakes.ts'
 import { fakeServices, type FakeAndroid } from '../../apps/web/src/testing/fakeServices.ts'
@@ -19,6 +20,7 @@ const running: { dispose(): void }[] = []
 
 export function useCaptureApp() {
   beforeEach(() => {
+    Object.assign(features, { capture: true })
     // jsdom에는 이 둘이 없다.
     window.scrollTo = () => {}
     window.focus = () => {}
