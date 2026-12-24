@@ -29,8 +29,11 @@ const pageState = () => window.history.state as PageState | null
 
 export function navigate(to: string, { replace = false } = {}): void {
   const { history, location } = window
-  if (replace || to === location.pathname + location.search) history.replaceState(history.state, '', to)
-  else {
+  if (replace || to === location.pathname + location.search) {
+    const isSameScreen = new URL(to, location.href).pathname === location.pathname
+    // 보던 자리는 앞 화면의 것이라 다른 화면에 물려주지 않는다.
+    history.replaceState(isSameScreen ? history.state : { fromApp: pageState()?.fromApp }, '', to)
+  } else {
     history.replaceState({ ...pageState(), scroll: window.scrollY } satisfies PageState, '')
     history.pushState({ fromApp: true } satisfies PageState, '', to)
   }

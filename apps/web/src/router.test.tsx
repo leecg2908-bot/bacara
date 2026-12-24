@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { goBack, Link, matchRoute, navigate, useLocation } from './router.tsx'
+import { goBack, Link, matchRoute, navigate, savedScroll, useLocation } from './router.tsx'
 
 afterEach(cleanup)
 beforeEach(() => window.history.replaceState(null, '', '/'))
@@ -55,6 +55,15 @@ describe('이동', () => {
     render(<Where />)
     act(() => goBack())
     expect(where()).toBe('/')
+  })
+
+  it('방문 기록을 쌓지 않고 다른 화면으로 바꾸면 앞 화면에서 보던 자리를 물려주지 않는다', () => {
+    window.history.replaceState({ fromApp: true, scroll: 300 }, '', '/about')
+    navigate('/about?from=2026-01-01', { replace: true })
+    expect(savedScroll()).toBe(300)
+    navigate('/terms', { replace: true })
+    expect(savedScroll()).toBe(0)
+    expect(window.history.state).toEqual({ fromApp: true })
   })
 
   it('앱 안에서 이동했으면 이전 화면으로 돌아간다', async () => {
