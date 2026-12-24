@@ -52,6 +52,8 @@ function openBrowser() {
 
   return {
     serve: (files: Files) => void (site = files),
+    cacheNames: () => [...stores.keys()],
+    dropCache: (name: string) => stores.delete(name),
     /** 새 버전을 받아 둔다. served는 그때 서버에 있는 파일이다. */
     async install(release: Files, served = release): Promise<Worker> {
       site = served
@@ -117,13 +119,26 @@ describe('배포가 퍼지는 사이 없는 파일 대신 온 index.html', () =>
   it('앱 파일로 저장하지 않는다. 쓰던 버전을 그대로 쓰고 서버가 정상이 되면 다시 받는다', async () => {
     const browser = openBrowser()
     await browser.activate(await browser.install(release('1')))
+    const before = browser.cacheNames()
     const early = release('2')
     delete early['assets/Settings-2.js']
     await expect(browser.install(release('2'), early)).rejects.toThrow('/assets/Settings-2.js')
+    // 실패한 설치는 반쯤 채운 캐시를 남기지 않는다.
+    expect(browser.cacheNames()).toEqual(before)
     expect(await browser.open('/assets/Settings-1.js')).toBe('설정 1')
 
     await browser.activate(await browser.install(release('2')))
     expect(await browser.open('/assets/Settings-2.js')).toBe('설정 2')
+  })
+
+  it('대기하는 동안 자기 캐시가 지워진 뒤 켜져도 남아 있던 다른 캐시를 잘못 지우지 않는다', async () => {
+    const browser = openBrowser()
+    await browser.activate(await browser.install(release('1')))
+    const second = await browser.install(release('2'))
+    const secondCache = browser.cacheNames().find((name) => name.startsWith('app-') && name !== browser.cacheNames()[0])!
+    browser.dropCache(secondCache)
+    await browser.activate(second)
+    expect(browser.cacheNames().filter((name) => name.startsWith('app-'))).toHaveLength(1)
   })
 
   it('글꼴로 저장하지 않는다', async () => {

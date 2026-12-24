@@ -44,6 +44,28 @@ describe('writerLock', () => {
     expect(timer.size).toBe(0)
   })
 
+  it('권한을 넘겨주는 도중에 다시 claim해도 상대 탭의 저장을 강탈하지 않고 정식으로 되찾는다', async () => {
+    const { make } = setup()
+    const first = make()
+    const second = make()
+    await first.start()
+    await second.start()
+    let finishFirst = () => {}
+    let secondAsked = false
+    first.setBeforeRelease(() => new Promise<void>((resolve) => (finishFirst = resolve)))
+    second.setBeforeRelease(async () => {
+      secondAsked = true
+    })
+    const toSecond = second.claim()
+    await until(() => !first.isWriter())
+    const backToFirst = first.claim()
+    finishFirst()
+    await toSecond
+    await backToFirst
+    expect(secondAsked).toBe(true)
+    expect([first.isWriter(), second.isWriter()]).toEqual([true, false])
+  })
+
   it('1초 안에 못 받으면 가져오고 기존 탭은 읽기 전용이 된다', async () => {
     const { make, timer } = setup()
     const first = make()

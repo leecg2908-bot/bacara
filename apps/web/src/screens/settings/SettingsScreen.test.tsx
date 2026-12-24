@@ -247,6 +247,44 @@ describe('백업 가져오기', () => {
     await pick(user, shoesToJson(shoes()))
     expect(within(await screen.findByRole('dialog')).getByText(/서버에도 저장돼요/)).toBeTruthy()
   })
+
+  it('기록 권한이 없는 탭에서는 막고, 안드로이드 앱에서는 파일 형식 제한으로 .json이 막히지 않게 한다', async () => {
+    const { user } = show({ shoes: shoes(), device: { isWriter: false } })
+    await ready()
+    expect(button('백업 가져오기').disabled).toBe(true)
+    expect(screen.getByText('다른 탭에서 기록 중이라 이 탭에서는 가져올 수 없어요.')).toBeTruthy()
+    expect(input().getAttribute('accept')).toBe('.json,application/json')
+    await user.click(button('여기서 기록하기'))
+    expect(button('백업 가져오기').disabled).toBe(false)
+    cleanup()
+
+    show({ android: {} })
+    await screen.findByText('내보낼 슈가 없어요.')
+    expect(input().getAttribute('accept')).toBeNull()
+  })
+
+  it('파일을 읽지 못하면 손상이 아니라 읽기 실패로 알리고, 버전이 빠진 깨진 파일은 미래 버전으로 오해하지 않는다', async () => {
+    const { user } = show({ shoes: shoes() })
+    await ready()
+    const unreadable = new File(['{}'], 'backup.json', { type: 'application/json' })
+    vi.spyOn(unreadable, 'text').mockRejectedValueOnce(new DOMException('unreadable', 'NotReadableError'))
+    await user.upload(input(), unreadable)
+    expect((await screen.findByRole('alert')).textContent).toContain('가져오지 못했어요')
+
+    await pick(user, '{"format":"baccarat-scoreboard","shoes":[]}')
+    expect((await screen.findByRole('alert')).textContent).toMatch(/JSON 파일이 아니거나 내용이 깨졌어요/)
+  })
+
+  it('기기에 저장하지 못한 판이 메모리에만 있어도 그 백업 파일을 기기 저장소로 가져올 수 있다', async () => {
+    const unsaved = shoeOf('BBB', { id: '00000000-0000-4000-8000-000000000099' })
+    const { user, currentShoes } = show({ shoes: [], recorder: { shoe: unsaved }, device: { saveState: 'failed' } })
+    await ready()
+    await pick(user, shoesToJson([unsaved]))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('새로 넣을 슈: 1개')).toBeTruthy()
+    await user.click(within(dialog).getByRole('button', { name: '가져오기' }))
+    expect(currentShoes()).toHaveLength(1)
+  })
 })
 
 describe('기기 기록 삭제', () => {

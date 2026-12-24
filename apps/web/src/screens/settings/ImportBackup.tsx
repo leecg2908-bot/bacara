@@ -1,10 +1,10 @@
-import { useCallback, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { parseShoeExport, planImport } from '@scoreboard/core'
 import type { ImportAction, Shoe } from '@scoreboard/core'
-import { useAccount, useServices } from '../../app/ServicesContext.ts'
+import { useAccount, useDevice, useServices } from '../../app/ServicesContext.ts'
 import { Dialog } from '../../dialogs/Dialog.tsx'
 import { useI18n } from '../../i18n/useI18n.ts'
-import { returnFocus } from '../../layout/keepFocus.ts'
+import { keepFocus, returnFocus } from '../../layout/keepFocus.ts'
 import { useToast } from '../../layout/Toast.tsx'
 
 /** 200판짜리 슈 5,000개가 넘는 크기. 영상 같은 파일을 잘못 고르면 읽다가 앱이 멈춘다. */
@@ -20,30 +20,73 @@ interface ImportBackupProps {
 export function ImportBackup({ shoes, reason }: ImportBackupProps) {
   const { t } = useI18n()
   const words = t.settings
+  const { android } = useServices()
+  const trigger = useRef<HTMLButtonElement>(null)
   const input = useRef<HTMLInputElement>(null)
-  const [backup, setBackup] = useState<readonly Shoe[] | null>(null)
-  const [failure, setFailure] = useState<'importInvalid' | 'importNewer' | null>(null)
+  const shoesRef = useRef(shoes)
+  useEffect(() => {
+    shoesRef.current = shoes
+  }, [shoes])
+  const latest = useRef(0)
+  const [opened, setOpened] = useState<{ shoes: readonly Shoe[]; backup: readonly Shoe[] } | null>(null)
+  const [failure, setFailure] = useState<'importInvalid' | 'importNewer' | 'importFailed' | null>(null)
   const id = useId()
-  const close = useCallback(() => setBackup(null), [])
+  const close = useCallback(() => {
+    setOpened(null)
+    // 시스템의 파일 선택 창을 거치면 열었던 버튼에서 초점이 빠져 있을 수 있다.
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) trigger.current?.focus()
+      keepFocus()
+    })
+  }, [])
 
   const read = async (file: File) => {
+    const request = ++latest.current
     setFailure(null)
-    const result = file.size > MAX_FILE_BYTES ? null : await file.text().then(parseShoeExport, () => null)
-    if (result?.ok) setBackup(result.value)
-    else setFailure(result?.error.code === 'unknown-version' ? 'importNewer' : 'importInvalid')
+    if (file.size > MAX_FILE_BYTES) {
+      setFailure('importInvalid')
+      return
+    }
+    let text: string
+    try {
+      text = await file.text()
+    } catch {
+      if (request === latest.current) setFailure('importFailed')
+      return
+    }
+    if (request !== latest.current) return
+    const result = parseShoeExport(text)
+    if (!result.ok) {
+      setFailure(result.error.code === 'unknown-version' ? 'importNewer' : 'importInvalid')
+      return
+    }
+    const current = shoesRef.current
+    if (!current) {
+      setFailure('importFailed')
+      return
+    }
+    setOpened({ shoes: current, backup: result.value })
   }
 
   return (
     <div className="settings-action">
       <p className="settings-hint">{words.importHint}</p>
-      <button type="button" className="button" disabled={reason !== null} aria-describedby={reason ? `${id}-reason` : undefined} onClick={() => input.current?.click()}>
+      <button
+        ref={trigger}
+        type="button"
+        className="button"
+        disabled={reason !== null}
+        aria-describedby={reason ? `${id}-reason` : undefined}
+        onClick={() => input.current?.click()}
+      >
         {words.importFile}
       </button>
       <input
         ref={input}
         type="file"
         hidden
-        accept=".json,application/json"
+        // 안드로이드 WebView는 application/json만 걸면 다른 앱에서 받은 .json 파일을 고르지 못하게 막는다.
+        accept={android ? undefined : '.json,application/json'}
         onChange={({ currentTarget }) => {
           const file = currentTarget.files?.[0]
           // 비워 두지 않으면 같은 파일을 다시 골랐을 때 알리지 않는다.
@@ -61,7 +104,7 @@ export function ImportBackup({ shoes, reason }: ImportBackupProps) {
           {words[failure]}
         </p>
       )}
-      {backup && shoes && <ImportDialog shoes={shoes} backup={backup} onClose={close} />}
+      {opened && <ImportDialog shoes={opened.shoes} backup={opened.backup} onClose={close} />}
     </div>
   )
 }
@@ -76,6 +119,7 @@ function ImportDialog({ shoes, backup, onClose }: { shoes: readonly Shoe[]; back
   const { t, format } = useI18n()
   const words = t.settings
   const { shoes: store } = useServices()
+  const { isWriter } = useDevice()
   const signedIn = useAccount().status !== 'signed-out'
   const toast = useToast()
   const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle')
@@ -96,7 +140,7 @@ function ImportDialog({ shoes, backup, onClose }: { shoes: readonly Shoe[]; back
       return
     }
     onClose()
-    toast.show({ message: format(words.imported, { count }) })
+    toast.show({ message: count > 0 ? format(words.imported, { count }) : words.importNothing })
   }
 
   return (
@@ -117,7 +161,7 @@ function ImportDialog({ shoes, backup, onClose }: { shoes: readonly Shoe[]; back
           {hasNew ? t.common.cancel : t.common.close}
         </button>
         {hasNew && (
-          <button type="button" className="button button-primary" disabled={busy} onClick={() => void add()}>
+          <button type="button" className="button button-primary" disabled={busy || !isWriter} onClick={() => void add()}>
             {words.confirmImport}
           </button>
         )}

@@ -265,6 +265,21 @@ describe('저장 실패', () => {
     expect([rounds(), await all()]).toEqual(['bpt', ['active bpt']])
   })
 
+  it('목록에서 슈를 숨긴 직후 반영되기 전에 새 판이 들어와도 그 판이 숨긴 슈와 함께 사라지지 않는다', async () => {
+    const { tab } = await world()
+    const { recorder, shoes, rounds, all } = await tab()
+    recorder.record(B)
+    await recorder.settled()
+    const { id } = recorder.getSnapshot().shoe!
+    await shoes.hide(id)
+    // 숨김 알림을 처리하는 비동기 읽기가 끝나기 전에 자동 인식이나 단축키로 새 판이 들어온다.
+    recorder.record(T)
+    await recorder.settled()
+    await shoes.purge(id)
+    await recorder.settled()
+    expect([rounds(), await all()]).toEqual(['bt', ['active bt']])
+  })
+
   it('다른 곳에서 완전히 지운 슈에 적은 판은 새 슈에 남는다', async () => {
     const { tab } = await world()
     const { recorder, shoes, rounds, all } = await tab()

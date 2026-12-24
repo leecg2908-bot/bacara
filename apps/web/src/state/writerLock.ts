@@ -58,6 +58,7 @@ export function createWriterLock(options: WriterLockOptions): WriterLock {
   /** 몇 번째로 잡은 권한인지. 옛 요청의 늦은 결과를 걸러낸다. */
   let grant = 0
   let claiming: Promise<void> | null = null
+  let releasing: Promise<void> | null = null
   let disposed = false
   let beforeRelease = () => Promise.resolve()
 
@@ -102,6 +103,9 @@ export function createWriterLock(options: WriterLockOptions): WriterLock {
   }
 
   async function take() {
+    // 권한을 넘겨주는 중이었으면 먼저 끝낸 뒤 상대 탭에 정식으로 요청한다.
+    if (releasing) await releasing
+    if (state === 'writer' || disposed) return
     channel?.postMessage(RELEASE_REQUEST)
     if (!locks) {
       // 상대가 저장하고 내려놓을 시간을 준다. 그 뒤의 늦은 저장은 토큰이 막는다.
@@ -121,9 +125,10 @@ export function createWriterLock(options: WriterLockOptions): WriterLock {
       if (data !== RELEASE_REQUEST || state !== 'writer') return
       set('releasing')
       const current = grant
-      void beforeRelease()
+      releasing = beforeRelease()
         .catch(() => {})
         .then(() => {
+          releasing = null
           if (current === grant) drop()
         })
     }

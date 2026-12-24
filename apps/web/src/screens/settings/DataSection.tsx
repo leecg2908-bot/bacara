@@ -44,9 +44,11 @@ export function DataSection() {
   const [confirming, setConfirming] = useState(false)
   const id = useId()
 
-  const shoes = Array.isArray(stored) ? listWithRecorded(stored, recording, isOvertaken) : null
+  const storedShoes = Array.isArray(stored) ? stored : null
+  const shoes = storedShoes ? listWithRecorded(storedShoes, recording, isOvertaken) : null
   const listReason = stored === 'error' ? words.listFailed : shoes === null ? t.common.loading : null
   const exportReason = listReason ?? (shoes?.length === 0 ? words.noShoes : null)
+  const importReason = (!isWriter ? words.importNotWriter : null) ?? listReason
   const clearReason = !isWriter ? words.clearNotWriter : null
   const close = useCallback(() => setConfirming(false), [])
 
@@ -73,7 +75,7 @@ export function DataSection() {
         )}
       </div>
 
-      <ImportBackup shoes={shoes} reason={listReason} />
+      <ImportBackup shoes={storedShoes} reason={importReason} />
 
       <div className="settings-action">
         <p className="settings-hint">{words.clearHint}</p>

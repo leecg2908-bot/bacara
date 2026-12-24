@@ -13,7 +13,15 @@ const LAST_USED = '/last-used'
 
 worker.addEventListener('install', (event) => {
   // skipWaiting을 부르지 않는다. 기록 중인 화면이 갑자기 새 버전으로 바뀌면 안 된다.
-  event.waitUntil(caches.open(APP_CACHE).then((cache) => Promise.all(__PRECACHE__.map((path) => save(cache, path)))))
+  event.waitUntil(
+    caches
+      .open(APP_CACHE)
+      .then((cache) => Promise.all(__PRECACHE__.map((path) => save(cache, path))))
+      .catch(async (error: unknown) => {
+        await caches.delete(APP_CACHE)
+        throw error
+      }),
+  )
 })
 
 worker.addEventListener('activate', (event) => {
@@ -24,7 +32,10 @@ worker.addEventListener('activate', (event) => {
       const previous = await (await state.match(LAST_USED))?.text()
       const names = (await caches.keys()).filter((name) => name.startsWith('app-'))
       // 이 버전보다 뒤에 만든 캐시는 지금 받고 있는 더 새 버전일 수 있어 두고, 다음에 정리한다.
-      for (const name of names.slice(0, names.indexOf(APP_CACHE))) if (name !== previous) await caches.delete(name)
+      const current = names.indexOf(APP_CACHE)
+      if (current > 0) {
+        for (const name of names.slice(0, current)) if (name !== previous) await caches.delete(name)
+      }
       await state.put(LAST_USED, new Response(APP_CACHE))
       await worker.clients.claim()
     })(),

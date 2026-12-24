@@ -236,8 +236,8 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
   /** 남은 저장을 마친다. 저장된 슈를 읽지 못했으면 그것부터 한다. */
   const finish = () => (readFailed && !dirty() ? load() : drain())
 
-  /** 다른 화면이나 다른 탭이 저장했을 때 */
-  async function refresh(): Promise<void> {
+  /** 다른 화면이나 다른 탭이 저장했을 때. notifiedAt은 변경 알림이 도착한 순간의 변경 번호다. */
+  async function refresh(notifiedAt: number): Promise<void> {
     const seen = version
     try {
       if (dirty()) {
@@ -254,16 +254,21 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
           }
           return
         }
-        // 목록에서 지운 슈다. 되돌리면 함께 돌아오도록 남은 판을 마저 저장하고 내려놓는다.
+        // 숨긴 뒤에 새로 들어온 판이 이미 있으면 그 슈를 다시 보여 주고, 지우기 전의 남은 판만 있으면 마저 저장하고 내려놓는다.
+        if (version > notifiedAt) deletedAtVersion ??= notifiedAt
         await drain()
         if (dirty()) {
           deletedAtVersion ??= seen
           return
         }
+        if ((await shoes.get(current.shoe.id))?.deletedAt === undefined) return
       }
       const active = await shoes.getActive()
-      // 읽는 동안 입력이 있었으면 그 저장의 알림에서 다시 읽는다.
+      // 읽는 동안 입력이 있었으면 그 저장의 알림에서 다시 읽는다. 그사이 숨긴 슈에 적은 것이면 사라지지 않게 다시 보여 준다.
       if (seen === version) adopt(active)
+      else if (!active && current && !current.isNew && (await shoes.get(current.shoe.id))?.deletedAt !== undefined) {
+        deletedAtVersion ??= seen
+      }
     } catch {
       readError()
     }
@@ -355,7 +360,10 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
       }
       publish()
     }),
-    shoes.subscribe(() => void enqueue(refresh)),
+    shoes.subscribe(() => {
+      const at = version
+      void enqueue(() => refresh(at))
+    }),
   ]
   lock.setBeforeRelease(() => enqueue(drain))
 
@@ -423,10 +431,12 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
 
     retrySave: () =>
       unfinished?.() ??
-      enqueue(async () => {
-        if (dirty()) saveState.set('saving')
-        await finish()
-      }),
+      (readFailed && !dirty()
+        ? exclusive(load)
+        : enqueue(async () => {
+            if (dirty()) saveState.set('saving')
+            await finish()
+          })),
 
     reset: (clear) =>
       exclusive(async () => {
