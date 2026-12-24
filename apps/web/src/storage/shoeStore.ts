@@ -283,7 +283,13 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         return next
       }),
 
-    rename: (id, title) => modify(id, (shoe) => ({ ...shoe, title: cleanTitle(title), updatedAt: now() })),
+    rename: (id, title) =>
+      write(async (tx, changed) => {
+        const shoe = await load(tx, id)
+        // 한 번도 저장하지 못한 슈다. 바꿨다고 하면 이름이 조용히 사라진다.
+        if (!shoe) throw new Error('shoe is not stored')
+        await put(tx, { ...shoe, title: cleanTitle(title), updatedAt: now() }, changed)
+      }),
 
     hide: (id) =>
       write(async (tx, changed) => {

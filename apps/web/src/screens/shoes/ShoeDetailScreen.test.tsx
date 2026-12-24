@@ -138,6 +138,16 @@ describe('이름', () => {
     expect(await screen.findByRole('heading', { name: /\d.*슈$/ })).toBeTruthy()
     expect(fake.currentShoes()[0]!.title).toBe('')
   })
+
+  it('한 번도 저장하지 못한 슈의 이름은 저장했다고 하지 않고, 적은 이름을 남겨 둔다', async () => {
+    show({ shoes: [], recorder: { shoe: shoe({ title: '', status: 'active' }) }, device: { saveState: 'failed' } })
+    await slider()
+    const input = screen.getByRole('textbox', { name: '슈 이름' }) as HTMLInputElement
+    await userEvent.type(input, '3번 테이블{Enter}')
+    expect(await screen.findByText('처리하지 못했어요. 다시 시도해 주세요.')).toBeTruthy()
+    expect(screen.queryByText('이름을 저장했어요')).toBeNull()
+    expect(input.value).toBe('3번 테이블')
+  })
 })
 
 describe('동작', () => {

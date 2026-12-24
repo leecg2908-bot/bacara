@@ -88,6 +88,11 @@ describe('create, save, close, reopen', () => {
     expect((await store.getActive())?.id).toBe(second.id)
   })
 
+  it('한 번도 저장하지 못한 슈는 이름을 저장했다고 하지 않는다', async () => {
+    const { store } = await setup()
+    await expect(store.rename('never-saved', '3번 테이블')).rejects.toThrow('not stored')
+  })
+
   it('제목은 공백을 자르고 60 코드 포인트로 제한한다', async () => {
     const { store } = await setup()
     const shoe = await store.create()
