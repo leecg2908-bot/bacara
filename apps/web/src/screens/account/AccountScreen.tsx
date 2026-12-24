@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useAccount, useServices } from '../../app/ServicesContext.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { AppShell } from '../../layout/AppShell.tsx'
+import { keepFocus } from '../../layout/keepFocus.ts'
 import { AccountDetails } from './AccountDetails.tsx'
 import { SignIn } from './SignIn.tsx'
 import './account.css'
@@ -15,6 +16,12 @@ export function AccountScreen() {
   useEffect(() => {
     if (signedIn) void service.refresh()
   }, [service, signedIn])
+  // 로그인하거나 로그아웃하면 누른 버튼이 화면과 함께 사라진다.
+  const shown = useRef(signedIn)
+  useEffect(() => {
+    if (shown.current !== signedIn) requestAnimationFrame(keepFocus)
+    shown.current = signedIn
+  }, [signedIn])
 
   return (
     <AppShell title={t.account.title}>

@@ -1,17 +1,17 @@
-import { useAccount, useDevice, useServices, useSync } from '../../app/ServicesContext.ts'
+import { useAccount, useDevice, useSync } from '../../app/ServicesContext.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { Link } from '../../router.tsx'
-import { useSyncText } from '../account/useSyncText.ts'
+import { SyncText } from '../account/SyncText.tsx'
+import { useSyncNow } from '../account/useSyncNow.ts'
 
 /** 슈 기록 위쪽의 동기화 상태. 기록 자체는 언제나 이 기기에 먼저 저장된다. */
 export function SyncBar() {
   const { t } = useI18n()
   const words = t.account.sync
-  const { sync: service } = useServices()
   const account = useAccount()
   const { state } = useSync()
   const { isOnline } = useDevice()
-  const text = useSyncText()
+  const { isAsked, isRunning, syncNow } = useSyncNow()
 
   if (account.status !== 'signed-in') {
     const expired = account.status === 'expired'
@@ -24,12 +24,13 @@ export function SyncBar() {
       </div>
     )
   }
-  const failed = state === 'failed' && isOnline
+  // 다시 시도하는 동안에도 누른 버튼을 그 자리에 둔다.
+  const failed = (state === 'failed' || isRunning) && isOnline
   return (
     <div className={failed ? 'sync-bar sync-bar-warn' : 'sync-bar'}>
-      <p role="status">{text}</p>
+      <SyncText isAsked={isAsked} />
       {failed && (
-        <button type="button" className="button" onClick={() => void service.syncNow()}>
+        <button type="button" className="button" disabled={isRunning} onClick={() => void syncNow()}>
           {t.shoes.retry}
         </button>
       )}

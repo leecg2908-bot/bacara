@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { parseShoeExport } from '@scoreboard/core'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
@@ -167,6 +167,14 @@ describe('기기 기록 삭제', () => {
     await ready()
     await signedIn.user.click(button('기기 기록 삭제'))
     expect(screen.getByText(notice)).toBeTruthy()
+    expect(screen.queryByText(/아직 서버에 올리지 않은/)).toBeNull()
+  })
+
+  it.each(['signed-in', 'expired'] as const)('%s: 아직 올리지 않은 변경이 있으면 그것은 서버에도 없다고 알린다', async (status) => {
+    const { user } = show({ shoes: shoes(), account: { status, email: 'me@example.com' }, sync: { state: 'off', pendingCount: 2 } })
+    await ready()
+    await user.click(button('기기 기록 삭제'))
+    expect(screen.getByText(/아직 서버에 올리지 않은 변경 2개는 서버에도 없어서 되돌릴 수 없어요/)).toBeTruthy()
   })
 
   it('삭제할 슈 수와 되돌릴 수 없음을 보여 주고 확인해야 지운다', async () => {
@@ -189,12 +197,18 @@ describe('기기 기록 삭제', () => {
     expect(await screen.findByText('내보낼 슈가 없어요.')).toBeTruthy()
   })
 
-  it('실패하면 지워진 것처럼 보이지 않는다', async () => {
+  it('실패하면 지워진 것처럼 보이지 않고, 다시 누를 수 있게 초점을 돌려준다', async () => {
     const { user, services, currentShoes } = show({ shoes: shoes() })
-    services.clearDevice = () => Promise.reject(new Error('quota'))
+    let fail = () => {}
+    services.clearDevice = () => new Promise((_, reject) => (fail = () => reject(new Error('quota'))))
     await ready()
     await user.click(button('기기 기록 삭제'))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' }))
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: '삭제' })
+    await user.click(confirm)
+    // 브라우저는 막힌 버튼에서 초점을 뺀다.
+    act(() => (document.activeElement as HTMLElement).blur())
+    await act(async () => fail())
+    await waitFor(() => expect(document.activeElement).toBe(confirm))
     expect((await within(screen.getByRole('dialog')).findByRole('alert')).textContent).toContain('삭제하지 못했어요')
     expect(screen.queryByText('기기 기록을 삭제했어요')).toBeNull()
     expect(currentShoes()).toHaveLength(3)

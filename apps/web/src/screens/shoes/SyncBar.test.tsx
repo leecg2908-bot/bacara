@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
 import { fakeServices } from '../../testing/fakeServices.ts'
 import { SyncBar } from './SyncBar.tsx'
@@ -11,7 +11,7 @@ const account = { status: 'signed-in', email: 'me@example.com' } as const
 
 function show(options: Parameters<typeof fakeServices>[0] = {}) {
   const fake = fakeServices(options)
-  render(<ServicesContext value={fake.services}><SyncBar /></ServicesContext>)
+  render(<ServicesContext value={fake.services}><main id="content" tabIndex={-1}><SyncBar /></main></ServicesContext>)
   return { ...fake, user: userEvent.setup() }
 }
 
@@ -21,12 +21,27 @@ it('꺼져 있으면 이 기기에만 있다고 알리고 계정으로 안내한
   expect(screen.getByRole('link', { name: '동기화 켜기' }).getAttribute('href')).toBe('/account')
 })
 
-it('실패하면 기록이 이 기기에 있다고 알리고 다시 시도할 수 있다', async () => {
-  const { user, services } = show({ account, sync: { state: 'failed', pendingCount: 1 } })
-  const syncNow = vi.spyOn(services.sync, 'syncNow')
+it('실패하면 기록이 이 기기에 있다고 알리고, 다시 시도하는 동안 버튼을 그 자리에 둔다. 또 실패하면 버튼으로, 성공하면 본문으로 초점을 돌려준다', async () => {
+  const { user, services, sync } = show({ account, sync: { state: 'failed', pendingCount: 1 } })
+  let finish = () => {}
+  services.sync.syncNow = () => {
+    act(() => sync.set({ state: 'syncing', pendingCount: 1 }))
+    return new Promise((resolve) => (finish = resolve))
+  }
+  const retry = () => screen.getByRole<HTMLButtonElement>('button', { name: '다시 시도' })
   expect(screen.getByText('동기화하지 못했어요. 기록은 이 기기에 있어요.')).toBeTruthy()
-  await user.click(screen.getByRole('button', { name: '다시 시도' }))
-  expect(syncNow).toHaveBeenCalled()
+  for (const state of ['failed', 'idle'] as const) {
+    await user.click(retry())
+    expect(retry().disabled).toBe(true)
+    expect(screen.getByText('동기화하는 중이에요').getAttribute('aria-live')).toBe('polite')
+    // 브라우저는 막힌 버튼에서 초점을 뺀다.
+    act(() => (document.activeElement as HTMLElement).blur())
+    act(() => sync.set({ state, pendingCount: 0, lastSyncedAt: 1 }))
+    await act(async () => finish())
+    if (state === 'failed') await waitFor(() => expect(document.activeElement).toBe(retry()))
+  }
+  expect(screen.queryByRole('button')).toBeNull()
+  await waitFor(() => expect(document.activeElement).toBe(document.getElementById('content')))
 })
 
 it('인터넷이 끊겼으면 실패로 말하지 않고 연결되면 맞춘다고 알린다', () => {

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { shoesToJson } from '@scoreboard/core'
 import type { Shoe } from '@scoreboard/core'
-import { useAccount, useDevice, useRecorder, useServices } from '../../app/ServicesContext.ts'
+import { useAccount, useDevice, useRecorder, useServices, useSync } from '../../app/ServicesContext.ts'
 import { Dialog } from '../../dialogs/Dialog.tsx'
 import { fileName } from '../../downloadFile.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
+import { returnFocus } from '../../layout/keepFocus.ts'
 import { useToast } from '../../layout/Toast.tsx'
 import { useSaveFile } from '../../useSaveFile.ts'
 
@@ -100,21 +101,24 @@ export function DataSection() {
 }
 
 function ClearDialog({ message, onClose }: { message: string; onClose: () => void }) {
-  const { t } = useI18n()
+  const { t, format } = useI18n()
   const words = t.settings
   const { clearDevice } = useServices()
   const { isWriter } = useDevice()
   const signedIn = useAccount().status !== 'signed-out'
+  const { pendingCount } = useSync()
   const toast = useToast()
   const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle')
   const busy = state === 'busy'
 
   const clear = async () => {
+    const pressed = document.activeElement
     setState('busy')
     try {
       await clearDevice()
     } catch {
       setState('failed')
+      returnFocus(pressed)
       return
     }
     onClose()
@@ -128,6 +132,11 @@ function ClearDialog({ message, onClose }: { message: string; onClose: () => voi
         <strong>{words.irreversible}</strong>
       </p>
       {signedIn && <p>{words.clearKeepsServer}</p>}
+      {signedIn && pendingCount > 0 && (
+        <p>
+          <strong>{format(words.clearUnsynced, { count: pendingCount })}</strong>
+        </p>
+      )}
       <p className="muted">{words.clearKeeps}</p>
       {state === 'failed' && (
         <p className="settings-error" role="alert">

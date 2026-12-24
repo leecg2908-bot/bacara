@@ -30,6 +30,8 @@ beforeAll(async () => {
 beforeEach(() => reset(database.db))
 afterEach(() => {
   cleanup()
+  // 시험마다 새 기기다.
+  localStorage.clear()
   for (const dispose of disposers.splice(0)) dispose()
 })
 afterAll(async () => {

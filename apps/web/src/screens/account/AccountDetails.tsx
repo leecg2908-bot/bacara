@@ -3,10 +3,12 @@ import type { ReactNode } from 'react'
 import { useDevice, useServices, useSync } from '../../app/ServicesContext.ts'
 import { Dialog } from '../../dialogs/Dialog.tsx'
 import { useI18n } from '../../i18n/useI18n.ts'
+import { returnFocus } from '../../layout/keepFocus.ts'
 import { useToast } from '../../layout/Toast.tsx'
 import { Link } from '../../router.tsx'
+import { SyncText } from './SyncText.tsx'
 import { useAccountError } from './useAccountError.ts'
-import { useSyncText } from './useSyncText.ts'
+import { useSyncNow } from './useSyncNow.ts'
 
 export function AccountDetails({ email }: { email: string }) {
   return (
@@ -20,21 +22,20 @@ export function AccountDetails({ email }: { email: string }) {
 function AccountInfo({ email }: { email: string }) {
   const { t, format } = useI18n()
   const words = t.account.info
-  const { sync: service } = useServices()
   const sync = useSync()
   const { isOnline } = useDevice()
-  const text = useSyncText()
+  const { isAsked, syncNow } = useSyncNow()
   const id = useId()
   return (
     <section className="panel account-section" aria-labelledby={id}>
       <h2 id={id}>{words.title}</h2>
       <p className="account-email">{email}</p>
       <div>
-        <p role="status">{text}</p>
+        <SyncText isAsked={isAsked} />
         {sync.pendingCount > 0 && <p className="muted">{format(words.pending, { count: sync.pendingCount })}</p>}
       </div>
       <div className="account-actions">
-        <button type="button" className="button" disabled={sync.state === 'syncing' || !isOnline} onClick={() => void service.syncNow()}>
+        <button type="button" className="button" disabled={sync.state === 'syncing' || !isOnline} onClick={() => void syncNow()}>
           {words.syncNow}
         </button>
         <Link to="/shoes" className="button">
@@ -58,6 +59,7 @@ function SessionActions() {
   const close = useCallback(() => setDialog(null), [])
 
   const logout = async () => {
+    const pressed = document.activeElement
     setBusy(true)
     setError(null)
     try {
@@ -66,6 +68,7 @@ function SessionActions() {
     } catch (cause) {
       setError(describe(cause))
       setBusy(false)
+      returnFocus(pressed)
     }
   }
 
@@ -109,6 +112,7 @@ function ConfirmDialog({ title, confirm, onConfirm, onClose, children }: Confirm
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const run = async () => {
+    const pressed = document.activeElement
     setBusy(true)
     setError(null)
     try {
@@ -116,6 +120,7 @@ function ConfirmDialog({ title, confirm, onConfirm, onClose, children }: Confirm
     } catch (cause) {
       setError(describe(cause))
       setBusy(false)
+      returnFocus(pressed)
     }
   }
   return (

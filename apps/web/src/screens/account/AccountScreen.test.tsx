@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
@@ -8,7 +8,10 @@ import { ApiError } from '../../sync/apiClient.ts'
 import { fakeServices, shoeOf } from '../../testing/fakeServices.ts'
 import { AccountScreen } from './AccountScreen.tsx'
 
-beforeEach(() => window.history.replaceState(null, '', '/account'))
+beforeEach(() => {
+  window.history.replaceState(null, '', '/account')
+  localStorage.clear()
+})
 afterEach(cleanup)
 
 const EMAIL = 'me@example.com'
@@ -64,6 +67,7 @@ describe('이메일', () => {
     [new ApiError(503, 'EMAIL_UNAVAILABLE'), '지금은 메일을 보낼 수 없어요'],
     [new ApiError(429, 'RATE_LIMITED', { retryAfterMs: 90_000 }), '2분 뒤에 다시 시도'],
     [new ApiError(500, 'INTERNAL'), '서버에 문제가 있어요'],
+    [new Error('IndexedDB is not available'), '이 기기에 저장할 수 없어요'],
   ])('%s: 이메일을 남겨 두고 이유를 알린다', async (error, message) => {
     const { user, services } = show()
     services.account.requestCode = () => Promise.reject(error)
@@ -125,6 +129,124 @@ describe('코드', () => {
     await user.click(button('이메일 바꾸기'))
     expect(emailInput().value).toBe(EMAIL)
     expect(document.activeElement).toBe(emailInput())
+  })
+
+  it('메일을 보고 오는 동안 화면이 다시 열려도 받은 코드를 넣을 수 있다', async () => {
+    await toCode()
+    cleanup()
+    const { user, services } = show()
+    const verify = vi.spyOn(services.account, 'verify')
+    expect(screen.getByText(new RegExp(EMAIL))).toBeTruthy()
+    await user.type(await codeInput(), '123456{Enter}')
+    expect(verify).toHaveBeenCalledWith(EMAIL, '123456')
+    // 쓴 코드를 다시 묻지 않는다.
+    await screen.findByRole('heading', { name: '내 계정' })
+    cleanup()
+    show()
+    expect(emailInput().value).toBe('')
+  })
+
+  it('이메일을 바꾸거나 코드를 쓸 수 있는 시간이 지나면 다시 열 때 처음부터 묻는다', async () => {
+    const { user } = await toCode()
+    await user.click(button('이메일 바꾸기'))
+    cleanup()
+    show()
+    expect(emailInput()).toBeTruthy()
+    cleanup()
+
+    await toCode()
+    cleanup()
+    const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_001)
+    show()
+    expect(emailInput()).toBeTruthy()
+    expect(localStorage).toHaveLength(0)
+    later.mockRestore()
+  })
+
+  it('브라우저가 저장을 막아도 코드를 받아 로그인할 수 있다', async () => {
+    const blocked = () => {
+      throw new DOMException('blocked', 'SecurityError')
+    }
+    const spies = (['getItem', 'setItem', 'removeItem'] as const).map((name) => vi.spyOn(Storage.prototype, name).mockImplementation(blocked))
+    const { user } = await toCode()
+    await user.type(await codeInput(), '123456{Enter}')
+    expect(await screen.findByRole('heading', { name: '내 계정' })).toBeTruthy()
+    for (const spy of spies) spy.mockRestore()
+  })
+})
+
+describe('키보드와 화면 낭독기', () => {
+  const main = () => document.getElementById('content')
+
+  it('로그인하거나 로그아웃해 화면이 바뀌면 초점을 본문에 둔다', async () => {
+    const { user } = await toCode()
+    await user.type(await codeInput(), '123456{Enter}')
+    await screen.findByRole('heading', { name: '내 계정' })
+    await waitFor(() => expect(document.activeElement).toBe(main()))
+    await user.click(button('로그아웃'))
+    await screen.findByRole('textbox', { name: '이메일' })
+    await waitFor(() => expect(document.activeElement).toBe(main()))
+  })
+
+  /** 서버의 답을 기다리는 동안 버튼이 막혀 초점을 잃었다가 실패한다. */
+  async function failWhileFocused(user: ReturnType<typeof show>['user'], name: string) {
+    await user.click(button(name))
+    // 브라우저는 막힌 버튼에서 초점을 뺀다.
+    act(() => (document.activeElement as HTMLElement).blur())
+  }
+
+  it('코드 보내기, 로그아웃, 확인 대화상자에서 실패하면 누른 버튼으로 초점을 돌려준다', async () => {
+    let fail = () => {}
+    const failing = () => new Promise<never>((_, reject) => (fail = () => reject(new ApiError(0, 'NETWORK_ERROR'))))
+    const signedOut = show()
+    signedOut.services.account.requestCode = failing
+    await signedOut.user.type(emailInput(), EMAIL)
+    await failWhileFocused(signedOut.user, '코드 받기')
+    await act(async () => fail())
+    await waitFor(() => expect(document.activeElement).toBe(button('코드 받기')))
+    cleanup()
+
+    const { user, services } = show({ account: signedIn })
+    services.account.logout = failing
+    await failWhileFocused(user, '로그아웃')
+    await act(async () => fail())
+    await waitFor(() => expect(document.activeElement).toBe(button('로그아웃')))
+
+    services.account.remove = failing
+    await user.click(button('계정 삭제'))
+    const confirm = within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: '계정 삭제', hidden: true })
+    await user.click(confirm)
+    act(() => (document.activeElement as HTMLElement).blur())
+    await act(async () => fail())
+    await waitFor(() => expect(document.activeElement).toBe(confirm))
+  })
+
+  it('지금 동기화를 누르면 끝난 뒤 버튼으로 초점을 돌려주고 결과를 알린다. 스스로 맞출 때는 알리지 않는다', async () => {
+    const { user, services, sync } = show({ account: signedIn, sync: { state: 'idle', pendingCount: 0, lastSyncedAt: 1 } })
+    let finish = () => {}
+    services.sync.syncNow = () => {
+      act(() => sync.set({ state: 'syncing', pendingCount: 0, lastSyncedAt: 1 }))
+      return new Promise((resolve) => (finish = resolve))
+    }
+    const text = () => screen.getByText(/동기화하는 중|마지막 동기화|동기화하지 못했어요/)
+    const live = () => text().getAttribute('aria-live')
+    const auto = (state: 'syncing' | 'idle' | 'failed') => act(() => sync.set({ state, pendingCount: 0, lastSyncedAt: 1 }))
+    for (const state of ['syncing', 'idle'] as const) {
+      auto(state)
+      expect(live()).toBe('off')
+    }
+    await user.click(button('지금 동기화'))
+    expect(live()).toBe('polite')
+    // 브라우저는 막힌 버튼에서 초점을 뺀다.
+    act(() => (document.activeElement as HTMLElement).blur())
+    auto('idle')
+    await act(async () => finish())
+    expect(live()).toBe('polite')
+    await waitFor(() => expect(document.activeElement).toBe(button('지금 동기화')))
+    for (const [state, expected] of [['syncing', 'off'], ['idle', 'off'], ['syncing', 'off'], ['failed', 'polite'], ['syncing', 'off'], ['idle', 'off']] as const) {
+      auto(state)
+      expect(live(), state).toBe(expected)
+    }
   })
 })
 
@@ -190,6 +312,7 @@ describe('계정 삭제', () => {
     const remove = vi.spyOn(services.account, 'remove')
     const clear = vi.spyOn(services, 'clearDevice')
     expect(dialog.getByText(/서버에 저장된 슈 기록이 모두 지워져요/)).toBeTruthy()
+    expect(dialog.getByRole('checkbox', { name: '이 기기의 슈 기록과 저장된 화면 영역도 함께 삭제', hidden: true })).toBeTruthy()
     expect((dialog.getByRole('checkbox', { hidden: true }) as HTMLInputElement).checked).toBe(false)
     await user.click(dialog.getByRole('button', { name: '계정 삭제', hidden: true }))
     expect(remove).toHaveBeenCalled()

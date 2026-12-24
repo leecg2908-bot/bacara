@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useServices } from '../../app/ServicesContext.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
+import { returnFocus } from '../../layout/keepFocus.ts'
 import { ApiError } from '../../sync/apiClient.ts'
+import { readSentCode, writeSentCode } from './sentCode.ts'
 import { useAccountError } from './useAccountError.ts'
 
 // 자세한 검사는 서버가 한다. 여기서는 오타만 거른다.
@@ -11,21 +13,27 @@ const CODE_LENGTH = 6
 
 export function SignIn({ expiredEmail }: { expiredEmail: string | null }) {
   const { t } = useI18n()
-  const [email, setEmail] = useState(expiredEmail ?? '')
+  const [initial] = useState(readSentCode)
+  const [email, setEmail] = useState(initial?.email ?? expiredEmail ?? '')
   /** 보낸 코드를 쓸 수 있는 시각. 보내기 전에는 null */
-  const [expiresAt, setExpiresAt] = useState<number | null>(null)
+  const [expiresAt, setExpiresAt] = useState(initial?.expiresAt ?? null)
   const [returned, setReturned] = useState(false)
+  const onSent = (until: number) => {
+    writeSentCode({ email: email.trim(), expiresAt: until })
+    setExpiresAt(until)
+  }
   return (
     <>
       {expiredEmail !== null && expiresAt === null && <p className="panel account-warning">{t.account.expired}</p>}
       {expiresAt === null ? (
-        <EmailForm email={email} onChange={setEmail} onSent={setExpiresAt} focus={returned} />
+        <EmailForm email={email} onChange={setEmail} onSent={onSent} focus={returned} />
       ) : (
         <CodeForm
           email={email.trim()}
           expiresAt={expiresAt}
-          onResent={setExpiresAt}
+          onResent={onSent}
           onChangeEmail={() => {
+            writeSentCode(null)
             setReturned(true)
             setExpiresAt(null)
           }}
@@ -64,6 +72,7 @@ function EmailForm({ email, onChange, onSent, focus }: EmailFormProps) {
       input.current?.focus()
       return
     }
+    const pressed = document.activeElement
     setBusy(true)
     setError(null)
     try {
@@ -71,6 +80,7 @@ function EmailForm({ email, onChange, onSent, focus }: EmailFormProps) {
     } catch (cause) {
       setError(describe(cause))
       setBusy(false)
+      returnFocus(pressed)
     }
   }
 
@@ -150,7 +160,7 @@ function CodeForm({ email, expiresAt, onResent, onChangeEmail }: CodeFormProps) 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     // 성공하면 계정 상태가 바뀌어 이 화면이 사라진다.
-    if (ready) void run(() => account.verify(email, code))
+    if (ready) void run(() => account.verify(email, code).then(() => writeSentCode(null)))
   }
   const resend = () =>
     run(async () => {

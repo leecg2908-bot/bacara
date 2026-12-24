@@ -6,7 +6,8 @@ export function useAccountError(): (error: unknown) => string {
   const { t, format } = useI18n()
   const words = t.account.error
   return (error) => {
-    if (!(error instanceof ApiError)) return words.server
+    // 서버의 오류는 모두 ApiError다. 남은 것은 로그인 상태를 기기에 저장하지 못한 것이다.
+    if (!(error instanceof ApiError)) return words.storage
     switch (error.code) {
       case 'NETWORK':
         return words.offline
