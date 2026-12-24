@@ -13,13 +13,13 @@ export const onRequest = route({
   },
 
   async DELETE({ request, env }) {
-    const { userId, email } = await requireSession(env.DB, request)
+    const { userId, email, client } = await requireSession(env.DB, request)
     const emailHash = await hmac(requireSecret(env), `email:${email}`)
     // 세션, 슈, 이용 권한은 users의 ON DELETE CASCADE로 지워진다.
     await env.DB.batch([
       env.DB.prepare('DELETE FROM users WHERE id = ?').bind(userId),
       env.DB.prepare('DELETE FROM login_codes WHERE email_hash = ?').bind(emailHash),
     ])
-    return noContent({ 'set-cookie': clearedCookie })
+    return noContent(client === 'android' ? {} : { 'set-cookie': clearedCookie })
   },
 })

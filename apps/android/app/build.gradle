@@ -1,14 +1,54 @@
 apply plugin: 'com.android.application'
 
+def appId = (project.findProperty('applicationId') ?: System.getenv('ANDROID_APP_ID') ?: 'io.github.leecg2908.bacara').toString().trim()
+if (!(appId ==~ /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/) || appId.startsWith('com.example.')) {
+    throw new GradleException("정식 applicationId가 아니다: ${appId}")
+}
+
+def serverOrigin = (project.findProperty('serverOrigin') ?: System.getenv('ANDROID_SERVER_ORIGIN') ?: '').toString().trim().replaceAll('/+$', '')
+if (!serverOrigin.isEmpty() && !(serverOrigin ==~ /^https:\/\/[a-zA-Z0-9.-]+(:\d+)?$/)) {
+    throw new GradleException("serverOrigin은 https://호스트 형식이어야 한다: ${serverOrigin}")
+}
+
+def keystorePath = System.getenv('ANDROID_KEYSTORE_PATH')?.trim()
+def keystorePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def keyAliasValue = System.getenv('ANDROID_KEY_ALIAS')?.trim()
+def keyPasswordValue = System.getenv('ANDROID_KEY_PASSWORD')
+def hasReleaseKey = [keystorePath, keystorePassword, keyAliasValue, keyPasswordValue].every { it != null && !it.isEmpty() }
+
 android {
     namespace = 'com.example.scoreboard'
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures {
+        buildConfig = true
+    }
     defaultConfig {
-        applicationId = 'com.example.scoreboard'
+        applicationId = appId
         minSdk = rootProject.ext.minSdkVersion
         targetSdk = rootProject.ext.targetSdkVersion
         versionCode = 1
-        versionName = '0.0.0'
+        versionName = '0.1.0'
+        buildConfigField 'String', 'SERVER_ORIGIN', "\"${serverOrigin}\""
+    }
+    signingConfigs {
+        if (hasReleaseKey) {
+            release {
+                storeFile file(keystorePath)
+                storePassword keystorePassword
+                keyAlias keyAliasValue
+                keyPassword keyPasswordValue
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseKey) {
+                signingConfig = signingConfigs.release
+            }
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21

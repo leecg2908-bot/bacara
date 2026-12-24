@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { onRequest as requestCode } from '../../../../../functions/api/v1/auth/code.ts'
 import { onRequest as logout } from '../../../../../functions/api/v1/auth/logout.ts'
 import { onRequest as verify } from '../../../../../functions/api/v1/auth/verify.ts'
+import { onRequest as me } from '../../../../../functions/api/v1/me.ts'
 import { generateCode } from '../../../../../functions/api/v1/_lib/crypto.ts'
 import type { Database } from '../../../../../functions/api/v1/_lib/db.ts'
 import { createEmailSender, parseSenderAddress } from '../../../../../functions/api/v1/_lib/email.ts'
@@ -204,6 +205,26 @@ describe('POST /api/v1/auth/verify', () => {
     const [session] = await rows(db, 'SELECT * FROM sessions')
     expect(session).toMatchObject({ client: 'web', expires_at: NOW + 2_592_000_000 })
     expect(JSON.stringify(session)).not.toContain(attributes[0]!.split('=')[1])
+  })
+
+  it('안드로이드 클라이언트는 Keystore 보관용 Bearer 토큰을 받고 웹 쿠키와 섞어 쓸 수 없다', async () => {
+    const code = await issue()
+    const response = await check(code, EMAIL, { headers: { 'x-scoreboard-client': 'android' } })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('set-cookie')).toBeNull()
+    const token = response.headers.get('x-session-token')!
+    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    const [session] = await rows(db, 'SELECT * FROM sessions')
+    expect(session).toMatchObject({ client: 'android', expires_at: NOW + 2_592_000_000 })
+
+    // Bearer로는 인증되지만 웹 쿠키로 바꿔 보내면 client가 달라 거절된다.
+    expect((await call(me, env, { headers: { authorization: `Bearer ${token}` } })).status).toBe(200)
+    expect((await call(me, env, { cookie: `__Host-session=${token}` })).status).toBe(401)
+
+    const out = await call(logout, env, { method: 'POST', body: {}, headers: { authorization: `Bearer ${token}` } })
+    expect(out.status).toBe(204)
+    expect(out.headers.get('set-cookie')).toBeNull()
+    expect((await call(me, env, { headers: { authorization: `Bearer ${token}` } })).status).toBe(401)
   })
 
   it('로그인할 때마다 새 세션이고, 보낸 이전 세션은 없앤다', async () => {

@@ -4,6 +4,8 @@ import java.io.File
 import java.util.Properties
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
 
@@ -58,5 +60,12 @@ class ManifestTest {
         val app = all("application").single()
         assertEquals("false", app.android("allowBackup"))
         assertEquals("false", app.android("usesCleartextTraffic"))
+    }
+
+    @Test
+    fun `임시 com_example 패키지 이름을 쓰지 않는다`() {
+        val pkg = manifest.getAttribute("package")
+        assertTrue(pkg.isNotBlank())
+        assertFalse("정식 applicationId여야 한다: $pkg", pkg.startsWith("com.example."))
     }
 }

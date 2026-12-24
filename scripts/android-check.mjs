@@ -21,7 +21,7 @@ if (import.meta.main) {
     console.error(['안드로이드 앱을 만들 수 없다.', ...missing].join('\n- '))
     process.exitCode = 1
   } else {
-    const tasks = [':app:testDebugUnitTest', ':app:checkLicenses', ':app:assembleDebug']
+    const tasks = [':app:testDebugUnitTest', ':app:checkLicenses', ':app:assembleDebug', ':app:assembleRelease']
     const { status } = spawnSync('./gradlew', ['--console=plain', ...tasks], { cwd: join(root, 'apps/android'), stdio: 'inherit' })
     process.exitCode = status ?? 1
   }

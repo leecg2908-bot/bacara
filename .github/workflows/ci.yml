@@ -46,3 +46,28 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -- --shard=${{ matrix.shard }}/2
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Set up JDK 21 and Android SDK
+        run: |
+          JAVA_DIR="${JAVA_HOME_21_X64:-/usr/lib/jvm/java-21-openjdk-amd64}"
+          if [ ! -d "$JAVA_DIR" ]; then
+            sudo apt-get update && sudo apt-get install -y openjdk-21-jdk-headless
+            JAVA_DIR="/usr/lib/jvm/java-21-openjdk-amd64"
+          fi
+          echo "JAVA_HOME=$JAVA_DIR" >> "$GITHUB_ENV"
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+      - run: npm ci
+      - run: npm run android:check

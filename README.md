@@ -38,7 +38,7 @@ npm run dev
 | `npm run check` | 타입, 린트, 단위 시험, 빌드, 패키지 경계, 라이선스, 서버 코드를 한 번에 검사 |
 | `npm test` | 단위 시험만 |
 | `npm run test:e2e` | 브라우저 시험. 처음 한 번은 `npx playwright install chromium` 필요 |
-| `npm run android:check` | 안드로이드 앱 시험과 디버그 앱 빌드. JDK 21 이상과 안드로이드 SDK 37 필요 |
+| `npm run android:check` | 안드로이드 앱 단위 시험, 라이선스 검사, 디버그 및 R8 축소 릴리스 빌드(`io.github.leecg2908.bacara`). JDK 21 이상과 안드로이드 SDK 37 필요. `-PserverOrigin=https://...`를 주면 Android Keystore 기반 로그인·원격 프로필 킬스위치가 켜지고, `ANDROID_KEYSTORE_*` 환경변수를 주면 릴리스 서명까지 적용 |
 | `npm run gate:p3` | 실제 화면 확인이 끝났는지 검사. 아직 끝나지 않아 실패하는 것이 정상 |
 | `npm run release:check -- preview --local` | 배포 전 점검. Cloudflare에 접속하지 않으며, 배포 설정을 마치기 전이나 `main`에서는 실패한다 |
 

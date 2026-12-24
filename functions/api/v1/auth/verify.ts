@@ -53,8 +53,11 @@ export const onRequest = route({
 
     await deleteSession(env.DB, request)
     await env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now).run()
-    const token = await createSession(env.DB, user.id, now)
+    const client = request.headers.get('x-scoreboard-client') === 'android' ? 'android' : 'web'
+    const token = await createSession(env.DB, user.id, now, client)
 
-    return json(await describeAccount(env, { ...user, email }), { headers: { 'set-cookie': sessionCookie(token) } })
+    return json(await describeAccount(env, { ...user, email }), {
+      headers: client === 'android' ? { 'x-session-token': token } : { 'set-cookie': sessionCookie(token) },
+    })
   },
 })

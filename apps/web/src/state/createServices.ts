@@ -2,6 +2,7 @@
 import { createCaptureSession } from '../capture/captureSession.ts'
 import { createProfileStore } from '../capture/profileFlags.ts'
 import { openBrowserScreen, type OpenScreen } from '../capture/screenReader.ts'
+import { features } from '../features.ts'
 import { createCalibrationStore } from '../storage/calibrationStore.ts'
 import { browserChannel, closeDb, openDb, type ChannelFactory } from '../storage/db.ts'
 import { createSettingsStore } from '../storage/settingsStore.ts'
@@ -31,7 +32,7 @@ export interface ServicesOptions {
   fetch?: typeof fetch
   openScreen?: OpenScreen
   /** 안드로이드 앱에서만 준다. 알림에 쓸 언어를 설정에서 읽는다. */
-  createAndroidApp?: (settings: SettingsStore) => Promise<AndroidApp & { openScreen: OpenScreen; wasCut?: boolean }>
+  createAndroidApp?: (settings: SettingsStore) => Promise<AndroidApp & { openScreen: OpenScreen; wasCut?: boolean; apiFetch?: typeof fetch }>
 }
 
 function browserSchedule(callback: () => void, ms: number): () => void {
@@ -117,15 +118,15 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
     newId,
   })
 
-  const api = createApiClient(send)
+  const api = createApiClient(android?.apiFetch ?? send)
   const isVisible = () => globalThis.document?.visibilityState !== 'hidden'
   const engine = createSyncEngine({
     api,
     store: createSyncStore({ db, shoes, newId }),
     locks,
     lockName: `${dbName}:sync`,
-    // 기록하는 탭은 가려져 있어도 새 판을 올린다.
-    canAutoSync: () => env.navigator.onLine && (isVisible() || lock.isWriter()),
+    // 기록하는 탭은 가려져 있어도 새 판을 올린다. 계정 기능이 꺼진 앱 빌드에서는 동기화 요청을 보내지 않는다.
+    canAutoSync: () => features.account && env.navigator.onLine && (isVisible() || lock.isWriter()),
     now,
     schedule,
   })

@@ -2,6 +2,7 @@
 // 앱 쪽 구현은 apps/android의 ScreenPlugin.kt에 있다.
 import type { FrameEndReason } from '@scoreboard/vision'
 import { connectWorker, type OpenScreen } from '../capture/screenReader.ts'
+import { features } from '../features.ts'
 import { dictionaries } from '../i18n/dictionary.ts'
 import type { AndroidApp, SettingsStore } from '../state/types.ts'
 import { createValue } from '../state/value.ts'
@@ -14,6 +15,14 @@ interface Surface {
 interface Status extends Surface {
   name: string
   wasCut?: boolean
+  hasServer?: boolean
+}
+
+interface NativeApiReply {
+  status: number
+  body?: string
+  contentType?: string
+  retryAfter?: string
 }
 
 /** Capacitor가 화면에 넣어 주는 것 가운데 쓰는 부분. 웹 라이브러리는 따로 싣지 않는다. */
@@ -31,11 +40,15 @@ export interface AndroidScreen {
   openScreen: OpenScreen
   /** 앞의 웹 화면이 읽던 중에 없어졌다. 앱이 꺼졌거나 시스템이 웹 화면만 끝냈다. */
   wasCut: boolean
+  /** 서버 주소가 설정된 빌드에서 네이티브 Keystore 토큰을 붙여 API를 부른다. */
+  apiFetch?: typeof fetch
 }
 
 export async function createAndroidApp(bridge: NativeBridge, settings: SettingsStore): Promise<AndroidApp & AndroidScreen> {
   const call = (method: string, options: object = {}) => bridge.nativePromise('Screen', method, options)
   const status = (await call('status')) as Status
+  const hasServer = Boolean(status.hasServer)
+  features.account = hasServer
   const isFloating = createValue(status.isFloating)
   const canOverlay = createValue(status.canOverlay)
   type OnEnd = (reason: FrameEndReason) => void
@@ -43,6 +56,22 @@ export async function createAndroidApp(bridge: NativeBridge, settings: SettingsS
   let endScreen: OnEnd | null = null
   /** 시작 응답을 기다리는 캡처의 끝을 받는다. */
   let endPending: OnEnd | null = null
+
+  const apiFetch: typeof fetch | undefined = hasServer
+    ? async (input, init) => {
+        const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
+        if (!path.startsWith('/api/v1/')) return fetch(input, init)
+        const reply = (await call('api', {
+          method: init?.method ?? 'GET',
+          path,
+          ...(typeof init?.body === 'string' && { body: init.body }),
+        })) as NativeApiReply
+        const headers = new Headers()
+        if (reply.contentType) headers.set('content-type', reply.contentType)
+        if (reply.retryAfter) headers.set('retry-after', reply.retryAfter)
+        return new Response(reply.status === 204 ? null : (reply.body ?? ''), { status: reply.status, headers })
+      }
+    : undefined
 
   bridge.addListener('Screen', 'surface', (next) => {
     canOverlay.set(next.canOverlay)
@@ -58,6 +87,7 @@ export async function createAndroidApp(bridge: NativeBridge, settings: SettingsS
   return {
     name: status.name,
     wasCut: status.wasCut ?? false,
+    ...(apiFetch && { apiFetch }),
     isFloating,
     canOverlay,
     allowOverlay: () => void call('allowOverlay'),

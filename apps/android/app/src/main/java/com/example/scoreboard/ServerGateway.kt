@@ -1,0 +1,158 @@
+package com.example.scoreboard
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+
+data class OutboundRequest(
+    val method: String,
+    val url: String,
+    val headers: Map<String, String>,
+    val body: ByteArray?,
+    val timeoutMs: Int,
+)
+
+data class InboundResponse(
+    val status: Int,
+    val headers: Map<String, String>,
+    val body: ByteArray,
+)
+
+fun interface HttpTransport {
+    fun execute(request: OutboundRequest): InboundResponse
+}
+
+object UrlConnectionTransport : HttpTransport {
+    override fun execute(request: OutboundRequest): InboundResponse {
+        val connection = (URL(request.url).openConnection() as HttpURLConnection).apply {
+            requestMethod = request.method
+            instanceFollowRedirects = false
+            connectTimeout = request.timeoutMs
+            readTimeout = request.timeoutMs
+            useCaches = false
+            for ((name, value) in request.headers) setRequestProperty(name, value)
+            if (request.body != null) {
+                doOutput = true
+                outputStream.use { it.write(request.body) }
+            }
+        }
+        return try {
+            val code = connection.responseCode
+            val stream = if (code in 200..399) connection.inputStream else connection.errorStream
+            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+            val headers = buildMap {
+                for ((key, values) in connection.headerFields) {
+                    if (key != null && !values.isNullOrEmpty()) put(key.lowercase(), values.last())
+                }
+            }
+            InboundResponse(code, headers, bytes)
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+
+data class ApiReply(
+    val status: Int,
+    val body: String,
+    val contentType: String?,
+    val retryAfter: String?,
+)
+
+private val TOKEN_PATTERN = Regex("^[A-Za-z0-9_-]{43}$")
+private val ALLOWED_METHODS = setOf("GET", "POST", "PUT", "DELETE")
+
+/** HTTPS 순수 출처(`https://host` 또는 `https://host:port`)만 허용한다. */
+fun normalizeServerOrigin(raw: String?): String? {
+    val trimmed = raw?.trim()?.trimEnd('/') ?: return null
+    if (trimmed.isEmpty()) return null
+    val uri = try {
+        URI(trimmed)
+    } catch (_: Exception) {
+        return null
+    }
+    if (uri.scheme?.lowercase() != "https" || uri.host.isNullOrBlank() || uri.userInfo != null) return null
+    if (!uri.rawPath.isNullOrEmpty() || uri.rawQuery != null || uri.rawFragment != null) return null
+    val port = if (uri.port > 0 && uri.port != 443) ":${uri.port}" else ""
+    return "https://${uri.host.lowercase()}$port"
+}
+
+/** 서버 API 경로(`/api/v1/...`)만 허용하고 경로 이탈 문자를 막는다. */
+fun isAllowedApiPath(path: String?): Boolean {
+    if (path == null || !path.startsWith("/api/v1/")) return false
+    if (path.any { it.isWhitespace() || it == '\\' }) return false
+    val pathname = path.substringBefore('?')
+    return !pathname.split('/').any { it == "." || it == ".." }
+}
+
+/**
+ * 안드로이드 앱과 원격 서버 사이의 중계기.
+ * 세션 토큰은 Keystore 저장소에서만 꺼내 붙이고 웹 화면에는 건네지 않으며, 화면 프로필 차단 목록도 서버에서 먼저 읽는다.
+ */
+class ServerGateway(
+    rawOrigin: String?,
+    private val tokens: TokenStore,
+    private val transport: HttpTransport = UrlConnectionTransport,
+) {
+    val origin: String? = normalizeServerOrigin(rawOrigin)
+    val isConfigured: Boolean get() = origin != null
+
+    /** 서버의 최신 `/config/profiles.json`을 읽는다. 서버가 없거나 읽지 못하면 null을 돌려주어 앱 안의 파일로 이어 간다. */
+    fun fetchProfiles(): ByteArray? {
+        val base = origin ?: return null
+        return try {
+            val response = transport.execute(
+                OutboundRequest(
+                    method = "GET",
+                    url = "$base/config/profiles.json",
+                    headers = mapOf("accept" to "application/json", "cache-control" to "no-cache"),
+                    body = null,
+                    timeoutMs = 5_000,
+                ),
+            )
+            val text = String(response.body, Charsets.UTF_8).trim()
+            if (response.status == 200 && text.startsWith("{") && text.contains("\"disabled\"")) response.body else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun forwardApi(method: String, path: String, body: String?): ApiReply {
+        val base = origin ?: throw IOException("server not configured")
+        val upper = method.uppercase()
+        if (upper !in ALLOWED_METHODS || !isAllowedApiPath(path)) throw IOException("forbidden request")
+
+        val headers = buildMap {
+            put("origin", base)
+            put("x-scoreboard-client", "android")
+            tokens.load()?.let { put("authorization", "Bearer $it") }
+            if (body != null) put("content-type", "application/json")
+        }
+        val response = transport.execute(
+            OutboundRequest(
+                method = upper,
+                url = "$base$path",
+                headers = headers,
+                body = body?.toByteArray(Charsets.UTF_8),
+                timeoutMs = 15_000,
+            ),
+        )
+        if (response.status in 300..399) throw IOException("redirect rejected")
+
+        val issued = response.headers["x-session-token"]?.trim()
+        if (issued != null && TOKEN_PATTERN.matches(issued)) tokens.save(issued)
+        val pathname = path.substringBefore('?')
+        val signedOut =
+            response.status == 401 ||
+                (response.status == 204 && ((upper == "POST" && pathname == "/api/v1/auth/logout") || (upper == "DELETE" && pathname == "/api/v1/me")))
+        if (signedOut) tokens.clear()
+
+        return ApiReply(
+            status = response.status,
+            body = String(response.body, Charsets.UTF_8),
+            contentType = response.headers["content-type"],
+            retryAfter = response.headers["retry-after"],
+        )
+    }
+}

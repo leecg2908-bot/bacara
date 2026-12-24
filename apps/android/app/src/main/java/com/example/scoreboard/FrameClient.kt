@@ -12,8 +12,17 @@ import java.io.ByteArrayInputStream
 fun isLocalFrameRequest(scheme: String?, host: String?, path: String?): Boolean =
     scheme == "https" && host?.lowercase() == "localhost" && path == "/_screen/frame"
 
-/** 웹 화면의 Worker가 장면을 달라고 하면 가장 최근 것 한 장을 건넨다. 어디에도 저장하지 않는다. */
-class FrameClient(bridge: Bridge, private val onGone: () -> Unit, private val take: (share: String?) -> Frame?) : BridgeWebViewClient(bridge) {
+/** 앱 안의 웹 화면이 화면 프로필 차단 목록을 요청했는지 확인한다. */
+fun isLocalProfilesRequest(scheme: String?, host: String?, path: String?): Boolean =
+    scheme == "https" && host?.lowercase() == "localhost" && path == "/config/profiles.json"
+
+/** 웹 화면의 Worker가 장면을 달라고 하면 가장 최근 것 한 장을 건네고, 서버가 연결된 앱에서는 최신 프로필 차단 목록도 서버에서 먼저 가져온다. */
+class FrameClient(
+    bridge: Bridge,
+    private val onGone: () -> Unit,
+    private val take: (share: String?) -> Frame?,
+    private val remoteProfiles: () -> ByteArray? = { null },
+) : BridgeWebViewClient(bridge) {
     /** 메모리가 모자라면 시스템이 웹 화면의 프로세스만 끝낸다. 맡지 않으면 앱도 함께 죽는다. */
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
         onGone()
@@ -22,9 +31,20 @@ class FrameClient(bridge: Bridge, private val onGone: () -> Unit, private val ta
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
+        if (isLocalProfilesRequest(url.scheme, url.host, url.path)) {
+            val bytes = remoteProfiles() ?: return super.shouldInterceptRequest(view, request)
+            return WebResourceResponse(
+                "application/json",
+                "utf-8",
+                200,
+                "OK",
+                mapOf("cache-control" to "no-store"),
+                ByteArrayInputStream(bytes),
+            )
+        }
         if (!isLocalFrameRequest(url.scheme, url.host, url.path)) return super.shouldInterceptRequest(view, request)
         if (CaptureService.capture == null) return reply(410, "Gone")
-        val frame = take(request.url.getQueryParameter("area")) ?: return reply(204, "No Content")
+        val frame = take(url.getQueryParameter("area")) ?: return reply(204, "No Content")
         val headers = buildMap {
             put("x-size", "${frame.width},${frame.height}")
             put("x-area", frame.area.text())

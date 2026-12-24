@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FromWorker, ToWorker } from '../capture/protocol.ts'
+import { features } from '../features.ts'
 import type { SettingsStore } from '../state/types.ts'
 import { createAndroidApp, type NativeBridge } from './androidApp.ts'
+
+const initialAccount = features.account
 
 class FakeWorker {
   static made: FakeWorker[] = []
@@ -26,7 +29,10 @@ beforeEach(() => {
   vi.stubGlobal('Worker', FakeWorker)
   vi.stubGlobal('document', { createElement: () => ({ captureStream: () => preview, transferControlToOffscreen: () => target }) })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  features.account = initialAccount
+  vi.unstubAllGlobals()
+})
 
 /** 앱 대신 답한다. 거절할 이유를 주면 그 이유로 거절한다. */
 async function setup(answers: Record<string, unknown> = {}) {
@@ -177,5 +183,24 @@ describe('파일 저장', () => {
     const { app, calls } = await setup({ saveFile: answer })
     expect(await app.saveFile('기록.json', '{}', 'application/json')).toBe(result)
     expect(calls).toEqual([['saveFile', { name: '기록.json', content: '{}', type: 'application/json' }]])
+  })
+})
+
+describe('안드로이드 서버 연동', () => {
+  it('서버 주소가 없는 기본 빌드에서는 계정 기능을 끄고, 서버가 연결된 빌드에서는 네이티브 API 중계를 연다', async () => {
+    const offline = await setup()
+    expect(features.account).toBe(false)
+    expect(offline.app.apiFetch).toBeUndefined()
+
+    const connected = await setup({
+      status: { isFloating: false, canOverlay: true, name: '앱', hasServer: true },
+      api: { status: 200, body: '{"id":"u1","email":"a@b.co","locale":"ko","plan":"free"}', contentType: 'application/json' },
+    })
+    expect(features.account).toBe(true)
+    expect(connected.app.apiFetch).toBeTypeOf('function')
+    const response = await connected.app.apiFetch!('/api/v1/me', { method: 'GET' })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ email: 'a@b.co' })
+    expect(connected.calls).toEqual([['api', { method: 'GET', path: '/api/v1/me' }]])
   })
 })

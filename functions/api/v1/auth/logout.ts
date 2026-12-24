@@ -5,12 +5,12 @@ import { clearedCookie, deleteSession, requireSession } from '../_lib/session.ts
 
 export const onRequest = route({
   async POST({ request, env }) {
-    const { userId } = await requireSession(env.DB, request)
+    const { userId, client } = await requireSession(env.DB, request)
     const { all = false } = await readObject(request, LOGIN_BODY_BYTES, ['all'])
     if (typeof all !== 'boolean') throw new ApiError('INVALID_REQUEST')
 
     if (all) await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(userId).run()
     else await deleteSession(env.DB, request)
-    return noContent({ 'set-cookie': clearedCookie })
+    return noContent(client === 'android' ? {} : { 'set-cookie': clearedCookie })
   },
 })

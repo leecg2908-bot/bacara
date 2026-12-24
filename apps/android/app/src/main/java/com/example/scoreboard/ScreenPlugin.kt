@@ -26,6 +26,7 @@ fun draftFile(context: Context) = File(context.cacheDir, "draft")
 @CapacitorPlugin(name = "Screen")
 class ScreenPlugin : Plugin() {
     private lateinit var floating: FloatingHost
+    private lateinit var gateway: ServerGateway
     /** 앱이 앞에 있을 때 화면에서 차지한 자리. 뒤에 있으면 null. 장면을 건네는 스레드에서도 읽는다. */
     @Volatile private var place: Box? = null
     /** 캡처하지 않을 때도 떠 있는 창을 쓰겠다고 했다. */
@@ -35,8 +36,9 @@ class ScreenPlugin : Plugin() {
 
     override fun load() {
         floating = FloatingHost(activity, bridge.webView, ::surface, ::close)
+        gateway = ServerGateway(BuildConfig.SERVER_ORIGIN, KeystoreTokenVault(context))
         // 웹 화면이 죽으면 앱의 화면을 새로 만든다. 끊긴 캡처는 새 웹 화면이 알린다.
-        bridge.webViewClient = FrameClient(bridge, activity::recreate, ::frame)
+        bridge.webViewClient = FrameClient(bridge, activity::recreate, ::frame, gateway::fetchProfiles)
         CaptureService.onEnd = tellEnd
         activity.window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> look() }
     }
@@ -55,7 +57,36 @@ class ScreenPlugin : Plugin() {
     fun status(call: PluginCall) {
         val wasCut = CaptureService.takeCut(context)
         if (wasCut) activity.runOnUiThread { CaptureService.stop(null) }
-        call.resolve(surfaceNow().put("name", context.applicationInfo.loadLabel(context.packageManager).toString()).put("wasCut", wasCut))
+        call.resolve(
+            surfaceNow()
+                .put("name", context.applicationInfo.loadLabel(context.packageManager).toString())
+                .put("wasCut", wasCut)
+                .put("hasServer", gateway.isConfigured),
+        )
+    }
+
+    /** 서버 주소가 설정된 빌드에서 Keystore 토큰을 붙여 API를 부른다. 웹 화면에는 토큰을 건네지 않는다. */
+    @PluginMethod
+    fun api(call: PluginCall) {
+        val method = call.getString("method") ?: "GET"
+        val path = call.getString("path").orEmpty()
+        val body = call.getString("body")
+        thread {
+            try {
+                val reply = gateway.forwardApi(method, path, body)
+                call.resolve(
+                    JSObject()
+                        .put("status", reply.status)
+                        .put("body", reply.body)
+                        .apply {
+                            reply.contentType?.let { put("contentType", it) }
+                            reply.retryAfter?.let { put("retryAfter", it) }
+                        },
+                )
+            } catch (error: Exception) {
+                call.reject("network", "network", error)
+            }
+        }
     }
 
     /** 다른 앱 위에 표시하는 권한의 설정을 연다. 앱으로 돌아오면 surface로 결과를 알린다. */
