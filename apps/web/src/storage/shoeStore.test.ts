@@ -1,7 +1,7 @@
 import { IDBFactory, IDBIndex, IDBObjectStore } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Round } from '@scoreboard/core'
-import { createFakeChannels, createIds, until } from '../state/testing/fakes.ts'
+import { createFakeChannels, createFakeLocks, createIds, until } from '../state/testing/fakes.ts'
 import { openDb, requestResult, transact } from './db.ts'
 import { createShoeStore, NotWriterError } from './shoeStore.ts'
 
@@ -16,8 +16,10 @@ async function setup() {
   const clock = { t: 1000 }
   const channels = createFakeChannels()
   const newId = createIds()
-  const make = () =>
-    createShoeStore({ db, now: () => ++clock.t, newId, undoWindowMs: 8000, createChannel: channels })
+  const shared = createFakeLocks()
+  /** 탭 하나 */
+  const make = (locks: typeof shared | undefined = shared) =>
+    createShoeStore({ db, now: () => ++clock.t, newId, undoWindowMs: 8000, createChannel: channels, locks })
   const outbox = () =>
     transact(db, ['outbox'], 'readonly', (tx) => requestResult(tx.objectStore('outbox').getAll()))
   const raw = () => transact(db, ['shoes'], 'readonly', (tx) => requestResult(tx.objectStore('shoes').getAll()))
@@ -120,11 +122,13 @@ describe('hide, restore, purge', () => {
     await expect(store.hide('never-saved')).rejects.toThrow('not stored')
   })
 
-  it('숨긴 슈는 되돌리기 시간이 끝난 뒤에만 outbox에 들어간다', async () => {
-    const { store, outbox, clock, put } = await setup()
+  it('숨긴 탭이 닫힌 슈는 되돌리기 시간이 끝난 뒤에만 outbox에 들어간다', async () => {
+    const { store, make, outbox, clock, put } = await setup()
     const shoe = await store.create()
     await put({ ...shoe, revision: 2 })
-    await store.hide(shoe.id)
+    const closing = make()
+    await closing.hide(shoe.id)
+    closing.dispose()
     const hiddenAt = clock.t
     clock.t = hiddenAt + 7000
     await store.purgeExpired()
@@ -132,6 +136,37 @@ describe('hide, restore, purge', () => {
     clock.t = hiddenAt + 8000
     await store.purgeExpired()
     expect(await outbox()).toEqual([expect.objectContaining({ shoeId: shoe.id, op: 'delete', revision: 2 })])
+    expect(await store.get(shoe.id)).toBeUndefined()
+  })
+
+  it.each([['잠금이 있으면 다른 탭도', true], ['잠금이 없으면 그 탭만은', false]])('되돌릴 수 있는 알림이 떠 있는 동안에는 몇 분이 지나도 정리하지 않는다. %s 안다', async (_, hasLocks) => {
+    const { make, clock, outbox, put } = await setup()
+    const store = make(hasLocks ? undefined : (null as never))
+    const shoe = { ...(await store.create()), revision: 2, rounds: [round('r1')] }
+    await put(shoe)
+    await store.hide(shoe.id)
+    clock.t += 5 * 60_000
+    await store.purgeExpired()
+    if (hasLocks) await make().purgeExpired()
+    expect((await store.get(shoe.id))?.deletedAt).toBeDefined()
+    await store.restore(shoe)
+    expect((await store.list()).map(({ id, rounds }) => [id, rounds.length])).toEqual([[shoe.id, 1]])
+    // 다시 지우고 이번에는 알림이 끝났다.
+    await store.hide(shoe.id)
+    await store.purge(shoe.id)
+    expect(await outbox()).toEqual([expect.objectContaining({ shoeId: shoe.id, op: 'delete', revision: 2 })])
+  })
+
+  it('알림이 끝났는데 지우지 못했으면 다음에 정리한다', async () => {
+    const { store, clock, put } = await setup()
+    const shoe = { ...(await store.create()), revision: 2 }
+    await put(shoe)
+    await store.hide(shoe.id)
+    const failing = failPutsTo('outbox')
+    await expect(store.purge(shoe.id)).rejects.toThrow()
+    failing.mockRestore()
+    clock.t += 8000
+    await store.purgeExpired()
     expect(await store.get(shoe.id)).toBeUndefined()
   })
 
@@ -170,13 +205,13 @@ describe('hide, restore, purge', () => {
     expect((await store.getActive())?.id).toBe(shoe.id)
   })
 
-  it('되돌리기 전에 다른 탭이 완전히 지웠어도 지우기 전의 판으로 되살린다', async () => {
+  it('되돌리기 전에 잠금을 모르는 다른 탭이 완전히 지웠어도 지우기 전의 판으로 되살린다', async () => {
     const { store, make, clock, outbox, put } = await setup()
     const shoe = { ...(await store.create()), revision: 2, title: '3번 테이블', rounds: [round('r1')] }
     await put(shoe)
     await store.hide(shoe.id)
     clock.t += 8000
-    await make().purgeExpired()
+    await make(null as never).purgeExpired()
     expect(await store.list()).toEqual([])
     await store.restore(shoe)
     // 서버에는 지웠다고 알렸을 수 있어 새 ID로 올린다.

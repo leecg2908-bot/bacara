@@ -18,6 +18,8 @@ export interface SyncStore {
   /** 지우던 탭이 닫혀 아무도 마무리하지 않은 삭제를 보낼 목록에 넣는다. */
   purgeExpired(): Promise<void>
   pendingIds(): Promise<string[]>
+  /** 지금 보낼 수 있는 것이 있는지. 되돌리기를 기다리는 슈는 정해진 뒤에 보낸다. */
+  canPush(): Promise<boolean>
   /** 보낼 내용을 정하고, 응답을 받지 못했을 때 알아볼 수 있게 무엇을 보냈는지 남긴다. */
   preparePush(id: string): Promise<Push | null>
   /** 번호가 어긋나 서버가 거절했다. 보낸 것이 서버에 닿지 않은 것이 확실하다. */
@@ -38,9 +40,7 @@ export interface SyncStore {
 interface SyncStoreOptions {
   db: IDBDatabase | null
   shoes: Pick<RecorderShoeStore, 'change' | 'purgeExpired' | 'subscribe'>
-  now: () => number
   newId: () => string
-  undoWindowMs: number
 }
 
 const EMPTY: SyncRecord = { owner: '', email: null, expired: false, cursor: null, lastSyncedAt: null }
@@ -71,7 +71,7 @@ function basesOf({ sent, base, revision }: OutboxEntry, remote: Shoe, theirs: Sh
   return sent.isRefused || remote.revision <= revision + 1 ? [base] : [base, sent]
 }
 
-export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncStoreOptions): SyncStore {
+export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncStore {
   const entryOf = (tx: IDBTransaction, id: string): Promise<OutboxEntry | undefined> => requestResult(tx.objectStore('outbox').get(id))
   const putEntry = (tx: IDBTransaction, entry: OutboxEntry) => requestResult(tx.objectStore('outbox').put(entry))
   const deleteEntry = (tx: IDBTransaction, id: string) => requestResult(tx.objectStore('outbox').delete(id))
@@ -137,9 +137,8 @@ export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncSto
     }
 
     const titles = bases.map((base) => base?.title ?? '')
-    // 번호가 둘 이상 올랐는데 보내기 전의 내용 그대로면, 보낸 이름이 저장된 뒤 다른 기기에서 되돌린 것으로 본다.
-    const isRenamedThere = !titles.includes(theirs.title) || (bases.length > 1 && isSame(theirs, bases[0] ?? { rounds: '[]', title: '' }))
-    const hasMyTitle = mine.title !== theirs.title && (!titles.includes(mine.title) || !isRenamedThere)
+    // 보낸 이름을 다른 기기에서 지운 것인지, 이름이 올라가지 않은 사이 다른 기기가 열고 닫기만 한 것인지 알 수 없으면 이 기기에서 붙인 이름을 지킨다.
+    const hasMyTitle = mine.title !== theirs.title && (!titles.includes(mine.title) || titles.includes(theirs.title))
     const merged: Shoe = {
       ...local,
       rounds: kept === 'mine' ? local.rounds : remote.rounds,
@@ -188,20 +187,23 @@ export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncSto
 
     pendingIds: () => transact(db, ['outbox'], 'readonly', async (tx) => (await requestResult(tx.objectStore('outbox').getAllKeys())) as string[]),
 
+    canPush: () =>
+      transact(db, ['outbox', 'shoes'], 'readonly', async (tx) => {
+        for (const id of await requestResult(tx.objectStore('outbox').getAllKeys())) {
+          const shoe = (await requestResult(tx.objectStore('shoes').get(id))) as Shoe | undefined
+          if (shoe?.deletedAt === undefined) return true
+        }
+        return false
+      }),
+
     preparePush: (id) =>
       shoes.change(async (writer) => {
         const entry = await entryOf(writer.tx, id)
         if (!entry) return null
         if (entry.op === 'delete') return { op: 'delete', id, revision: entry.revision }
         const shoe = await writer.load(id)
-        if (shoe?.deletedAt !== undefined) {
-          // 숨긴 슈는 지울지 되살릴지 정해진 뒤에 보낸다.
-          if (shoe.deletedAt > now() - undoWindowMs) return null
-          // 지우던 탭이 닫혀 아무도 정하지 않았다.
-          await writer.removeAndQueue(shoe)
-          const left = await entryOf(writer.tx, id)
-          return left ? { op: 'delete', id, revision: left.revision } : null
-        }
+        // 숨긴 슈는 지울지 되살릴지 정해진 뒤에 보낸다.
+        if (shoe?.deletedAt !== undefined) return null
         if (!shoe) {
           await deleteEntry(writer.tx, id)
           return null

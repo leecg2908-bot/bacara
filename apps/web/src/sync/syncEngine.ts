@@ -57,6 +57,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   let failed = false
   /** 서버의 분당 한도까지 올리고 다음 차례를 기다린다. 실패가 아니라 아직 올리는 중이다. */
   let isPaced = false
+  /** 지금 보낼 수 있는 것이 있다. 되돌리기를 기다리는 슈만 남았으면 정해질 때까지 맞춰도 소용없다. */
+  let canPush = false
   let running: Promise<void> | null = null
   let again = false
   let cancel: (() => void) | null = null
@@ -74,7 +76,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /** 저장된 값에서 상태를 다시 만든다. 다른 탭이 로그인하거나 맞춘 것도 여기서 드러난다. */
   async function refresh(): Promise<void> {
-    const [record, pending] = await Promise.all([store.readRecord(), store.pendingIds()])
+    const [record, pending, isReady] = await Promise.all([store.readRecord(), store.pendingIds(), store.canPush()])
+    canPush = isReady
     const nextAccount = accountOf(record)
     const current = account.getSnapshot()
     if (JSON.stringify(nextAccount) !== JSON.stringify(current)) account.set(nextAccount)
@@ -149,6 +152,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     await store.writeRecord({ lastSyncedAt: now() })
   }
 
+  /** 실패가 이어질수록 오래 기다린다. */
+  function nextRetry(): number {
+    const wait = RETRY_MS[Math.min(failures, RETRY_MS.length - 1)] ?? POLL_MS
+    failures += 1
+    return wait
+  }
+
   /** 여러 탭이 동시에 보내면 자기 자신과 충돌한다. 다른 탭이 맞추는 중이면 맡긴다. */
   async function exclusive(job: () => Promise<void>): Promise<void> {
     if (!locks) return job()
@@ -169,8 +179,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       const retryAfterMs = error instanceof ApiError ? error.retryAfterMs : undefined
       isPaced = error instanceof ApiError && error.status === 429 && retryAfterMs !== undefined && retryAfterMs <= PACE_MS
       failed = !isPaced
-      wait = isPaced ? 0 : (RETRY_MS[Math.min(failures, RETRY_MS.length - 1)] ?? POLL_MS)
-      failures = isPaced ? 0 : failures + 1
+      if (isPaced) failures = 0
+      wait = isPaced ? 0 : nextRetry()
       if (retryAfterMs !== undefined) wait = Math.max(wait, retryAfterMs)
     }
     if (!disposed) plan(wait)
@@ -194,7 +204,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       } while (again && !failed && !isPaced && !disposed)
     })()
       .catch(() => {
+        // 기기의 저장소를 읽지 못했다.
         failed = true
+        if (!disposed) plan(nextRetry())
       })
       .finally(() => {
         running = null
@@ -208,8 +220,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   /** 실패한 뒤에는 정해진 재시도를 기다린다. */
   function planPending() {
-    const { state, pendingCount } = status.getSnapshot()
-    if (!disposed && state === 'idle' && pendingCount > 0) plan(CHANGE_DELAY_MS)
+    if (!disposed && canPush && status.getSnapshot().state === 'idle') plan(CHANGE_DELAY_MS)
   }
 
   const unsubscribe = store.subscribe(() => {

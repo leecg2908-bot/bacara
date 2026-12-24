@@ -1,4 +1,4 @@
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBDatabase, IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
 import type { Shoe } from '@scoreboard/core'
 import { createFakeChannels, createFakeLocks, createManualTimer } from '../state/testing/fakes.ts'
@@ -31,11 +31,12 @@ async function device(server: ReturnType<typeof createFakeServer>, { login = 'me
   const locks = createFakeLocks()
   const channels = createFakeChannels()
   const timer = createManualTimer()
-  const shoes = createShoeStore({ db, now, newId, undoWindowMs: 8000, createChannel: channels })
+  const openTab = () => createShoeStore({ db, now, newId, undoWindowMs: 8000, createChannel: channels, locks })
+  const shoes = openTab()
   const lock = createWriterLock({ name: 'w', locks, createChannel: channels, schedule: timer.schedule })
   const recorder = createRecorder({ shoes, lock, now, newId })
   await recorder.ready
-  const store = createSyncStore({ db, shoes, now, newId, undoWindowMs: 8000 })
+  const store = createSyncStore({ db, shoes, newId })
   const sync = createSyncEngine({ api: server.api, store, locks, lockName: `${name}:sync`, canAutoSync: () => false, now, schedule: timer.schedule })
   await sync.ready
   if (login) await sync.signIn(accountOf(login))
@@ -54,6 +55,12 @@ async function device(server: ReturnType<typeof createFakeServer>, { login = 'me
     timer,
     type,
     pass: (ms: number) => void (time += ms),
+    /** 다른 탭에서 지우고 되돌리기 알림이 끝나기 전에 그 탭을 닫는다. */
+    async hideAndClose(id: string) {
+      const tab = openTab()
+      await tab.hide(id)
+      tab.dispose()
+    },
     async record(text: string) {
       type(text)
       await recorder.settled()
@@ -528,13 +535,20 @@ describe('응답을 받지 못했을 때', () => {
       expect([server.visible(), await phone.list()]).toEqual([['BP'], ['BP']])
     })
 
-    it('다른 기기에서 지운 이름은 되살아나지 않는다', async () => {
-      const { server, phone, pc, id } = await lost('after', 'B', (target, shoeId) => target.shoes.rename(shoeId, '3번'))
-      expect((await pc.shoes.get(id))?.title).toBe('3번')
-      await pc.shoes.rename(id, '')
+    it('이름이 올라갔는지 모르면, 서버의 이름이 그대로여도 이 기기에서 붙인 이름을 지킨다', async () => {
+      // 다른 기기는 열었다 닫기만 했다.
+      const { server, phone, pc, id } = await lost('before', 'B', (target, shoeId) => target.shoes.rename(shoeId, '3번'))
+      await pc.sync.syncNow()
+      await pc.recorder.startNewShoe()
       for (const target of [pc, phone, pc]) await target.sync.syncNow()
-      expect(server.rows.get(id)?.title).toBe('')
-      expect([(await phone.shoes.get(id))?.title, await phone.list()]).toEqual(['', ['B']])
+      expect([server.rows.get(id)?.title, (await phone.shoes.get(id))?.title, (await pc.shoes.get(id))?.title]).toEqual(['3번', '3번', '3번'])
+
+      // 올라간 이름을 다른 기기에서 지웠다. 열었다 닫은 것과 구별할 수 없다.
+      const other = await lost('after', 'B', (target, shoeId) => target.shoes.rename(shoeId, '3번'))
+      expect((await other.pc.shoes.get(other.id))?.title).toBe('3번')
+      await other.pc.shoes.rename(other.id, '')
+      for (const target of [other.pc, other.phone, other.pc]) await target.sync.syncNow()
+      expect([other.server.rows.get(other.id)?.title, (await other.pc.shoes.get(other.id))?.title, await other.phone.list()]).toEqual(['3번', '3번', ['B']])
     })
 
     it('올리지 못한 이름은 다른 기기가 판을 여러 번 더 올렸어도 남는다', async () => {
@@ -696,6 +710,36 @@ describe('삭제', () => {
       expect((await phone.list()).filter(Boolean)).toEqual(expected)
       expect((await pc.list()).filter(Boolean)).toEqual(expected)
       expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
+    })
+
+    it.each(cases)('%s: 알림을 몇 분 붙잡고 있다가 되돌려도 이 기기의 판이 모두 돌아온다', async (_, change, expected) => {
+      const { server, phone, pc, id } = await hidden(change)
+      const shoe = (await phone.shoes.get(id))!
+      phone.pass(5 * 60_000)
+      await phone.sync.syncNow()
+      await phone.shoes.restore(shoe)
+      for (const target of [phone, pc, phone]) await target.sync.syncNow()
+      expect(server.visible().filter(Boolean)).toEqual(expected)
+      expect((await phone.list()).map((text) => text.replace('*', '')).filter(Boolean)).toEqual(expected)
+    })
+
+    it('기록하던 슈를 지우고 몇 분 뒤에 되돌려도 같은 슈에 이어 적는다', async () => {
+      const server = createFakeServer()
+      const phone = await device(server)
+      await phone.record('BPT')
+      await phone.sync.syncNow()
+      const shoe = (await phone.shoes.list())[0]!
+      await phone.shoes.hide(shoe.id)
+      await phone.recorder.settled()
+      phone.pass(5 * 60_000)
+      await phone.sync.syncNow()
+      expect(server.visible()).toEqual(['BPT'])
+      await phone.shoes.restore(shoe)
+      await phone.recorder.settled()
+      await phone.record('B')
+      await phone.sync.syncNow()
+      expect([phone.board(), server.visible()]).toEqual(['BPTB', ['BPTB']])
+      expect((await phone.shoes.list()).map(({ id }) => id)).toEqual([shoe.id])
     })
 
     it('여러 쪽을 받는 중이었으면 뒤쪽 슈는 그대로 받고, 정해진 뒤에 앞쪽부터 다시 받는다', async () => {
@@ -1021,7 +1065,7 @@ describe('다시 시도', () => {
     await phone.sync.syncNow()
     await phone.record('T')
     const [shoe] = await phone.shoes.list()
-    await phone.shoes.hide(shoe!.id)
+    await phone.hideAndClose(shoe!.id)
     await phone.sync.syncNow()
     expect(server.visible()).toEqual(['BP'])
     expect(phone.sync.getSnapshot().pendingCount).toBe(1)
@@ -1038,7 +1082,7 @@ describe('다시 시도', () => {
     await phone.record('BP')
     await phone.sync.syncNow()
     const [shoe] = await phone.shoes.list()
-    await phone.shoes.hide(shoe!.id)
+    await phone.hideAndClose(shoe!.id)
     phone.pass(7000)
     await phone.sync.syncNow()
     expect(server.visible()).toEqual(['BP'])
@@ -1068,13 +1112,50 @@ describe('다시 시도', () => {
     expect(await phone.list()).toEqual(['BPT', 'P'])
   })
 
+  it('맞추기 시작할 때 저장소를 잠깐 읽지 못했어도 스스로 다시 시도한다', async () => {
+    const { server, shoes, sync, waits, isPlanned, runNext } = await scheduled()
+    await sync.signIn(accountOf('me@example.com'))
+    await shoes.create()
+    await sync.syncNow()
+    waits.length = 0
+    // 사파리는 저장 프로세스가 꺼지면 다시 이을 때까지 읽지 못한다.
+    const broken = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(() => {
+      throw new DOMException('Connection to Indexed Database server lost', 'UnknownError')
+    })
+    await sync.syncNow()
+    await sync.syncNow()
+    broken.mockRestore()
+    expect(waits).toEqual([5000, 30_000])
+    expect(isPlanned()).toBe(true)
+    server.log.length = 0
+    await runNext()
+    await vi.waitFor(() => expect(server.log).not.toEqual([]))
+  })
+
+  it('되돌리기를 기다리는 슈만 남았으면 2초마다 헛되이 맞추지 않고, 정해지면 바로 올린다', async () => {
+    const { server, shoes, sync, waits } = await scheduled()
+    await sync.signIn(accountOf('me@example.com'))
+    const shoe = await shoes.create()
+    await shoes.hide(shoe.id)
+    await sync.syncNow()
+    await vi.waitFor(() => expect(sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 1 }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(waits.at(-1)).toBe(60_000)
+    expect(server.visible()).toEqual([])
+    await shoes.restore(shoe)
+    await vi.waitFor(() => expect(waits.at(-1)).toBe(2000))
+    await sync.syncNow()
+    expect(server.visible()).toEqual([''])
+  })
+
   /** 예약한 일을 시험이 직접 부르는 기기 */
   async function scheduled() {
     const server = createFakeServer()
     const db = await openDb('auto', new IDBFactory())
     const newId = () => crypto.randomUUID()
-    const shoes = createShoeStore({ db, now: Date.now, newId, undoWindowMs: 8000, createChannel: () => null })
-    const store = createSyncStore({ db, shoes, now: Date.now, newId, undoWindowMs: 8000 })
+    const locks = createFakeLocks()
+    const shoes = createShoeStore({ db, now: Date.now, newId, undoWindowMs: 8000, createChannel: () => null, locks })
+    const store = createSyncStore({ db, shoes, newId })
     const waits: number[] = []
     let next: (() => void) | null = null
     const schedule = (callback: () => void, ms: number) => {
@@ -1082,7 +1163,7 @@ describe('다시 시도', () => {
       next = callback
       return () => (next = null)
     }
-    const sync = createSyncEngine({ api: server.api, store, locks: createFakeLocks(), lockName: 's', canAutoSync: () => true, now: Date.now, schedule })
+    const sync = createSyncEngine({ api: server.api, store, locks, lockName: 's', canAutoSync: () => true, now: Date.now, schedule })
     await sync.ready
     return {
       server,

@@ -1,6 +1,7 @@
 // 슈 기기 저장 (DB 설계 6장, G-05). shoes와 outbox는 항상 한 트랜잭션으로 기록한다.
 import { decodeShoeExport, encodeRounds, MAX_TITLE_LENGTH, toSyncShoe, type Round, type Shoe } from '@scoreboard/core'
 import type { ShoeStore } from '../state/types.ts'
+import type { LockManagerLike } from '../state/writerLock.ts'
 import { browserChannel, requestResult, transact, type ChannelFactory } from './db.ts'
 
 /** 서버의 슈와 견주는 내용. rounds는 판을 글자로 바꾼 값이다. */
@@ -41,8 +42,6 @@ export interface ShoeWriter {
   putOnly(shoe: Shoe): Promise<void>
   putAndQueue(shoe: Shoe): Promise<void>
   remove(id: string): Promise<void>
-  /** 이 기기에서 지운 것으로 하고, 서버에 있을 수 있으면 삭제를 보낼 목록에 넣는다. */
-  removeAndQueue(shoe: Shoe): Promise<void>
   /** 모든 슈를 서버에 올린 적이 없는 상태로 되돌리고 다시 보낼 목록에 넣는다. */
   detachAll(): Promise<void>
 }
@@ -77,6 +76,8 @@ export interface ShoeStoreOptions {
   newId: () => string
   undoWindowMs: number
   createChannel?: ChannelFactory
+  /** 다른 탭에 되돌리기 알림이 떠 있는지 안다. 없으면 되돌리기 시간으로만 판단한다. */
+  locks?: LockManagerLike | undefined
 }
 
 const FENCE_KEY = 'writer'
@@ -108,7 +109,7 @@ function readShoe(value: unknown): Shoe | undefined {
 }
 
 export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
-  const { db, now, newId, undoWindowMs } = options
+  const { db, now, newId, undoWindowMs, locks } = options
   const listeners = new Set<() => void>()
   const channel = (options.createChannel ?? browserChannel)(`${db?.name ?? 'none'}:shoes`)
 
@@ -123,6 +124,25 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
       mayHaveHidden = true
       emit()
     }
+  }
+
+  /** 이 탭에서 숨기고 되돌릴지 아직 정하지 않은 슈. 알림을 가리키고 있으면 몇 분이고 이어진다. 잠금은 탭이 닫히면 저절로 풀린다. */
+  const undoable = new Map<string, () => void>()
+  const lockOf = (id: string) => `${db?.name ?? 'none'}:undo:${id}`
+  function keepUndoable(id: string) {
+    const kept = new Promise<void>((resolve) => undoable.set(id, resolve))
+    locks?.request(lockOf(id), {}, () => kept).catch(() => {})
+  }
+  function decide(id: string) {
+    undoable.get(id)?.()
+    undoable.delete(id)
+  }
+  /** 되돌리기 알림이 어느 탭에도 떠 있지 않다. */
+  async function isAbandoned(id: string): Promise<boolean> {
+    if (undoable.has(id)) return false
+    if (!locks) return true
+    // 잠금을 쓸 수 없는 브라우저는 거절한다.
+    return locks.request(lockOf(id), { ifAvailable: true }, (lock) => lock !== null).then(Boolean, () => true)
   }
 
   const read = <T>(body: (tx: IDBTransaction) => Promise<T>) => transact(db, ['shoes'], 'readonly', body)
@@ -228,7 +248,6 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
           await requestResult(tx.objectStore('shoes').delete(id))
           changed()
         },
-        removeAndQueue: (shoe) => remove(tx, shoe.id, shoe.revision, changed),
         async detachAll() {
           await requestResult(tx.objectStore('outbox').clear())
           for (const value of await rawAll(tx)) {
@@ -298,8 +317,8 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         await put(tx, { ...shoe, title: cleanTitle(title), updatedAt: now() }, changed)
       }),
 
-    hide: (id) =>
-      write(async (tx, changed) => {
+    async hide(id) {
+      await write(async (tx, changed) => {
         const shoe = await load(tx, id)
         // 한 번도 저장하지 못한 슈다. 숨겼다고 하면 저장되는 순간 되살아난다.
         if (!shoe) throw new Error('shoe is not stored')
@@ -307,7 +326,9 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         await requestResult(tx.objectStore('shoes').put({ ...shoe, deletedAt: now() }))
         mayHaveHidden = true
         changed()
-      }),
+      })
+      keepUndoable(id)
+    },
 
     restore: (shoe) =>
       write(async (tx, changed) => {
@@ -322,23 +343,26 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
           if (await findActive(tx)) next.status = 'closed'
         }
         await put(tx, next, changed)
-      }),
+      }).finally(() => decide(shoe.id)),
 
     purge: (id) =>
       write(async (tx, changed) => {
         const value = (await rawGet(tx, id)) as Stored
         // 되살린 슈는 늦게 도착한 purge로 지우지 않는다.
         if (value?.deletedAt !== undefined) await remove(tx, id, value.revision, changed)
-      }),
+      }).finally(() => decide(id)),
 
     async purgeExpired() {
       if (!mayHaveHidden) return
+      const hidden = ((await read(rawAll)) as NonNullable<Stored>[]).filter(({ deletedAt }) => typeof deletedAt === 'number')
+      const abandoned = new Set<string>()
+      for (const { id } of hidden) if (await isAbandoned(id)) abandoned.add(id)
       mayHaveHidden = await write(async (tx, changed) => {
         const limit = now() - undoWindowMs
         let isLeft = false
         for (const value of (await rawAll(tx)) as NonNullable<Stored>[]) {
           if (typeof value.deletedAt !== 'number') continue
-          if (value.deletedAt <= limit) await remove(tx, value.id, value.revision, changed)
+          if (value.deletedAt <= limit && abandoned.has(value.id)) await remove(tx, value.id, value.revision, changed)
           else isLeft = true
         }
         return isLeft
@@ -397,6 +421,7 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
     change,
 
     dispose() {
+      for (const id of [...undoable.keys()]) decide(id)
       listeners.clear()
       channel?.close()
     },

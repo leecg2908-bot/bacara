@@ -71,7 +71,7 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
     locks = ALONE
   }
 
-  const shoes = createShoeStore({ db, now, newId, undoWindowMs: UNDO_WINDOW_MS, createChannel })
+  const shoes = createShoeStore({ db, now, newId, undoWindowMs: UNDO_WINDOW_MS, createChannel, locks })
   const purge = () => shoes.purgeExpired().catch(() => {})
   await purge()
   // 지우고 바로 다시 열었으면 되돌릴 시간이 남아 있다. 그 시간이 끝난 뒤 한 번 더 정리한다.
@@ -121,7 +121,7 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
   const isVisible = () => globalThis.document?.visibilityState !== 'hidden'
   const engine = createSyncEngine({
     api,
-    store: createSyncStore({ db, shoes, now, newId, undoWindowMs: UNDO_WINDOW_MS }),
+    store: createSyncStore({ db, shoes, newId }),
     locks,
     lockName: `${dbName}:sync`,
     // 기록하는 탭은 가려져 있어도 새 판을 올린다.
