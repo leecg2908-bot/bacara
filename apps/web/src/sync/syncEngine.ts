@@ -119,7 +119,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         }
       } catch (error) {
         if (!(error instanceof ApiError)) throw error
-        if (error.status === 409) conflicts.push(id)
+        if (error.status === 409) {
+          if (item.op === 'put') await store.refusePut(id)
+          conflicts.push(id)
+        }
         // 이 슈만의 문제다. 나머지를 모두 맞춘 뒤 실패로 알린다.
         else if (error.status === 400 || error.status === 413 || error.code === 'SHOE_LIMIT') rejected = error
         else throw error

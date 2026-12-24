@@ -18,6 +18,8 @@ export interface SyncStore {
   pendingIds(): Promise<string[]>
   /** 보낼 내용을 정하고, 응답을 받지 못했을 때 알아볼 수 있게 무엇을 보냈는지 남긴다. */
   preparePush(id: string): Promise<Push | null>
+  /** 번호가 어긋나 서버가 거절했다. 보낸 것이 서버에 닿지 않은 것이 확실하다. */
+  refusePut(id: string): Promise<void>
   finishPut(sent: Shoe, revision: number): Promise<void>
   finishDelete(id: string): Promise<void>
   /** 서버에 원래 슈가 없거나 받을 수 없을 때. 기기 슈를 새 ID로 옮겨 처음부터 올린다. */
@@ -55,9 +57,16 @@ function pickRounds(mine: string, theirs: string, base = '[]'): 'mine' | 'theirs
   return onlyGrew(base, theirs, mine) ? 'mine' : 'both'
 }
 
-/** 두 쪽이 마지막으로 같았던 내용. 응답을 받지 못한 요청도 서버에 저장됐으면 보낸 것까지는 같다. */
-function knownBase({ sent, base }: OutboxEntry, theirs: ShoeContent): ShoeContent | undefined {
-  return sent && sent.rounds === theirs.rounds && sent.rounds !== base?.rounds ? sent : base
+/**
+ * 두 쪽이 마지막으로 같았던 내용. 응답을 받지 못한 요청도 서버에 저장됐으면 보낸 것까지는 같다.
+ * 저장됐는지 알 수 없으면 보내기 전의 것과 보낸 것을 모두 돌려준다.
+ */
+function basesOf({ sent, base, revision }: OutboxEntry, remote: Shoe, theirs: ShoeContent): (ShoeContent | undefined)[] {
+  if (!sent) return [base]
+  const hasNewRounds = !onlyGrew(sent.rounds, base?.rounds ?? '[]')
+  if (isSame(sent, theirs) || (hasNewRounds && onlyGrew(sent.rounds, theirs.rounds))) return [sent]
+  // 저장됐다면 번호가 하나 올랐을 때의 내용은 보낸 것과 같다.
+  return sent.isRefused || remote.revision <= revision + 1 ? [base] : [base, sent]
 }
 
 export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncStoreOptions): SyncStore {
@@ -106,8 +115,10 @@ export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncSto
     if (local.revision >= remote.revision) return true
 
     const mine = contentOf(local)
-    const base = entry ? knownBase(entry, theirs) : mine
-    const kept = pickRounds(mine.rounds, theirs.rounds, base?.rounds)
+    const bases = entry ? basesOf(entry, remote, theirs) : [mine]
+    const picks = new Set(bases.map((base) => pickRounds(mine.rounds, theirs.rounds, base?.rounds)))
+    // 무엇이 기준인지 모르면 어느 쪽이어도 답이 같을 때만 고른다.
+    const kept = picks.size === 1 ? [...picks][0]! : 'both'
     const isSplit = kept === 'both'
     const isDeleted = remote.deletedAt !== undefined
 
@@ -115,7 +126,7 @@ export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncSto
     if (local.deletedAt !== undefined && (isDeleted || isSplit)) return false
 
     if (isDeleted || isSplit) {
-      const isEdited = !base || !isSame(mine, base)
+      const isEdited = bases.some((base) => !base || !isSame(mine, base))
       if (isEdited || local.status === 'active') await moveToCopy(writer, local)
       await deleteEntry(tx, id)
       if (isDeleted) await writer.remove(id)
@@ -123,7 +134,10 @@ export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncSto
       return true
     }
 
-    const hasMyTitle = mine.title !== (base?.title ?? '')
+    const titles = bases.map((base) => base?.title ?? '')
+    // 번호가 둘 이상 올랐는데 보내기 전의 내용 그대로면, 보낸 이름이 저장된 뒤 다른 기기에서 되돌린 것으로 본다.
+    const isRenamedThere = !titles.includes(theirs.title) || (bases.length > 1 && isSame(theirs, bases[0] ?? { rounds: '[]', title: '' }))
+    const hasMyTitle = mine.title !== theirs.title && (!titles.includes(mine.title) || !isRenamedThere)
     const merged: Shoe = {
       ...local,
       rounds: kept === 'mine' ? local.rounds : remote.rounds,
@@ -190,6 +204,12 @@ export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncSto
         }
         await putEntry(writer.tx, { ...entry, sent: contentOf(shoe) })
         return { op: 'put', shoe }
+      }),
+
+    refusePut: (id) =>
+      shoes.change(async (writer) => {
+        const entry = await entryOf(writer.tx, id)
+        if (entry?.sent) await putEntry(writer.tx, { ...entry, sent: { ...entry.sent, isRefused: true } })
       }),
 
     finishPut: (sent, revision) =>

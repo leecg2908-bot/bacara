@@ -481,6 +481,92 @@ describe('응답을 받지 못했을 때', () => {
     expect(server.visible()).toEqual(['BPT'])
     expect(await phone.list()).toEqual(['BPT'])
   })
+
+  describe('그사이 다른 기기가 그 슈를 바꿨으면', () => {
+    type Device = Awaited<ReturnType<typeof device>>
+    /** 휴대폰이 change를 올리다 응답을 잃었다. at이 before면 서버에 닿지도 않았다. */
+    async function lost(at: 'before' | 'after', before: string, change: (phone: Device, id: string) => Promise<unknown>) {
+      const server = createFakeServer()
+      const [phone, pc] = [await device(server), await device(server)]
+      await phone.record(before)
+      if (before) await phone.sync.syncNow()
+      await change(phone, (await phone.shoes.list())[0]?.id ?? '')
+      server.interruptWith((method, when) => {
+        if (method !== 'PUT' || when !== at) return
+        server.interruptWith(null)
+        throw new ApiError(0, 'NETWORK')
+      })
+      await phone.sync.syncNow()
+      await pc.sync.syncNow()
+      const { id } = (await pc.shoes.list())[0]!
+      await pc.recorder.openShoe(id)
+      return { server, phone, pc, id }
+    }
+    const undo = async ({ recorder }: Device) => {
+      expect(recorder.dispatch({ type: 'remove', roundId: recorder.getSnapshot().shoe!.rounds.at(-1)!.id })).toBeNull()
+      await recorder.settled()
+    }
+
+    it.each([
+      ['다른 기기가 되돌린 판', 'B', 'P', async (_: Device, pc: Device) => undo(pc), ['B', 'BP*']],
+      ['새 슈를 처음 올렸을 때 다른 기기가 되돌린 판', '', 'BPT', async (_: Device, pc: Device) => undo(pc), ['BP', 'BPT*']],
+      ['다른 기기가 이어 적은 슈에서 이 기기가 되돌린 판', 'B', 'PT', async (phone: Device, pc: Device) => void (await undo(phone), await pc.record('B')), ['BP*', 'BPTB']],
+    ])('%s은 되살아나지 않고, 이 기기의 판은 사본으로 남는다', async (_, before, sent, change, expected) => {
+      const { server, phone, pc } = await lost('after', before, (target) => target.record(sent))
+      await change(phone, pc)
+      for (const target of [pc, phone, pc]) await target.sync.syncNow()
+      expect(await phone.list()).toEqual(expected)
+      const all = expected.map((text) => text.replace('*', ''))
+      expect([server.visible(), await pc.list()]).toEqual([all, all])
+    })
+
+    it('새로 올린 빈 슈에 적은 판은 사본 없이 그대로 받는다', async () => {
+      const { server, phone, pc } = await lost('after', '', (target) => target.shoes.create())
+      await pc.record('BP')
+      for (const target of [pc, phone]) await target.sync.syncNow()
+      expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
+      expect([server.visible(), await phone.list()]).toEqual([['BP'], ['BP']])
+    })
+
+    it('다른 기기에서 지운 이름은 되살아나지 않는다', async () => {
+      const { server, phone, pc, id } = await lost('after', 'B', (target, shoeId) => target.shoes.rename(shoeId, '3번'))
+      expect((await pc.shoes.get(id))?.title).toBe('3번')
+      await pc.shoes.rename(id, '')
+      for (const target of [pc, phone, pc]) await target.sync.syncNow()
+      expect(server.rows.get(id)?.title).toBe('')
+      expect([(await phone.shoes.get(id))?.title, await phone.list()]).toEqual(['', ['B']])
+    })
+
+    it('올리지 못한 이름은 다른 기기가 판을 여러 번 더 올렸어도 남는다', async () => {
+      const { server, phone, pc, id } = await lost('before', 'B', (target, shoeId) => target.shoes.rename(shoeId, '3번'))
+      for (const text of ['P', 'T']) {
+        await pc.record(text)
+        await pc.sync.syncNow()
+      }
+      for (const target of [phone, pc]) await target.sync.syncNow()
+      expect(server.rows.get(id)?.title).toBe('3번')
+      expect([await phone.list(), await pc.list()]).toEqual([['BPT'], ['BPT']])
+    })
+  })
+
+  it('번호가 어긋나 거절된 판은 서버에 닿지 않은 것이 확실하므로, 다른 기기가 이름만 바꿨으면 사본 없이 다시 올린다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('B')
+    await phone.sync.syncNow()
+    await phone.record('P')
+    const [row] = server.rows.values()
+    // 받은 뒤 올리기 전에 다른 기기가 두 번 올렸다.
+    server.interruptWith((method, when) => {
+      if (method !== 'PUT' || when !== 'before') return
+      server.interruptWith(null)
+      server.rows.set(row!.id, { ...row!, title: '저녁', revision: row!.revision + 2, updatedAt: row!.updatedAt + 20 })
+    })
+    await phone.sync.syncNow()
+    expect(await phone.list()).toEqual(['BP'])
+    expect(server.visible()).toEqual(['BP'])
+    expect(server.rows.get(row!.id)?.title).toBe('저녁')
+  })
 })
 
 describe('삭제', () => {

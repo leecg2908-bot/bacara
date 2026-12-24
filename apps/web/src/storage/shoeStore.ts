@@ -14,8 +14,8 @@ export interface OutboxEntry {
   op: 'put' | 'delete'
   revision: number
   queuedAt: number
-  /** 마지막으로 보낸 것. 응답을 받지 못했을 때 서버의 슈가 내가 보낸 것인지 알아본다. */
-  sent?: ShoeContent
+  /** 마지막으로 보낸 것. 응답을 받지 못했을 때 서버의 슈가 내가 보낸 것인지 알아본다. isRefused면 서버가 받지 않았다. */
+  sent?: ShoeContent & { isRefused?: boolean }
   /** 서버와 마지막으로 같았던 것. 이 기기가 무엇을 바꿨는지 알아본다. 서버에 올린 적이 없으면 없다. */
   base?: ShoeContent
 }
