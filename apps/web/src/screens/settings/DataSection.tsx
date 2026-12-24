@@ -9,6 +9,7 @@ import { returnFocus } from '../../layout/keepFocus.ts'
 import { useToast } from '../../layout/Toast.tsx'
 import { listWithRecorded } from '../../state/withRecorded.ts'
 import { useSaveFile } from '../../useSaveFile.ts'
+import { ImportBackup } from './ImportBackup.tsx'
 
 /** 저장된 슈. 읽는 중이면 null, 읽지 못하면 'error'. */
 function useStoredShoes(): Shoe[] | 'error' | null {
@@ -44,7 +45,8 @@ export function DataSection() {
   const id = useId()
 
   const shoes = Array.isArray(stored) ? listWithRecorded(stored, recording, isOvertaken) : null
-  const exportReason = stored === 'error' ? words.listFailed : shoes === null ? t.common.loading : shoes.length === 0 ? words.noShoes : null
+  const listReason = stored === 'error' ? words.listFailed : shoes === null ? t.common.loading : null
+  const exportReason = listReason ?? (shoes?.length === 0 ? words.noShoes : null)
   const clearReason = !isWriter ? words.clearNotWriter : null
   const close = useCallback(() => setConfirming(false), [])
 
@@ -70,6 +72,8 @@ export function DataSection() {
           </p>
         )}
       </div>
+
+      <ImportBackup shoes={shoes} reason={listReason} />
 
       <div className="settings-action">
         <p className="settings-hint">{words.clearHint}</p>

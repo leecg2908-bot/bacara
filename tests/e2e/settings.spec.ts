@@ -202,6 +202,38 @@ test('기록판에서 방금 넣은 판도 전체 내보내기에 들어 있다'
   expect(parsed.ok && parsed.value.find((item) => item.id === id(3))!.rounds.map((round) => round.winner)).toEqual(['player', 'banker', 'tie', 'player', 'player'])
 })
 
+test('백업 가져오기: 기기 기록을 지운 뒤 내보낸 파일로 모두 되돌린다', async ({ page }) => {
+  await seed(page, three())
+  const { text } = await download(page)
+  await page.getByRole('button', { name: '기기 기록 삭제' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '삭제', exact: true }).click()
+  await expect(page.getByText('내보낼 슈가 없어요.')).toBeVisible()
+
+  const dialog = page.getByRole('dialog')
+  const choose = async (content: string) => {
+    const open = page.getByRole('button', { name: '백업 가져오기' })
+    await open.focus()
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')])
+    await chooser.setFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(content) })
+  }
+  await choose(text.slice(0, -10))
+  await expect(page.getByRole('alert')).toContainText('내용이 깨졌어요')
+  await choose(text)
+  await expect(dialog).toContainText('새로 넣을 슈: 3개')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expectAccessible(page)
+  await noOverflow(page)
+  await dialog.getByRole('button', { name: '가져오기', exact: true }).click()
+  await expect(page.getByText('슈 3개를 가져왔어요')).toBeVisible()
+  await expect(dialog).toBeHidden()
+
+  await page.reload()
+  const stored = ((await readStore(page, 'shoes')) as ReturnType<typeof three>).sort((a, b) => a.id.localeCompare(b.id))
+  expect(stored).toEqual(three().map((item) => ({ ...item, status: 'closed', updatedAt: expect.any(Number) })))
+  await choose(text)
+  await expect(dialog).toContainText('이 파일에는 새로 넣을 슈가 없어요.')
+})
+
 test('기기 기록 삭제: 슈는 모두 사라지고 언어, 설정, 첫 방문 확인은 남는다', async ({ page }) => {
   await seed(page, three(), { locale: 'en', markStyle: 'hanzi', leftHanded: true, onboardingAcceptedAt: 12345 })
   const open = page.getByRole('button', { name: 'Delete device records' })

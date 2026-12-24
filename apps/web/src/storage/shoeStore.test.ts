@@ -1,6 +1,6 @@
 import { IDBFactory, IDBIndex, IDBObjectStore } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Round } from '@scoreboard/core'
+import type { Round, Shoe } from '@scoreboard/core'
 import { createFakeChannels, createFakeLocks, createIds, until } from '../state/testing/fakes.ts'
 import { openDb, requestResult, transact } from './db.ts'
 import { createShoeStore, NotWriterError } from './shoeStore.ts'
@@ -241,6 +241,82 @@ describe('hide, restore, purge', () => {
     await store.create()
     expect((await raw()).find((s) => s.id === shoe.id)?.status).toBe('closed')
     expect((await outbox()).find((e) => e.shoeId === shoe.id)).toEqual(before)
+  })
+})
+
+describe('importShoes', () => {
+  const id = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+  const backup = (n: number, rounds: Round[], patch: Partial<Shoe> = {}): Shoe => ({
+    id: id(n), title: '', status: 'closed', rounds, startedAt: n, updatedAt: n, revision: 0, schemaVersion: 1, ...patch,
+  })
+
+  it('없는 슈를 닫힌 채로 넣고, 서버에 처음 올리는 슈로 outbox에 남긴다', async () => {
+    const { store, outbox } = await setup()
+    const mine = await store.create()
+    expect(await store.importShoes([backup(1, [round('a')], { title: '저녁', status: 'active', revision: 7 }), backup(2, [round('b')])])).toBe(2)
+    expect(await store.get(id(1))).toMatchObject({ title: '저녁', status: 'closed', revision: 0, startedAt: 1, rounds: [round('a')] })
+    expect((await store.getActive())?.id).toBe(mine.id)
+    expect((await outbox()).find((entry) => entry.shoeId === id(1))).toEqual({ shoeId: id(1), op: 'put', revision: 0, queuedAt: expect.any(Number) })
+  })
+
+  it('같은 파일을 다시 넣어도 늘지 않는다', async () => {
+    const { store } = await setup()
+    const file = [backup(1, [round('a')]), backup(2, [round('b')])]
+    await store.importShoes(file)
+    expect(await store.importShoes(file)).toBe(0)
+    expect(await store.list()).toHaveLength(2)
+  })
+
+  it('판이 다르면 기기의 슈는 그대로 두고 사본을 만든다', async () => {
+    const { store, put } = await setup()
+    const mine = backup(1, [round('a'), round('x')], { title: '내 이름', revision: 3 })
+    await put(mine)
+    const file = [backup(1, [round('a'), round('b')])]
+    expect(await store.importShoes(file)).toBe(1)
+    expect(await store.get(id(1))).toEqual(mine)
+    const copy = (await store.list()).find((shoe) => shoe.id !== id(1))
+    expect(copy).toMatchObject({ conflictOf: id(1), revision: 0, status: 'closed', rounds: [round('a'), round('b')] })
+    expect(await store.importShoes(file)).toBe(0)
+  })
+
+  it('지우고 되돌리기를 기다리는 슈는 새 ID로 넣어, 지우기가 끝나도 남는다', async () => {
+    const { store, put } = await setup()
+    await put(backup(1, [round('a')], { revision: 3 }))
+    await store.hide(id(1))
+    expect(await store.importShoes([backup(1, [round('a')])])).toBe(1)
+    await store.purge(id(1))
+    const [kept, ...rest] = await store.list()
+    expect(rest).toEqual([])
+    expect(kept?.id).not.toBe(id(1))
+    expect(kept?.rounds).toEqual([round('a')])
+  })
+
+  it('아직 서버에 알리지 않은 삭제를 지우지 않는다', async () => {
+    const { store, put, outbox } = await setup()
+    await put(backup(1, [round('a')], { revision: 3 }))
+    await store.hide(id(1))
+    await store.purge(id(1))
+    await store.importShoes([backup(1, [round('a')])])
+    expect((await outbox()).map(({ shoeId, op }) => [shoeId === id(1), op]).sort()).toEqual([[false, 'put'], [true, 'delete']])
+  })
+
+  it('하나라도 저장하지 못하면 아무것도 넣지 않는다', async () => {
+    const { store, outbox } = await setup()
+    const bad = backup(2, [round('b'), round('b')])
+    await expect(store.importShoes([backup(1, [round('a')]), bad])).rejects.toThrow()
+    expect(await store.list()).toEqual([])
+    expect(await outbox()).toEqual([])
+  })
+
+  it('다른 탭의 목록에도 알린다', async () => {
+    const { store, make } = await setup()
+    const listener = vi.fn()
+    make().subscribe(listener)
+    await store.importShoes([backup(1, [round('a')])])
+    await until(() => listener.mock.calls.length > 0)
+    listener.mockClear()
+    await store.importShoes([backup(1, [round('a')])])
+    expect(listener).not.toHaveBeenCalled()
   })
 })
 

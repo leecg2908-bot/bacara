@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { parseShoeExport } from '@scoreboard/core'
+import { parseShoeExport, shoesToJson } from '@scoreboard/core'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -161,6 +161,91 @@ describe('전체 내보내기', () => {
     const exporter = button('전체 내보내기')
     expect(exporter.disabled).toBe(true)
     expect(document.getElementById(exporter.getAttribute('aria-describedby')!)?.textContent).toBe('내보낼 슈가 없어요.')
+  })
+})
+
+describe('백업 가져오기', () => {
+  const input = () => document.querySelector<HTMLInputElement>('input[type=file]')!
+  const jsonFile = (text: string) => new File([text], 'backup.json', { type: 'application/json' })
+  const pick = (user: ReturnType<typeof userEvent.setup>, text: string) => user.upload(input(), jsonFile(text))
+
+  it('넣을 수를 먼저 보여 주고, 확인해야 넣는다', async () => {
+    const [first, second] = shoes()
+    // 시험 자료의 판 ID는 슈끼리 겹친다. 시각이 다르면 다른 판이다.
+    const third = shoeOf('B', { id: '00000000-0000-4000-8000-000000000003', startedAt: Date.UTC(2026, 11, 24) })
+    const edited = { ...second!, rounds: second!.rounds.slice(0, 1) }
+    const { user, currentShoes } = show({ shoes: [first!, edited] })
+    await ready()
+    await pick(user, shoesToJson([first!, second!, third]))
+    const dialog = await screen.findByRole('dialog')
+    for (const line of ['새로 넣을 슈: 1개', '판이 달라서 사본으로 넣을 슈: 1개', '이미 있어서 건너뛸 슈: 1개']) expect(within(dialog).getByText(line)).toBeTruthy()
+    expect(within(dialog).queryByText(/서버에도 저장돼요/)).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: '취소' }))
+    expect(currentShoes()).toHaveLength(2)
+
+    // 같은 파일을 다시 고를 수 있어야 한다.
+    await pick(user, shoesToJson([first!, second!, third]))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '가져오기' }))
+    expect(await screen.findByText('슈 2개를 가져왔어요')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(currentShoes()).toHaveLength(4)
+  })
+
+  it('슈가 하나도 없는 기기에서도 가져올 수 있다', async () => {
+    const { user, currentShoes } = show()
+    await screen.findByText('내보낼 슈가 없어요.')
+    expect(button('백업 가져오기').disabled).toBe(false)
+    await pick(user, shoesToJson(shoes()))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '가져오기' }))
+    expect(await screen.findByText('슈 3개를 가져왔어요')).toBeTruthy()
+    expect(currentShoes().map((shoe) => shoe.status)).toEqual(['closed', 'closed', 'closed'])
+  })
+
+  it('새로 넣을 것이 없으면 닫기만 있다', async () => {
+    const { user } = show({ shoes: shoes() })
+    await ready()
+    await pick(user, shoesToJson(shoes()))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('이 파일에는 새로 넣을 슈가 없어요.')).toBeTruthy()
+    expect(within(dialog).queryByRole('button', { name: '가져오기' })).toBeNull()
+  })
+
+  it.each([
+    ['CSV나 다른 글', 'shoe_id,title', /JSON 파일이 아니거나 내용이 깨졌어요/],
+    ['다른 앱의 JSON', '{"shoes":[]}', /JSON 파일이 아니거나 내용이 깨졌어요/],
+    ['새 버전의 파일', '{"format":"baccarat-scoreboard","v":2,"shoes":[]}', /더 새로운 버전의 앱에서 만든 파일/],
+  ])('%s: 이유를 알리고 아무것도 바꾸지 않는다', async (_, text, message) => {
+    const { user, currentShoes } = show({ shoes: shoes() })
+    await ready()
+    await pick(user, text)
+    expect((await screen.findByRole('alert')).textContent).toMatch(message)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(currentShoes()).toHaveLength(3)
+    // 알맞은 파일을 고르면 앞의 안내는 사라진다.
+    await pick(user, shoesToJson(shoes()))
+    await screen.findByRole('dialog')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('저장하지 못하면 바뀐 것이 없다고 알리고, 다시 누를 수 있게 초점을 돌려준다', async () => {
+    const { user, services } = show()
+    let fail = () => {}
+    services.shoes.importShoes = () => new Promise((_, reject) => (fail = () => reject(new Error('quota'))))
+    await screen.findByText('내보낼 슈가 없어요.')
+    await pick(user, shoesToJson(shoes()))
+    const confirm = within(await screen.findByRole('dialog')).getByRole('button', { name: '가져오기' })
+    await user.click(confirm)
+    act(() => (document.activeElement as HTMLElement).blur())
+    await act(async () => fail())
+    await waitFor(() => expect(document.activeElement).toBe(confirm))
+    expect(screen.getByRole('alert').textContent).toContain('바뀐 기록은 없어요')
+  })
+
+  it('로그인한 상태면 서버에도 저장된다고 알린다', async () => {
+    const { user } = show({ account: { status: 'signed-in', email: 'me@example.com' } })
+    await screen.findByText('내보낼 슈가 없어요.')
+    await pick(user, shoesToJson(shoes()))
+    expect(within(await screen.findByRole('dialog')).getByText(/서버에도 저장돼요/)).toBeTruthy()
   })
 })
 

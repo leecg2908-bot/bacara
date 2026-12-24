@@ -31,6 +31,11 @@ export interface ShoeStore {
   purge(id: string): Promise<void>
   /** 되돌리기 시간이 지난 숨긴 슈를 모두 정리한다. 앱을 켤 때와 동기화를 시작할 때 부른다. */
   purgeExpired(): Promise<void>
+  /**
+   * 백업 파일의 슈를 넣는다. 기기에 있는 슈는 바꾸지 않고, 넣은 슈는 모두 닫힌 채로 둔다. 하나라도 실패하면 아무것도 넣지 않는다.
+   * 넣은 슈의 수를 돌려준다.
+   */
+  importShoes(backup: readonly Shoe[]): Promise<number>
   /** 이 탭이나 다른 탭에서 저장된 슈가 바뀌면 부른다. */
   subscribe(listener: () => void): Unsubscribe
 }

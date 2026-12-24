@@ -1,5 +1,5 @@
 // 슈 기기 저장 (DB 설계 6장, G-05). shoes와 outbox는 항상 한 트랜잭션으로 기록한다.
-import { decodeShoeExport, encodeRounds, MAX_TITLE_LENGTH, toSyncShoe, type Round, type Shoe } from '@scoreboard/core'
+import { decodeShoeExport, encodeRounds, MAX_TITLE_LENGTH, planImport, toSyncShoe, type Round, type Shoe } from '@scoreboard/core'
 import type { ShoeStore } from '../state/types.ts'
 import type { LockManagerLike } from '../state/writerLock.ts'
 import { browserChannel, requestResult, transact, type ChannelFactory } from './db.ts'
@@ -370,6 +370,27 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         return isLeft
       })
     },
+
+    importShoes: (backup) =>
+      write(async (tx, changed) => {
+        const added = planImport(await visible(tx), backup).filter(({ action }) => action !== 'same')
+        for (const { shoe, action } of added) {
+          // 되돌리기를 기다리는 슈와 서버에 아직 알리지 않은 삭제는 그대로 둔다. 같은 ID로 넣으면 그 삭제가 사라진다.
+          const isTaken = (await rawGet(tx, shoe.id)) !== undefined || (await requestResult(tx.objectStore('outbox').get(shoe.id))) !== undefined
+          const next = readShoe({
+            ...shoe,
+            id: isTaken ? newId() : shoe.id,
+            status: 'closed',
+            updatedAt: now(),
+            // 백업한 뒤에 계정을 바꿨거나 서버에서 지웠을 수 있다. 처음 올리는 슈로 두면 동기화가 서버의 것과 견준다.
+            revision: 0,
+            ...(action === 'copy' && { conflictOf: shoe.id }),
+          })
+          if (!next) throw new Error('invalid shoe')
+          await put(tx, next, changed)
+        }
+        return added.length
+      }),
 
     subscribe(listener) {
       listeners.add(listener)

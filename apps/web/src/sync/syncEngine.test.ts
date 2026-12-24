@@ -144,6 +144,56 @@ describe('올리기와 받기', () => {
   })
 })
 
+describe('백업 가져오기', () => {
+  async function backedUp() {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('BPB')
+    await phone.sync.syncNow()
+    return { server, phone, file: await phone.shoes.list() }
+  }
+
+  it('다른 기기에서 지워 서버에도 삭제가 남은 슈를 되살리고, 다른 기기에도 하나만 보인다', async () => {
+    const { server, file } = await backedUp()
+    const pc = await device(server)
+    await pc.sync.syncNow()
+    await pc.shoes.hide(file[0]!.id)
+    await pc.shoes.purge(file[0]!.id)
+    await pc.sync.syncNow()
+    expect(server.visible()).toEqual([])
+
+    expect(await pc.shoes.importShoes(file)).toBe(1)
+    await pc.sync.syncNow()
+    expect(server.visible()).toEqual(['BPB'])
+    // 서버가 새 ID로 받았어도 같은 파일을 또 넣지 않는다.
+    expect(await pc.shoes.importShoes(file)).toBe(0)
+    await pc.sync.syncNow()
+    expect(await pc.shoes.list()).toHaveLength(1)
+    expect(server.visible()).toEqual(['BPB'])
+  })
+
+  it('서버에 그대로 있는 슈를 새 기기에서 먼저 가져와도 둘이 되지 않는다', async () => {
+    const { server, file } = await backedUp()
+    const pc = await device(server)
+    expect(await pc.shoes.importShoes(file)).toBe(1)
+    await pc.sync.syncNow()
+    expect(await pc.list()).toEqual(['BPB'])
+    expect(server.visible()).toEqual(['BPB'])
+    expect(pc.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
+  })
+
+  it('백업한 뒤에 다른 기기에서 이어 적었으면 긴 쪽이 남는다', async () => {
+    const { server, phone, file } = await backedUp()
+    await phone.record('TT')
+    await phone.sync.syncNow()
+    const pc = await device(server)
+    await pc.shoes.importShoes(file)
+    await pc.sync.syncNow()
+    expect(await pc.list()).toEqual(['BPBTT'])
+    expect(server.visible()).toEqual(['BPBTT'])
+  })
+})
+
 describe('충돌', () => {
   async function shared(text = 'BP') {
     const server = createFakeServer()

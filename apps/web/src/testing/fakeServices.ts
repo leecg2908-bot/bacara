@@ -1,5 +1,5 @@
 // 화면 테스트와 데모에서 쓰는 가짜 데이터 계층. 저장하지 않고 메모리에만 둔다.
-import { applyLedger, createLedger } from '@scoreboard/core'
+import { applyLedger, createLedger, planImport } from '@scoreboard/core'
 import type { DeviceStatus, LedgerCommand, Round, Settings, Shoe, SyncStatus } from '@scoreboard/core'
 import { dictionaries } from '../i18n/dictionary.ts'
 import type { AccountState, AndroidApp, Readable, Recorder, RecorderSnapshot, Services } from '../state/types.ts'
@@ -247,6 +247,12 @@ export function fakeServices(options: FakeOptions = {}) {
         changed()
       },
       purgeExpired: async () => {},
+      importShoes: async (backup) => {
+        const added = planImport(shoes, backup).filter(({ action }) => action !== 'same')
+        shoes = [...shoes, ...added.map(({ shoe, action }): Shoe => ({ ...shoe, status: 'closed', ...(action === 'copy' && { id: newId(), conflictOf: shoe.id }) }))]
+        changed()
+        return added.length
+      },
       subscribe: (listener) => {
         shoeListeners.add(listener)
         return () => shoeListeners.delete(listener)
