@@ -43,12 +43,12 @@ export interface AccountApi {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 const numberOf = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
 
-export function createApiClient(send: typeof fetch): SyncApi & AccountApi {
-  async function request(method: string, path: string, body?: unknown): Promise<unknown> {
+export function createApiClient(fetcher: typeof fetch): SyncApi & AccountApi {
+  async function send(method: string, path: string, body?: unknown): Promise<{ status: number; data: unknown }> {
     let response: Response
     let data: unknown
     try {
-      response = await send(`/api/v1${path}`, {
+      response = await fetcher(`/api/v1${path}`, {
         method,
         credentials: 'same-origin',
         ...(body !== undefined && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
@@ -59,7 +59,7 @@ export function createApiClient(send: typeof fetch): SyncApi & AccountApi {
     } catch {
       throw new ApiError(0, 'NETWORK')
     }
-    if (response.ok) return data
+    if (response.ok) return { status: response.status, data }
     const error = isRecord(data) && isRecord(data.error) ? data.error : {}
     const seconds = Number(response.headers.get('retry-after'))
     throw new ApiError(response.status, typeof error.code === 'string' ? error.code : 'UNKNOWN', {
@@ -69,8 +69,13 @@ export function createApiClient(send: typeof fetch): SyncApi & AccountApi {
   }
   /** 약속과 다른 응답은 서버 오류로 다룬다. 형식을 모르는 값을 저장하지 않는다. */
   const invalid = () => new ApiError(502, 'INVALID_RESPONSE')
+  const request = async (method: string, path: string, body?: unknown) => (await send(method, path, body)).data
+  /** 내용 없이 성공만 알리는 요청. 앱 화면을 돌려주는 서버의 200을 처리한 것으로 보지 않는다. */
+  async function command(method: string, path: string, body?: unknown): Promise<void> {
+    if ((await send(method, path, body)).status !== 204) throw invalid()
+  }
   function accountOf(data: unknown): Account {
-    if (!isRecord(data) || typeof data.email !== 'string') throw invalid()
+    if (!isRecord(data) || typeof data.email !== 'string' || typeof data.id !== 'string') throw invalid()
     return data as unknown as Account
   }
 
@@ -89,7 +94,7 @@ export function createApiClient(send: typeof fetch): SyncApi & AccountApi {
       return { revision, updatedAt }
     },
     async deleteShoe(id, revision) {
-      await request('DELETE', `/shoes/${id}?revision=${revision}`)
+      await command('DELETE', `/shoes/${id}?revision=${revision}`)
     },
     async requestCode(email) {
       const data = await request('POST', '/auth/code', { email })
@@ -101,13 +106,13 @@ export function createApiClient(send: typeof fetch): SyncApi & AccountApi {
       return accountOf(await request('POST', '/auth/verify', { email, code }))
     },
     async logout(everywhere) {
-      await request('POST', '/auth/logout', everywhere ? { all: true } : {})
+      await command('POST', '/auth/logout', everywhere ? { all: true } : {})
     },
     async me() {
       return accountOf(await request('GET', '/me'))
     },
     async deleteAccount() {
-      await request('DELETE', '/me')
+      await command('DELETE', '/me')
     },
   }
 }

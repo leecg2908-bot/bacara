@@ -24,7 +24,7 @@ function world(overrides: ServicesOptions = {}) {
     },
     ...overrides,
   }
-  return { factory, clock, make: () => createServices(options) }
+  return { factory, clock, timer, make: () => createServices(options) }
 }
 
 const B = { winner: 'banker', playerPair: false, bankerPair: false } as const
@@ -41,6 +41,21 @@ describe('createServices', () => {
     expect(second.recorder.getSnapshot().shoe?.rounds).toHaveLength(1)
     expect(second.settings.getSnapshot().leftHanded).toBe(true)
     expect(second.device.getSnapshot()).toMatchObject({ saveState: 'saved', isWriter: true })
+  })
+
+  it('슈를 지우고 곧바로 다시 열어도, 되돌릴 시간이 끝나면 지워진다', async () => {
+    const { make, clock, timer } = world()
+    const first = await make()
+    first.recorder.record(B)
+    await until(() => first.device.getSnapshot().saveState === 'saved')
+    const { id } = first.recorder.getSnapshot().shoe!
+    await first.shoes.hide(id)
+    first.dispose()
+    const second = await make()
+    expect(await second.shoes.get(id)).toBeTruthy()
+    clock.t += UNDO_WINDOW_MS
+    timer.fire()
+    await vi.waitFor(async () => expect(await second.shoes.get(id)).toBeUndefined())
   })
 
   it.each([

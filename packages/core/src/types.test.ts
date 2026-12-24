@@ -74,7 +74,7 @@ const contracts: Record<string, Record<string, true>> = {
   } satisfies Keys<DeviceStatus>,
   sync_status: { state: true, lastSyncedAt: true, pendingCount: true } satisfies Keys<SyncStatus>,
   login: { email: true, code: true, attemptsRemaining: true, expiresAt: true } satisfies Keys<LoginRequest>,
-  account: { email: true, locale: true, plan: true } satisfies Keys<Account>,
+  account: { id: true, email: true, locale: true, plan: true } satisfies Keys<Account>,
 }
 
 // packages/vision/src/types.test.ts에서 확인한다.

@@ -1,5 +1,5 @@
 // 기기와 서버를 맞춘다. 언제 보내고 받을지만 정하고, 반영하는 규칙은 storage/syncStore.ts에 있다.
-import type { SyncStatus } from '@scoreboard/core'
+import type { Account, SyncStatus } from '@scoreboard/core'
 import type { LockManagerLike } from '../state/writerLock.ts'
 import type { AccountState, Readable, SyncService } from '../state/types.ts'
 import { createValue } from '../state/value.ts'
@@ -13,13 +13,17 @@ const OVERLAP_MS = 5000
 const CHANGE_DELAY_MS = 2000
 const POLL_MS = 60_000
 const RETRY_MS = [5_000, 30_000, 120_000, 600_000]
+/** 서버의 저장 한도는 1분마다 새로 센다. 이보다 오래 기다리라는 것은 다른 문제다. */
+const PACE_MS = 60_000
 
 export interface SyncEngine extends SyncService {
   account: Readable<AccountState>
   /** 저장된 로그인 상태를 읽으면 이행한다. */
   ready: Promise<void>
+  /** 기기에 저장할 수 없으면 거절한다. */
+  checkStorage(): Promise<void>
   /** 서버가 로그인을 확인한 뒤 부른다. */
-  signIn(email: string): Promise<void>
+  signIn(account: Pick<Account, 'id' | 'email'>): Promise<void>
   /** 기기 기록은 그대로 둔다. */
   signOut(): Promise<void>
   /** 서버가 로그인이 끝났다고 알렸을 때 */
@@ -42,11 +46,6 @@ export interface SyncEngineOptions {
   schedule: (callback: () => void, ms: number) => () => void
 }
 
-async function hashOf(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
-}
-
 const accountOf = (record: SyncRecord | null): AccountState =>
   record && record.email !== null ? { status: record.expired ? 'expired' : 'signed-in', email: record.email } : { status: 'signed-out' }
 
@@ -56,6 +55,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const account = createValue<AccountState>({ status: 'signed-out' })
   let failures = 0
   let failed = false
+  /** 서버의 분당 한도까지 올리고 다음 차례를 기다린다. 실패가 아니라 아직 올리는 중이다. */
+  let isPaced = false
   let running: Promise<void> | null = null
   let again = false
   let cancel: (() => void) | null = null
@@ -65,8 +66,9 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     cancel?.()
     cancel = schedule(() => {
       cancel = null
-      if (canAutoSync()) void syncNow()
-      else plan(POLL_MS)
+      if (!canAutoSync()) return plan(POLL_MS)
+      isPaced = false
+      void syncNow()
     }, ms)
   }
 
@@ -77,7 +79,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const current = account.getSnapshot()
     if (JSON.stringify(nextAccount) !== JSON.stringify(current)) account.set(nextAccount)
     const signedIn = nextAccount.status === 'signed-in'
-    const next: SyncStatus = { state: !signedIn ? 'off' : running ? 'syncing' : failed ? 'failed' : 'idle', pendingCount: pending.length }
+    const next: SyncStatus = { state: !signedIn ? 'off' : running || isPaced ? 'syncing' : failed ? 'failed' : 'idle', pendingCount: pending.length }
     if (typeof record?.lastSyncedAt === 'number') next.lastSyncedAt = record.lastSyncedAt
     if (JSON.stringify(next) !== JSON.stringify(status.getSnapshot())) status.set(next)
   }
@@ -86,16 +88,19 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     let stored = (await store.readRecord())?.cursor ?? null
     const since = Number(stored?.split('_')[0] ?? 0) - OVERLAP_MS
     let from = since > 0 ? String(since) : null
+    let isHeld = false
     for (;;) {
       const page = await api.listShoes(from)
-      if (!(await store.applyRemote(page.shoes, page.nextCursor, stored))) {
+      const result = await store.applyRemote(page.shoes, isHeld ? null : page.nextCursor, stored)
+      if (result === 'cleared') {
         // 받는 동안 기기 기록을 지웠다. 앞쪽 슈가 빠지지 않게 처음부터 다시 받는다.
         again = true
         return
       }
+      if (result === 'held') isHeld = true
       if (!page.hasMore || page.nextCursor === null || page.nextCursor === from) return
       from = page.nextCursor
-      stored = page.nextCursor
+      if (!isHeld) stored = page.nextCursor
     }
   }
 
@@ -116,7 +121,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         if (!(error instanceof ApiError)) throw error
         if (error.status === 409) conflicts.push(id)
         // 이 슈만의 문제다. 나머지는 올리고 실패로 알린다.
-        else if (error.status === 400 || error.status === 413) rejected = error
+        else if (error.status === 400 || error.status === 413 || error.code === 'SHOE_LIMIT') rejected = error
         else throw error
       }
     }
@@ -156,16 +161,18 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         await store.writeRecord({ expired: true })
         return
       }
-      failed = true
-      wait = RETRY_MS[Math.min(failures, RETRY_MS.length - 1)] ?? POLL_MS
-      failures += 1
-      if (error instanceof ApiError && error.retryAfterMs !== undefined) wait = Math.max(wait, error.retryAfterMs)
+      const retryAfterMs = error instanceof ApiError ? error.retryAfterMs : undefined
+      isPaced = error instanceof ApiError && error.status === 429 && retryAfterMs !== undefined && retryAfterMs <= PACE_MS
+      failed = !isPaced
+      wait = isPaced ? 0 : (RETRY_MS[Math.min(failures, RETRY_MS.length - 1)] ?? POLL_MS)
+      failures = isPaced ? 0 : failures + 1
+      if (retryAfterMs !== undefined) wait = Math.max(wait, retryAfterMs)
     }
     if (!disposed) plan(wait)
   }
 
   function syncNow(): Promise<void> {
-    if (disposed || account.getSnapshot().status !== 'signed-in') return Promise.resolve()
+    if (disposed || isPaced || account.getSnapshot().status !== 'signed-in') return Promise.resolve()
     if (running) {
       again = true
       return running
@@ -177,7 +184,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       do {
         again = false
         await attempt()
-      } while (again && !failed && !disposed)
+      } while (again && !failed && !isPaced && !disposed)
     })()
       .catch(() => {
         failed = true
@@ -215,6 +222,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     else await job()
     failed = false
     failures = 0
+    isPaced = false
     await refresh()
   }
 
@@ -229,11 +237,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     subscribe: status.subscribe,
     account,
     ready,
+    checkStorage: async () => void (await store.readRecord()),
     syncNow,
-    async signIn(email) {
-      const normalized = email.trim().toLowerCase()
-      const owner = await hashOf(normalized)
-      await changeAccount(() => store.setOwner(owner, normalized))
+    async signIn({ id, email }) {
+      await changeAccount(() => store.setOwner(id, email))
       plan(0)
     },
     signOut: () => changeAccount(() => store.writeRecord({ email: null, expired: false })),

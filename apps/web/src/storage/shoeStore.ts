@@ -3,18 +3,26 @@ import { decodeShoeExport, encodeRounds, MAX_TITLE_LENGTH, toSyncShoe, type Roun
 import type { ShoeStore } from '../state/types.ts'
 import { browserChannel, requestResult, transact, type ChannelFactory } from './db.ts'
 
+/** 서버의 슈와 견주는 내용. rounds는 판을 글자로 바꾼 값이다. */
+export interface ShoeContent {
+  rounds: string
+  title: string
+}
+
 export interface OutboxEntry {
   shoeId: string
   op: 'put' | 'delete'
   revision: number
   queuedAt: number
-  /** 마지막으로 보낸 판. 응답을 받지 못했을 때 서버의 슈가 내가 보낸 것인지 알아본다. */
-  sent?: string
+  /** 마지막으로 보낸 것. 응답을 받지 못했을 때 서버의 슈가 내가 보낸 것인지 알아본다. */
+  sent?: ShoeContent
+  /** 서버와 마지막으로 같았던 것. 이 기기가 무엇을 바꿨는지 알아본다. 서버에 올린 적이 없으면 없다. */
+  base?: ShoeContent
 }
 
 /** settings의 'sync' 항목. 로그인 상태와 어디까지 받았는지 */
 export interface SyncRecord {
-  /** 계정 이메일의 해시. 로그아웃한 뒤 같은 계정인지 비교한다. */
+  /** 계정의 ID. 로그아웃한 뒤 다시 로그인한 계정이 같은 서버 기록을 보는지 비교한다. */
   owner: string
   /** 로그아웃하면 null */
   email: string | null
@@ -33,6 +41,8 @@ export interface ShoeWriter {
   putOnly(shoe: Shoe): Promise<void>
   putAndQueue(shoe: Shoe): Promise<void>
   remove(id: string): Promise<void>
+  /** 이 기기에서 지운 것으로 하고, 서버에 있을 수 있으면 삭제를 보낼 목록에 넣는다. */
+  removeAndQueue(shoe: Shoe): Promise<void>
   queue(id: string, op: OutboxEntry['op'], revision: number): Promise<void>
   /** 모든 슈를 서버에 올린 적이 없는 상태로 되돌리고 다시 보낼 목록에 넣는다. */
   detachAll(): Promise<void>
@@ -50,7 +60,7 @@ export interface RecorderShoeStore extends ShoeStore {
   /** 기록 권한 토큰을 새로 만든다. 이전 토큰으로 하는 저장은 거절된다. */
   takeFence(): Promise<string>
   /**
-   * 토큰이 최신일 때만 저장한다. 저장한 적이 있는데 지워진 슈는 되살리지 않고 null.
+   * 토큰이 최신일 때만 저장한다. 저장한 적이 있는데 지워진 슈는 되살리지 않고 null. 비어 있던 슈면 새 판만 새 ID의 슈에 저장한다.
    * 저장된 판이 base와 다르면 동기화가 바꾼 것이다. 덮어쓰지 않고 새 ID의 사본에 저장해 돌려준다.
    */
   saveRecorded(shoe: Shoe, options: { isNew: boolean; fence: string; base?: readonly Readonly<Round>[] }): Promise<Shoe | null>
@@ -74,7 +84,8 @@ const FENCE_KEY = 'writer'
 export const SYNC_KEY = 'sync'
 
 /** 판이 같은지 비교하는 값 */
-export const roundsKey = ({ rounds }: { rounds: readonly Readonly<Round>[] }) => JSON.stringify(encodeRounds(rounds).rounds)
+const roundsKey = ({ rounds }: { rounds: readonly Readonly<Round>[] }) => JSON.stringify(encodeRounds(rounds).rounds)
+export const contentOf = (shoe: Shoe): ShoeContent => ({ rounds: roundsKey(shoe), title: shoe.title })
 
 export function cleanTitle(title: string): string {
   return [...title.replaceAll('\u0000', '').trim()].slice(0, MAX_TITLE_LENGTH).join('').trimEnd()
@@ -135,18 +146,21 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
       .filter((shoe): shoe is Shoe => shoe !== undefined && shoe.deletedAt === undefined)
       .reverse()
 
-  async function queue(tx: IDBTransaction, shoeId: string, op: OutboxEntry['op'], revision: number) {
+  async function queue(tx: IDBTransaction, shoeId: string, op: OutboxEntry['op'], revision: number, before?: Shoe) {
     const store = tx.objectStore('outbox')
     const previous = (await requestResult(store.get(shoeId))) as OutboxEntry | undefined
     const entry: OutboxEntry = { shoeId, op, revision, queuedAt: now() }
-    if (previous?.sent !== undefined) entry.sent = previous.sent
+    if (previous?.sent) entry.sent = previous.sent
+    const base = previous ? previous.base : before && contentOf(before)
+    if (base) entry.base = base
     await requestResult(store.put(entry))
   }
 
   /** 숨긴 슈는 되돌리기 시간이 끝날 때까지 outbox에 새로 넣지 않는다. */
   async function put(tx: IDBTransaction, shoe: Shoe, changed: () => void) {
+    const before = shoe.revision > 0 ? await load(tx, shoe.id) : undefined
     await requestResult(tx.objectStore('shoes').put(shoe))
-    if (shoe.deletedAt === undefined) await queue(tx, shoe.id, 'put', shoe.revision)
+    if (shoe.deletedAt === undefined) await queue(tx, shoe.id, 'put', shoe.revision, before)
     changed()
   }
 
@@ -205,6 +219,7 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
           await requestResult(tx.objectStore('shoes').delete(id))
           changed()
         },
+        removeAndQueue: (shoe) => remove(tx, shoe.id, shoe.revision, changed),
         queue: (id, op, revision) => queue(tx, id, op, revision),
         async detachAll() {
           await requestResult(tx.objectStore('outbox').clear())
@@ -323,8 +338,10 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         if (held?.value !== fence) throw new NotWriterError()
         const moved = !isNew && base ? await saveMoved(tx, shoe, base, changed) : undefined
         if (moved) return moved
-        if (!isNew && (await rawGet(tx, shoe.id)) === undefined) return null
-        return upsert(tx, shoe, changed)
+        if (isNew || (await rawGet(tx, shoe.id)) !== undefined) return upsert(tx, shoe, changed)
+        // 비어 있던 슈에 방금 넣은 판은 지운 적이 없다. 새 슈로 남긴다.
+        const isUntold = base?.length === 0 && shoe.rounds.length > 0
+        return isUntold ? upsert(tx, { ...shoe, id: newId(), revision: 0 }, changed) : null
       }),
 
     discard: (id) =>

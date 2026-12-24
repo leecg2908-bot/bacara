@@ -86,7 +86,13 @@ describe('POST /api/v1/auth/code', () => {
     expect((await check(second)).status).toBe(200)
   })
 
-  it.each([{}, { email: 'a' }, { email: 'a@b' }, { email: 'é@example.com' }, { email: 1 }, { email: EMAIL, extra: 1 }, [EMAIL]])(
+  it.each([
+    {}, { email: 'a' }, { email: 'a@b' }, { email: 'é@example.com' }, { email: 1 }, { email: EMAIL, extra: 1 }, [EMAIL],
+    // 메일 서비스에 따라 다른 주소나 여러 주소로 읽을 수 있는 모양
+    { email: `x<${EMAIL}>` }, { email: 'a,b@example.com' }, { email: `${EMAIL},other@example.com` }, { email: `${EMAIL};other@example.com` }, { email: `"a b"@example.com` },
+    { email: 'a@b@example.com' }, { email: '.a@example.com' }, { email: 'a..b@example.com' }, { email: 'a@-example.com' }, { email: 'a@example..com' },
+    { email: `${'a'.repeat(65)}@example.com` }, { email: `a@${'b'.repeat(64)}.com` },
+  ])(
     '잘못된 본문 %j는 400',
     async (body) => {
       const response = await call(requestCode, env, { method: 'POST', body })
@@ -94,6 +100,11 @@ describe('POST /api/v1/auth/code', () => {
       expect((await errorOf(response)).code).toBe('INVALID_REQUEST')
     },
   )
+
+  it.each(["o'brien+road.map_2@mail-1.example.co.kr", 'a@xn--9t4b11yi5a.com', `${'a'.repeat(64)}@example.com`])('쓰이는 모양의 주소 %s는 받는다', async (email) => {
+    expect((await send(email)).status).toBe(200)
+    expect(mail.at(-1)?.to).toBe(email)
+  })
 
   it('메일 발송기나 비밀값이 없으면 503이고 아무것도 저장하지 않는다', async () => {
     for (const [override, code] of [
@@ -141,6 +152,15 @@ describe('POST /api/v1/auth/code', () => {
     for (let i = 0; i < 6; i++) expect((await send(EMAIL)).status).toBe(429)
     expect((await send(EMAIL, { ip: '198.51.100.9' })).status).toBe(200)
   })
+
+  it('IPv6는 한 사람이 통째로 받는 앞 64비트를 묶어 센다', async () => {
+    await useUp(db, 'ip:2001:db8:0:a', 'code-request', 20)
+    for (const ip of ['2001:db8:0:a::1', '2001:0DB8:0000:000a:ffff::9', '2001:db8:0:a:1:2:3:4']) expect((await send(EMAIL, { ip })).status, ip).toBe(429)
+    for (const ip of ['2001:db8:0:b::1', '2001:db8::a', '::ffff:203.0.113.7']) expect((await send(`u${ip.length}@example.com`, { ip })).status, ip).toBe(200)
+    // IPv4를 IPv6로 적은 주소는 IPv4와 같은 사람이다.
+    await useUp(db, 'ip:203.0.113.8', 'code-request', 20)
+    expect((await send(EMAIL, { ip: '::ffff:203.0.113.8' })).status).toBe(429)
+  })
 })
 
 describe('POST /api/v1/auth/verify', () => {
@@ -148,7 +168,7 @@ describe('POST /api/v1/auth/verify', () => {
     const response = await check(await issue())
 
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ email: EMAIL, locale: 'ko', plan: 'free' })
+    expect(await response.json()).toEqual({ id: expect.stringMatching(/^[0-9a-f]{64}$/) as string, email: EMAIL, locale: 'ko', plan: 'free' })
     const attributes = response.headers.get('set-cookie')!.split('; ')
     expect(attributes[0]).toMatch(/^__Host-session=[A-Za-z0-9_-]{43}$/)
     expect(attributes.slice(1).sort()).toEqual(['HttpOnly', 'Max-Age=2592000', 'Path=/', 'SameSite=Lax', 'Secure'])

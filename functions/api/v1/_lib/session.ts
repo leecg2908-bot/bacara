@@ -37,6 +37,8 @@ export interface Session {
   userId: string
   email: string
   locale: string
+  /** 저장한 슈의 수. 삭제 표시한 슈도 지울 때까지 센다. */
+  shoeCount: number
 }
 
 export async function requireSession(db: Database, request: Request): Promise<Session> {
@@ -45,7 +47,7 @@ export async function requireSession(db: Database, request: Request): Promise<Se
     token &&
     (await db
       .prepare(
-        `SELECT users.id AS userId, users.email, users.locale FROM sessions
+        `SELECT users.id AS userId, users.email, users.locale, users.shoe_count AS shoeCount FROM sessions
          JOIN users ON users.id = sessions.user_id
          WHERE sessions.token_hash = ? AND sessions.client = 'web' AND sessions.expires_at > ?`,
       )

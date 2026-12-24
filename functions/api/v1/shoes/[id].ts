@@ -6,16 +6,18 @@ import { enforceLimit, limits } from '../_lib/rateLimit.ts'
 import { requireSession } from '../_lib/session.ts'
 
 const SHOE_BODY_BYTES = 128 * 1024
+/** 하루 10슈씩 2년 반을 넘게 남길 수 있다. 한 계정이 모두가 함께 쓰는 저장 공간을 채우지 못하게 한다. */
+const MAX_SHOES = 10_000
 
 async function writer({ request, env, params }: Context) {
-  const { userId } = await requireSession(env.DB, request)
+  const { userId, shoeCount } = await requireSession(env.DB, request)
   await enforceLimit(env.DB, requireSecret(env), `user:${userId}`, limits.syncWritePerUser)
-  return { userId, id: String(params.id) }
+  return { userId, shoeCount, id: String(params.id) }
 }
 
 export const onRequest = route({
   async PUT(context) {
-    const { userId, id } = await writer(context)
+    const { userId, shoeCount, id } = await writer(context)
     const { request, env } = context
     const decoded = decodeSyncShoe(await readObject(request, SHOE_BODY_BYTES))
     // 삭제 표시는 DELETE로만 한다.
@@ -23,6 +25,7 @@ export const onRequest = route({
       throw new ApiError('INVALID_SHOE')
     }
     const { title, status, rounds, startedAt, revision, schemaVersion } = decoded.value
+    if (revision === 0 && shoeCount >= MAX_SHOES) throw new ApiError('SHOE_LIMIT')
     const roundsJson = JSON.stringify(encodeRounds(rounds))
     const updatedAt = Date.now()
 

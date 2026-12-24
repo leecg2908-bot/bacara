@@ -1,5 +1,5 @@
 // 코드 확인과 세션 생성
-import { readPlan } from '../_lib/account.ts'
+import { describeAccount } from '../_lib/account.ts'
 import { hmac, requireSecret, timingSafeEqual } from '../_lib/crypto.ts'
 import { ApiError, json, readObject, route } from '../_lib/http.ts'
 import { LOGIN_BODY_BYTES, readEmail } from '../_lib/loginBody.ts'
@@ -55,9 +55,6 @@ export const onRequest = route({
     await env.DB.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now).run()
     const token = await createSession(env.DB, user.id, now)
 
-    return json(
-      { email, locale: user.locale, plan: await readPlan(env.DB, user.id) },
-      { headers: { 'set-cookie': sessionCookie(token) } },
-    )
+    return json(await describeAccount(env, { ...user, email }), { headers: { 'set-cookie': sessionCookie(token) } })
   },
 })

@@ -1,10 +1,10 @@
 // 동기화가 쓰는 기기 저장소. 서버 응답을 반영하는 규칙이 모두 여기에 있다 (TRD 7장, DB 설계 5~6장).
-// 판이 다르면 합치지 않고 기기 슈를 사본으로 옮긴다. 어느 쪽의 판도 버리지 않는다.
+// 두 쪽이 판을 다르게 바꿨으면 합치지 않고 기기 슈를 사본으로 옮긴다. 어느 쪽의 판도 버리지 않는다.
 import { decodeSyncShoe } from '@scoreboard/core'
 import type { Shoe } from '@scoreboard/core'
 import { requestResult, transact } from './db.ts'
-import { roundsKey, SYNC_KEY } from './shoeStore.ts'
-import type { OutboxEntry, RecorderShoeStore, ShoeWriter, SyncRecord } from './shoeStore.ts'
+import { contentOf, SYNC_KEY } from './shoeStore.ts'
+import type { OutboxEntry, RecorderShoeStore, ShoeContent, ShoeWriter, SyncRecord } from './shoeStore.ts'
 
 export type Push = { op: 'put'; shoe: Shoe } | { op: 'delete'; id: string; revision: number }
 
@@ -24,21 +24,43 @@ export interface SyncStore {
   detach(id: string): Promise<void>
   /**
    * 받은 슈들을 반영하고 커서를 옮긴다. 형식에 맞지 않는 슈는 건너뛴다.
-   * 그사이 기기 기록을 지워 커서가 expected와 다르면 아무것도 하지 않고 false.
+   * held: 지울지 되돌릴지 정해지지 않은 슈가 있어 미뤘다. 다음에 다시 받도록 커서를 그대로 둔다.
+   * cleared: 그사이 기기 기록을 지워 커서가 expected와 다르다. 아무것도 하지 않았다.
    */
-  applyRemote(shoes: readonly unknown[], cursor: string | null, expected: string | null): Promise<boolean>
+  applyRemote(shoes: readonly unknown[], cursor: string | null, expected: string | null): Promise<'applied' | 'held' | 'cleared'>
   subscribe(listener: () => void): () => void
 }
 
 interface SyncStoreOptions {
   db: IDBDatabase | null
   shoes: Pick<RecorderShoeStore, 'change' | 'subscribe'>
+  now: () => number
   newId: () => string
+  undoWindowMs: number
 }
 
 const EMPTY: SyncRecord = { owner: '', email: null, expired: false, cursor: null, lastSyncedAt: null }
 
-export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncStore {
+const isSame = (a: ShoeContent, b: ShoeContent) => a.rounds === b.rounds && a.title === b.title
+
+/** 뒤의 판이 앞의 판을 그대로 두고 이어 쓰기만 한 것인지. 판마다 ID가 있어 우연히 같을 수 없다. */
+const onlyGrew = (...rounds: string[]) => rounds.every((key, i) => i === 0 || key.startsWith(rounds[i - 1]!.slice(0, -1)))
+
+/** 어느 쪽의 판을 남길지. 서로 다르게 바꿨으면 both. 어디까지 같았는지 모르면 빈 슈에서 갈라졌다고 본다. */
+function pickRounds(mine: string, theirs: string, base = '[]'): 'mine' | 'theirs' | 'both' {
+  if (mine === theirs || mine === base) return 'theirs'
+  if (theirs === base) return 'mine'
+  // 응답을 받지 못한 사이 한쪽이 다른 쪽의 뒤를 이어 기록했다.
+  if (onlyGrew(base, mine, theirs)) return 'theirs'
+  return onlyGrew(base, theirs, mine) ? 'mine' : 'both'
+}
+
+/** 두 쪽이 마지막으로 같았던 내용. 응답을 받지 못한 요청도 서버에 저장됐으면 보낸 것까지는 같다. */
+function knownBase({ sent, base }: OutboxEntry, theirs: ShoeContent): ShoeContent | undefined {
+  return sent && sent.rounds === theirs.rounds && sent.rounds !== base?.rounds ? sent : base
+}
+
+export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncStoreOptions): SyncStore {
   const entryOf = (tx: IDBTransaction, id: string): Promise<OutboxEntry | undefined> => requestResult(tx.objectStore('outbox').get(id))
   const putEntry = (tx: IDBTransaction, entry: OutboxEntry) => requestResult(tx.objectStore('outbox').put(entry))
   const deleteEntry = (tx: IDBTransaction, id: string) => requestResult(tx.objectStore('outbox').delete(id))
@@ -51,54 +73,71 @@ export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncSto
 
   /** 기기 슈를 새 ID의 사본으로 옮긴다. 기록 중이던 슈면 사본이 기록을 이어받는다. */
   async function moveToCopy(writer: ShoeWriter, local: Shoe) {
-    // 지우려고 숨긴 슈나 빈 슈는 남길 판이 없다.
-    if (local.deletedAt !== undefined || local.rounds.length === 0) return
-    await writer.putAndQueue({ ...local, id: newId(), revision: 0, conflictOf: local.id })
+    // 빈 슈는 남길 판이 없다.
+    if (local.rounds.length > 0) await writer.putAndQueue({ ...local, id: newId(), revision: 0, conflictOf: local.id })
   }
 
-  async function applyOne(writer: ShoeWriter, remote: Shoe) {
+  /**
+   * 받은 슈 하나를 반영한다. 판과 이름을 따로 보고, 한쪽만 바꾼 것은 바꾼 쪽을 따른다. 판을 서로 다르게 바꿨을 때만 사본을 만든다.
+   * 지우려고 숨긴 슈라서 아직 정할 수 없으면 그대로 두고 false.
+   */
+  async function applyOne(writer: ShoeWriter, remote: Shoe): Promise<boolean> {
     const { tx } = writer
     const { id } = remote
     const local = await writer.load(id)
     const entry = await entryOf(tx, id)
+    const theirs = contentOf(remote)
     // 서버의 "기록 중"은 다른 기기의 상태다. 이 기기에서 기록 중인 슈만 active로 둔다.
     const received: Shoe = { ...remote, status: 'closed' }
 
     if (!local) {
       if (entry?.op === 'delete' && remote.deletedAt === undefined) {
         // 내가 보낸 뒤 응답을 못 받고 지운 슈면 삭제를 이어 간다. 다른 기기가 고친 슈면 되살린다.
-        if (entry.sent === roundsKey(remote)) return void (await putEntry(tx, { ...entry, revision: remote.revision }))
-        if (remote.revision <= entry.revision) return
+        if (entry.sent?.rounds === theirs.rounds) {
+          await putEntry(tx, { ...entry, revision: remote.revision })
+          return true
+        }
+        if (remote.revision <= entry.revision) return true
       }
       if (entry) await deleteEntry(tx, id)
       if (remote.deletedAt === undefined) await writer.putOnly(received)
-      return
+      return true
     }
-    if (local.revision >= remote.revision) return
+    if (local.revision >= remote.revision) return true
 
-    if (remote.deletedAt !== undefined) {
-      if (entry || local.status === 'active') await moveToCopy(writer, local)
-      await writer.remove(id)
+    const mine = contentOf(local)
+    const base = entry ? knownBase(entry, theirs) : mine
+    const kept = pickRounds(mine.rounds, theirs.rounds, base?.rounds)
+    const isSplit = kept === 'both'
+    const isDeleted = remote.deletedAt !== undefined
+
+    // 지금 반영하면 되돌려도 이 기기의 판이 돌아오지 않는다.
+    if (local.deletedAt !== undefined && (isDeleted || isSplit)) return false
+
+    if (isDeleted || isSplit) {
+      const isEdited = !base || !isSame(mine, base)
+      if (isEdited || local.status === 'active') await moveToCopy(writer, local)
       await deleteEntry(tx, id)
-      return
+      if (isDeleted) await writer.remove(id)
+      else await writer.putOnly(received)
+      return true
     }
-    const sameRounds = roundsKey(local) === roundsKey(remote)
-    const rebased = { ...local, revision: remote.revision }
-    if (entry && (sameRounds || entry.sent === roundsKey(remote))) {
-      // 이름만 다르거나, 내가 보낸 것이 이미 저장돼 있다. 기기의 값을 이어서 올린다.
-      await writer.putOnly(rebased)
-      if (sameRounds && local.title === remote.title) await deleteEntry(tx, id)
-      return
-    }
-    if (entry) {
-      await moveToCopy(writer, local)
-      await deleteEntry(tx, id)
-      await writer.putOnly(received)
-      return
+
+    const hasMyTitle = mine.title !== (base?.title ?? '')
+    const merged: Shoe = {
+      ...local,
+      rounds: kept === 'mine' ? local.rounds : remote.rounds,
+      title: hasMyTitle ? local.title : remote.title,
+      updatedAt: kept === 'mine' || hasMyTitle ? local.updatedAt : remote.updatedAt,
+      revision: remote.revision,
     }
     // 숨긴 슈를 다른 기기에서 고쳤으면 다시 보여 준다. 이름만 바뀐 것이면 숨긴 채로 둔다.
-    if (local.deletedAt !== undefined) await writer.putOnly(sameRounds ? rebased : received)
-    else await writer.putOnly({ ...remote, status: local.status, ...(local.conflictOf !== undefined && { conflictOf: local.conflictOf }) })
+    if (kept === 'theirs' && theirs.rounds !== mine.rounds) delete merged.deletedAt
+    await writer.putOnly(merged)
+    if (!entry) return true
+    if (isSame(contentOf(merged), theirs)) await deleteEntry(tx, id)
+    else await putEntry(tx, { shoeId: id, op: 'put', revision: remote.revision, queuedAt: entry.queuedAt, base: theirs })
+    return true
   }
 
   return {
@@ -137,13 +176,19 @@ export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncSto
         if (!entry) return null
         if (entry.op === 'delete') return { op: 'delete', id, revision: entry.revision }
         const shoe = await writer.load(id)
-        // 숨긴 슈는 지울지 되살릴지 정해진 뒤에 보낸다.
-        if (shoe?.deletedAt !== undefined) return null
+        if (shoe?.deletedAt !== undefined) {
+          // 숨긴 슈는 지울지 되살릴지 정해진 뒤에 보낸다.
+          if (shoe.deletedAt > now() - undoWindowMs) return null
+          // 지우던 탭이 닫혀 아무도 정하지 않았다.
+          await writer.removeAndQueue(shoe)
+          const left = await entryOf(writer.tx, id)
+          return left ? { op: 'delete', id, revision: left.revision } : null
+        }
         if (!shoe) {
           await deleteEntry(writer.tx, id)
           return null
         }
-        await putEntry(writer.tx, { ...entry, sent: roundsKey(shoe) })
+        await putEntry(writer.tx, { ...entry, sent: contentOf(shoe) })
         return { op: 'put', shoe }
       }),
 
@@ -158,8 +203,11 @@ export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncSto
           return
         }
         await writer.putOnly({ ...local, revision: Math.max(local.revision, revision) })
-        const unchanged = local.title === sent.title && local.status === sent.status && roundsKey(local) === roundsKey(sent)
-        if (unchanged && entry?.op === 'put') await deleteEntry(tx, sent.id)
+        if (entry?.op !== 'put') return
+        const base = contentOf(sent)
+        if (local.status === sent.status && isSame(contentOf(local), base)) await deleteEntry(tx, sent.id)
+        // 보내는 동안 더 바꿨다. 서버와 같은 것은 보낸 것까지다.
+        else await putEntry(tx, { ...entry, revision, base })
       }),
 
     finishDelete: (id) =>
@@ -170,6 +218,8 @@ export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncSto
     detach: (id) =>
       shoes.change(async (writer) => {
         const local = await writer.load(id)
+        // 그사이 지우려고 숨겼으면 되돌릴지 정해진 뒤에 한다.
+        if (local?.deletedAt !== undefined) return
         if (local) {
           await moveToCopy(writer, local)
           await writer.remove(id)
@@ -180,13 +230,15 @@ export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncSto
     applyRemote: (list, cursor, expected) =>
       shoes.change(async (writer) => {
         const record = await recordOf(writer.tx)
-        if (!record || record.cursor !== expected) return false
+        if (!record || record.cursor !== expected) return 'cleared'
+        let isHeld = false
         for (const value of list) {
           const decoded = decodeSyncShoe(value)
-          if (decoded.ok) await applyOne(writer, decoded.value)
+          if (decoded.ok && !(await applyOne(writer, decoded.value))) isHeld = true
         }
+        if (isHeld) return 'held'
         if (cursor !== null) await putRecord(writer.tx, { ...record, cursor })
-        return true
+        return 'applied'
       }),
 
     subscribe: (listener) => shoes.subscribe(listener),

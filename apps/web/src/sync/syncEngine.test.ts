@@ -9,10 +9,13 @@ import { openDb } from '../storage/db.ts'
 import { createShoeStore } from '../storage/shoeStore.ts'
 import { createSyncStore } from '../storage/syncStore.ts'
 import { ApiError } from './apiClient.ts'
+import { shoeOf } from '../testing/fakeServices.ts'
 import { createFakeServer } from '../testing/fakeSyncServer.ts'
 import { createSyncEngine } from './syncEngine.ts'
 
 const INPUTS = { B: 'banker', P: 'player', T: 'tie' } as const
+/** 가짜 서버에서는 이메일이 곧 계정의 ID다. */
+const accountOf = (email: string, id = email) => ({ id, email })
 const letters = (shoe: Pick<Shoe, 'rounds'> | null | undefined) => (shoe?.rounds ?? []).map((round) => round.winner.charAt(0).toUpperCase()).join('')
 
 let devices = 0
@@ -32,10 +35,10 @@ async function device(server: ReturnType<typeof createFakeServer>, { login = 'me
   const lock = createWriterLock({ name: 'w', locks, createChannel: channels, schedule: timer.schedule })
   const recorder = createRecorder({ shoes, lock, now, newId })
   await recorder.ready
-  const store = createSyncStore({ db, shoes, newId })
+  const store = createSyncStore({ db, shoes, now, newId, undoWindowMs: 8000 })
   const sync = createSyncEngine({ api: server.api, store, locks, lockName: `${name}:sync`, canAutoSync: () => false, now, schedule: timer.schedule })
   await sync.ready
-  if (login) await sync.signIn(login)
+  if (login) await sync.signIn(accountOf(login))
 
   const type = (text: string) => {
     for (const letter of text) {
@@ -50,6 +53,7 @@ async function device(server: ReturnType<typeof createFakeServer>, { login = 'me
     sync,
     timer,
     type,
+    pass: (ms: number) => void (time += ms),
     async record(text: string) {
       type(text)
       await recorder.settled()
@@ -69,7 +73,7 @@ describe('올리기와 받기', () => {
       await phone.recorder.startNewShoe()
     }
     expect(server.log).toEqual([])
-    await phone.sync.signIn('me@example.com')
+    await phone.sync.signIn(accountOf('me@example.com'))
     await phone.sync.syncNow()
     expect(server.visible()).toEqual(['', 'BPB', 'PPT', 'TB'])
     expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
@@ -215,6 +219,159 @@ describe('충돌', () => {
   })
 })
 
+describe('이 기기가 바꾸지 않은 것', () => {
+  const NAME = '저녁 테이블'
+  /** 두 기기가 같은 슈를 갖고 있고, 휴대폰에서 기록 중이다. */
+  async function shared() {
+    const server = createFakeServer()
+    const [phone, pc] = [await device(server), await device(server)]
+    await phone.record('BPB')
+    await phone.sync.syncNow()
+    await pc.sync.syncNow()
+    const [shoe] = await pc.shoes.list()
+    return { server, phone, pc, id: shoe!.id }
+  }
+  const titled = async (target: Awaited<ReturnType<typeof device>>) =>
+    (await target.shoes.list()).map((shoe) => `${letters(shoe)}${shoe.conflictOf ? '*' : ''} ${shoe.title}`.trim()).sort()
+
+  it('다른 기기의 마지막 판을 아직 받지 못한 채 이어서 기록해도, 그 판까지 보이는 기록판에서 이어진다', async () => {
+    const { server, phone, pc, id } = await shared()
+    await phone.record('TT')
+    await phone.sync.syncNow()
+    await pc.recorder.openShoe(id)
+    expect(pc.board()).toBe('BPB')
+    await pc.sync.syncNow()
+    await pc.recorder.settled()
+    expect(pc.board()).toBe('BPBTT')
+    await pc.record('P')
+    await pc.sync.syncNow()
+    await phone.sync.syncNow()
+    expect(server.visible()).toEqual(['BPBTTP'])
+    expect([await titled(pc), await titled(phone)]).toEqual([['BPBTTP'], ['BPBTTP']])
+  })
+
+  it('기록 중인 슈에 다른 기기에서 이름을 붙이면 이름과 판이 한 슈에 모인다', async () => {
+    const { phone, pc, id } = await shared()
+    // 휴대폰은 다음 판을 기록했고, PC는 그 판을 모른 채 이름을 붙였다.
+    await pc.shoes.rename(id, NAME)
+    await pc.sync.syncNow()
+    await phone.record('T')
+    await phone.sync.syncNow()
+    await phone.recorder.settled()
+    expect(await titled(phone)).toEqual([`BPBT ${NAME}`])
+    expect(phone.recorder.getSnapshot()).toMatchObject({ canUndo: true, shoe: { id, title: NAME, status: 'active' } })
+    // 이번에는 판이 먼저 올라가고 이름이 나중에 온다.
+    await phone.record('T')
+    await phone.sync.syncNow()
+    await pc.shoes.rename(id, `${NAME} 2`)
+    await pc.sync.syncNow()
+    await phone.sync.syncNow()
+    expect([await titled(pc), await titled(phone)]).toEqual([[`BPBTT ${NAME} 2`], [`BPBTT ${NAME} 2`]])
+  })
+
+  it('새 슈를 시작하거나 다시 열기만 한 기기가 다른 기기에서 붙인 이름과 판을 되돌리지 않는다', async () => {
+    const { server, phone, pc, id } = await shared()
+    await pc.recorder.openShoe(id)
+    await pc.record('T')
+    await pc.shoes.rename(id, NAME)
+    await pc.sync.syncNow()
+    await phone.recorder.startNewShoe()
+    await phone.sync.syncNow()
+    expect(await titled(phone)).toEqual(['', `BPBT ${NAME}`])
+    await pc.shoes.rename(id, `${NAME} 2`)
+    await pc.sync.syncNow()
+    await phone.recorder.openShoe(id)
+    await phone.sync.syncNow()
+    expect(server.rows.get(id)).toMatchObject({ title: `${NAME} 2` })
+    expect(await titled(phone)).toEqual(['', `BPBT ${NAME} 2`])
+  })
+
+  it('보낸 것의 응답만 잃은 사이에 다른 기기에서 붙인 이름도 남는다', async () => {
+    const { server, phone, pc, id } = await shared()
+    await phone.record('T')
+    server.interruptWith((method, when) => {
+      if (method !== 'PUT' || when !== 'after') return
+      server.interruptWith(null)
+      throw new ApiError(0, 'NETWORK')
+    })
+    await phone.sync.syncNow()
+    await pc.sync.syncNow()
+    await pc.shoes.rename(id, NAME)
+    await pc.sync.syncNow()
+    await phone.record('P')
+    await phone.sync.syncNow()
+    expect(await titled(phone)).toEqual([`BPBTP ${NAME}`])
+    expect(server.rows.get(id)?.title).toBe(NAME)
+  })
+
+  it('보내는 동안 바꾼 이름과 그 뒤 다른 기기가 더한 판이 한 슈에 모인다', async () => {
+    const { server, phone, pc, id } = await shared()
+    await phone.record('T')
+    server.interruptWith((method, when) => {
+      if (method !== 'PUT' || when !== 'after') return
+      server.interruptWith(null)
+      void phone.shoes.rename(id, NAME)
+    })
+    await phone.sync.syncNow()
+    expect(phone.sync.getSnapshot().pendingCount).toBe(1)
+    await pc.sync.syncNow()
+    await pc.recorder.openShoe(id)
+    await pc.record('P')
+    await pc.sync.syncNow()
+    await phone.sync.syncNow()
+    expect(await titled(phone)).toEqual([`BPBTP ${NAME}`])
+  })
+
+  it('두 기기가 같은 판을 되돌렸으면 갈라진 것이 아니다', async () => {
+    const { server, phone, pc, id } = await shared()
+    await pc.recorder.openShoe(id)
+    for (const target of [phone, pc]) {
+      const roundId = target.recorder.getSnapshot().shoe!.rounds.at(-1)!.id
+      expect(target.recorder.dispatch({ type: 'remove', roundId })).toBeNull()
+      await target.recorder.settled()
+    }
+    for (const target of [phone, pc, phone]) await target.sync.syncNow()
+    expect([await titled(pc), await titled(phone)]).toEqual([['BP'], ['BP']])
+    // 한쪽은 되돌리고 다른 쪽은 이어 썼으면 둘 다 남긴다.
+    phone.recorder.dispatch({ type: 'remove', roundId: phone.recorder.getSnapshot().shoe!.rounds.at(-1)!.id })
+    await phone.recorder.settled()
+    await pc.record('T')
+    for (const target of [pc, phone, pc]) await target.sync.syncNow()
+    expect(server.visible()).toEqual(['B', 'BPT'])
+  })
+
+  it('응답을 잃은 사이 다른 기기가 그 뒤를 이어 기록했어도 갈라진 것이 아니다', async () => {
+    const { server, phone, pc, id } = await shared()
+    await phone.record('T')
+    server.interruptWith((method, when) => {
+      if (method !== 'PUT' || when !== 'after') return
+      server.interruptWith(null)
+      throw new ApiError(0, 'NETWORK')
+    })
+    await phone.sync.syncNow()
+    await pc.sync.syncNow()
+    await pc.recorder.openShoe(id)
+    await pc.record('P')
+    await pc.sync.syncNow()
+    await phone.sync.syncNow()
+    await phone.recorder.settled()
+    expect(await titled(phone)).toEqual(['BPBTP'])
+    expect(phone.board()).toBe('BPBTP')
+    expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
+  })
+
+  it('닫기만 한 슈를 다른 기기에서 지웠으면 되살리지 않는다', async () => {
+    const { server, phone, pc, id } = await shared()
+    await pc.shoes.hide(id)
+    await pc.shoes.purge(id)
+    await pc.sync.syncNow()
+    await phone.recorder.startNewShoe()
+    await phone.sync.syncNow()
+    expect(await titled(phone)).toEqual([''])
+    expect(server.visible()).toEqual([''])
+  })
+})
+
 describe('응답을 받지 못했을 때', () => {
   const loseNext = (server: ReturnType<typeof createFakeServer>, target: string) =>
     server.interruptWith((method, when) => {
@@ -325,6 +482,107 @@ describe('삭제', () => {
     expect(other.server.visible()).toContain('BPT')
   })
 
+  describe('되돌리기를 기다리는 동안 다른 기기가 바꾼 것을 받아도', () => {
+    /** 휴대폰에는 아직 올리지 않은 판이 있는 슈를 지우고, 되돌릴 수 있는 동안 동기화가 돈다. */
+    async function hidden(change: (pc: Awaited<ReturnType<typeof device>>, id: string) => Promise<unknown>) {
+      const world = await shared()
+      const { phone, pc, id } = world
+      await change(pc, id)
+      await pc.sync.syncNow()
+      await phone.recorder.openShoe(id)
+      await phone.record('TT')
+      await phone.recorder.startNewShoe()
+      await phone.shoes.hide(id)
+      await phone.sync.syncNow()
+      await phone.recorder.settled()
+      return world
+    }
+    const cases: [string, (pc: Awaited<ReturnType<typeof device>>, id: string) => Promise<unknown>, string[], string[]][] = [
+      ['이름을 바꿨으면', (pc, id) => pc.shoes.rename(id, '저녁'), ['BPTT'], []],
+      ['판을 더했으면', async (pc, id) => void ((await pc.recorder.openShoe(id)) && (await pc.record('P'))), ['BPP', 'BPTT'], ['BPP']],
+      ['지웠으면', async (pc, id) => void (await pc.shoes.hide(id), await pc.shoes.purge(id)), ['BPTT'], []],
+    ]
+    it.each(cases)('%s: 되돌리면 이 기기의 판이 모두 돌아온다', async (_, change, expected) => {
+      const { server, phone, pc, id } = await hidden(change)
+      expect(await phone.list()).not.toContain('BPTT')
+      await phone.shoes.restore(id)
+      await phone.sync.syncNow()
+      await pc.sync.syncNow()
+      expect(server.visible().filter(Boolean)).toEqual(expected)
+      expect((await phone.list()).map((text) => text.replace('*', '')).filter(Boolean)).toEqual(expected)
+      expect((await pc.list()).filter(Boolean)).toEqual(expected)
+    })
+
+    it.each(cases)('%s: 되돌리지 않으면 이 기기에서 지운 것으로 끝난다', async (_, change, __, expected) => {
+      const { server, phone, pc, id } = await hidden(change)
+      await phone.shoes.purge(id)
+      await phone.sync.syncNow()
+      await pc.sync.syncNow()
+      expect(server.visible().filter(Boolean)).toEqual(expected)
+      expect((await phone.list()).filter(Boolean)).toEqual(expected)
+      expect((await pc.list()).filter(Boolean)).toEqual(expected)
+      expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
+    })
+
+    it('여러 쪽을 받는 중이었으면 뒤쪽 슈는 그대로 받고, 정해진 뒤에 앞쪽부터 다시 받는다', async () => {
+      const server = createFakeServer({ pageSize: 1 })
+      const [phone, pc] = [await device(server), await device(server)]
+      await phone.record('BP')
+      await phone.sync.syncNow()
+      await pc.sync.syncNow()
+      const [shoe] = await pc.shoes.list()
+      await pc.recorder.openShoe(shoe!.id)
+      await pc.record('P')
+      await pc.sync.syncNow()
+      await pc.recorder.startNewShoe()
+      await pc.record('BBB')
+      await pc.sync.syncNow()
+      await phone.record('T')
+      await phone.shoes.hide(shoe!.id)
+      await phone.sync.syncNow()
+      expect(await phone.list()).toEqual(['BBB'])
+      await phone.shoes.restore(shoe!.id)
+      await phone.sync.syncNow()
+      expect((await phone.list()).map((text) => text.replace('*', ''))).toEqual(['BBB', 'BPP', 'BPT'])
+    })
+
+    it('올리지 않은 판이 없으면 이름만 따라간다. 되돌려도 다른 기기에서 붙인 이름이 남는다', async () => {
+      const { server, phone, pc, id } = await shared()
+      await pc.shoes.rename(id, '저녁')
+      await pc.sync.syncNow()
+      await phone.shoes.hide(id)
+      await phone.sync.syncNow()
+      expect(await phone.list()).toEqual([''])
+      await phone.shoes.restore(id)
+      await phone.sync.syncNow()
+      expect(server.rows.get(id)?.title).toBe('저녁')
+      expect((await phone.shoes.get(id))?.title).toBe('저녁')
+    })
+  })
+
+  it('비어 있는 기록 중 슈를 다른 기기에서 지우는 순간 누른 판도 남는다', async () => {
+    const server = createFakeServer()
+    const [phone, pc] = [await device(server), await device(server)]
+    await phone.record('B')
+    await phone.recorder.startNewShoe()
+    await phone.sync.syncNow()
+    await pc.sync.syncNow()
+    const empty = (await pc.shoes.list()).find((shoe) => shoe.rounds.length === 0)
+    await pc.shoes.hide(empty!.id)
+    await pc.shoes.purge(empty!.id)
+    await pc.sync.syncNow()
+    server.interruptWith((method, when) => {
+      if (method !== 'GET' || when !== 'after') return
+      server.interruptWith(null)
+      void Promise.resolve().then(() => phone.type('P'))
+    })
+    await phone.sync.syncNow()
+    await phone.recorder.settled()
+    expect(phone.board()).toBe('P')
+    await phone.sync.syncNow()
+    expect(server.visible()).toEqual(['B', 'P'])
+  })
+
   it('기록 중인 슈를 다른 기기에서 지워도 기록판은 이어진다', async () => {
     const { phone, pc, id } = await shared()
     await phone.recorder.openShoe(id)
@@ -352,7 +610,7 @@ describe('계정', () => {
     await phone.sync.syncNow()
     expect(server.log).toEqual([])
     expect(await phone.list()).toEqual(['BPT'])
-    await phone.sync.signIn('me@example.com')
+    await phone.sync.signIn(accountOf('me@example.com'))
     await phone.sync.syncNow()
     expect(server.visible()).toEqual(['BPT'])
     expect(await phone.list()).toEqual(['BPT'])
@@ -363,10 +621,48 @@ describe('계정', () => {
     await phone.record('BP')
     await phone.sync.syncNow()
     await phone.sync.signOut()
-    await phone.sync.signIn('other@example.com')
+    await phone.sync.signIn(accountOf('other@example.com'))
     const [entry] = await phone.shoes.list()
     expect(entry?.revision).toBe(0)
     expect(phone.sync.getSnapshot().pendingCount).toBe(1)
+  })
+
+  it('서버에서 계정이 지워진 뒤 같은 이메일로 다시 로그인하면 새 계정에 처음부터 올린다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('BP')
+    await phone.sync.syncNow()
+    // 다른 기기에서 계정을 지웠다. 이 기기는 로그인이 끝난 것만 안다.
+    server.rows.clear()
+    await phone.sync.expire()
+    await phone.sync.signIn(accountOf('me@example.com', '새 계정'))
+    await phone.sync.syncNow()
+    expect(server.visible()).toEqual(['BP'])
+    expect(await phone.list()).toEqual(['BP'])
+    expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
+  })
+
+  it('서버를 옛 상태로 되돌려 계정의 ID가 바뀌면, 판 번호가 우연히 같아도 어느 쪽의 판도 덮지 않는다', async () => {
+    const server = createFakeServer()
+    const [phone, pc] = [await device(server), await device(server)]
+    await phone.record('BPB')
+    await phone.sync.syncNow()
+    await pc.sync.syncNow()
+    const [shoe] = await pc.shoes.list()
+    const backup = structuredClone([...server.rows])
+    await pc.recorder.openShoe(shoe!.id)
+    await pc.record('TTT')
+    await pc.sync.syncNow()
+    server.rows.clear()
+    for (const [id, row] of backup) server.rows.set(id, row)
+    // 휴대폰이 먼저 다른 판을 올려 PC가 갖고 있는 것과 판 번호가 같아졌다.
+    for (const target of [phone, pc]) await target.sync.expire()
+    for (const target of [phone, pc]) await target.sync.signIn(accountOf('me@example.com', '되돌린 뒤'))
+    await phone.record('PP')
+    for (const target of [phone, pc, phone]) await target.sync.syncNow()
+    const all = ['BPBPP', 'BPBTTT']
+    expect(server.visible()).toEqual(all)
+    for (const target of [phone, pc]) expect((await target.list()).map((text) => text.replace('*', ''))).toEqual(all)
   })
 
   it('로그인이 만료되면 멈추고 알린다. 기록은 계속할 수 있다', async () => {
@@ -382,7 +678,7 @@ describe('계정', () => {
     await phone.record('P')
     expect(phone.board()).toBe('BP')
     server.interruptWith(null)
-    await phone.sync.signIn('me@example.com')
+    await phone.sync.signIn(accountOf('me@example.com'))
     await phone.sync.syncNow()
     expect(server.visible()).toEqual(['BP'])
   })
@@ -476,11 +772,49 @@ describe('드문 경우', () => {
 })
 
 describe('다시 시도', () => {
-  it('실패하면 점점 늦게 다시 시도하고, 서버가 정한 시간을 지킨다', async () => {
+  it('다른 탭에서 지우다가 그 탭이 닫혔으면, 되돌릴 시간이 지난 뒤 삭제를 마무리한다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('BP')
+    await phone.sync.syncNow()
+    await phone.record('T')
+    const [shoe] = await phone.shoes.list()
+    await phone.shoes.hide(shoe!.id)
+    await phone.sync.syncNow()
+    expect(server.visible()).toEqual(['BP'])
+    expect(phone.sync.getSnapshot().pendingCount).toBe(1)
+    phone.pass(8000)
+    await phone.sync.syncNow()
+    expect(server.visible()).toEqual([])
+    expect(await phone.shoes.get(shoe!.id)).toBeUndefined()
+    expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
+  })
+
+  it('저장할 수 있는 수를 넘은 새 슈만 남고, 기록하던 슈는 계속 올라간다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('BP')
+    await phone.sync.syncNow()
+    const { putShoe } = server.api
+    server.api.putShoe = (shoe) => (shoe.revision === 0 ? Promise.reject(new ApiError(403, 'SHOE_LIMIT')) : putShoe(shoe))
+    await phone.record('T')
+    const [first] = await phone.shoes.list()
+    await phone.recorder.startNewShoe()
+    await phone.record('P')
+    await phone.sync.syncNow()
+    expect(server.visible()).toEqual(['BPT'])
+    expect(server.rows.get(first!.id)?.status).toBe('closed')
+    expect(phone.sync.getSnapshot()).toMatchObject({ state: 'failed', pendingCount: 1 })
+    expect(await phone.list()).toEqual(['BPT', 'P'])
+  })
+
+  /** 예약한 일을 시험이 직접 부르는 기기 */
+  async function scheduled() {
     const server = createFakeServer()
     const db = await openDb('auto', new IDBFactory())
-    const shoes = createShoeStore({ db, now: Date.now, newId: () => crypto.randomUUID(), undoWindowMs: 8000, createChannel: () => null })
-    const store = createSyncStore({ db, shoes, newId: () => crypto.randomUUID() })
+    const newId = () => crypto.randomUUID()
+    const shoes = createShoeStore({ db, now: Date.now, newId, undoWindowMs: 8000, createChannel: () => null })
+    const store = createSyncStore({ db, shoes, now: Date.now, newId, undoWindowMs: 8000 })
     const waits: number[] = []
     let next: (() => void) | null = null
     const schedule = (callback: () => void, ms: number) => {
@@ -490,18 +824,64 @@ describe('다시 시도', () => {
     }
     const sync = createSyncEngine({ api: server.api, store, locks: createFakeLocks(), lockName: 's', canAutoSync: () => true, now: Date.now, schedule })
     await sync.ready
+    return {
+      server,
+      shoes,
+      sync,
+      waits,
+      isPlanned: () => next !== null,
+      async runNext() {
+        await vi.waitFor(() => expect(next).not.toBeNull())
+        const run = next
+        next = null
+        ;(run as unknown as () => void)()
+      },
+    }
+  }
+
+  it('한꺼번에 많이 올려 서버의 분당 한도에 닿으면, 실패로 알리지 않고 정해진 만큼 기다렸다가 이어서 올린다', async () => {
+    const { server, shoes, sync, waits, isPlanned, runNext } = await scheduled()
+    for (let index = 0; index < 5; index += 1) await shoes.save(shoeOf('BP', { id: crypto.randomUUID(), status: 'closed' }))
+    let left = 2
+    server.interruptWith((method, when) => {
+      if (method !== 'PUT' || when !== 'before') return
+      if (left === 0) throw new ApiError(429, 'RATE_LIMITED', { retryAfterMs: 47_000 })
+      left -= 1
+    })
+    await sync.signIn(accountOf('me@example.com'))
+    const states = new Set<string>()
+    sync.subscribe(() => states.add(sync.getSnapshot().state))
+    for (const remaining of [3, 1]) {
+      waits.length = 0
+      await runNext()
+      await vi.waitFor(() => expect(waits).toEqual([47_000]))
+      await vi.waitFor(() => expect(sync.getSnapshot()).toMatchObject({ state: 'syncing', pendingCount: remaining }))
+      // 화면을 다시 보거나 슈가 바뀌어도 정해진 시간보다 먼저 보내지 않는다.
+      const before = server.log.length
+      sync.wake()
+      await shoes.rename((await shoes.list())[0]!.id, `이름 ${remaining}`)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(server.log).toHaveLength(before)
+      expect(waits).toEqual([47_000])
+      expect(isPlanned()).toBe(true)
+      left = 2
+    }
+    left = 5
+    await runNext()
+    await vi.waitFor(() => expect(sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 }))
+    expect(server.visible()).toEqual(['BP', 'BP', 'BP', 'BP', 'BP'])
+    expect(states).not.toContain('failed')
+  })
+
+  it('실패하면 점점 늦게 다시 시도하고, 서버가 정한 시간을 지킨다', async () => {
+    const { server, sync, waits, runNext } = await scheduled()
     const errors = [new ApiError(0, 'NETWORK'), new ApiError(500, 'INTERNAL'), new ApiError(429, 'RATE_LIMITED', { retryAfterMs: 300_000 })]
     server.interruptWith(() => {
       const error = errors.shift()
       if (error) throw error
     })
-    await sync.signIn('me@example.com')
-    for (let index = 0; index < 4; index += 1) {
-      await vi.waitFor(() => expect(next).not.toBeNull())
-      const run = next
-      next = null
-      ;(run as unknown as () => void)()
-    }
+    await sync.signIn(accountOf('me@example.com'))
+    for (let index = 0; index < 4; index += 1) await runNext()
     await vi.waitFor(() => expect(sync.getSnapshot().state).toBe('idle'))
     expect(waits.slice(1, 4)).toEqual([5_000, 30_000, 300_000])
   })
@@ -525,13 +905,29 @@ describe('무작위 시험', () => {
       const server = createFakeServer({ pageSize: 2 })
       const group = [await device(server), await device(server), await device(server)]
       const recorded = new Set<string>()
+      const named = new Set<string>()
+      /** 기기마다 지우려고 숨긴 슈와 그때 보이던 판 */
+      const hidden = group.map(() => new Map<string, string[]>())
+      const settle = async (index: number, id: string, isUndone: boolean) => {
+        const target = group[index]!
+        const rounds = hidden[index]!.get(id)!
+        hidden[index]!.delete(id)
+        if (isUndone) return target.shoes.restore(id)
+        // 그사이 다른 기기에서 고쳐 다시 보이는 슈는 지워지지 않는다.
+        if ((await target.shoes.get(id))?.deletedAt !== undefined) {
+          for (const round of rounds) recorded.delete(round)
+          named.delete(id)
+        }
+        await target.shoes.purge(id)
+      }
       const type = (target: (typeof group)[number]) => {
         if (target.recorder.record({ winner: (['banker', 'player', 'tie'] as const)[random(3)]!, playerPair: false, bankerPair: false })) return
         recorded.add(target.recorder.getSnapshot().shoe!.rounds.at(-1)!.id)
       }
       for (let step = 0; step < 40; step += 1) {
-        const target = group[random(3)]!
-        const action = random(10)
+        const index = random(3)
+        const target = group[index]!
+        const action = random(13)
         if (action < 4) type(target)
         else if (action === 4) await target.recorder.startNewShoe()
         else if (action === 5) {
@@ -539,7 +935,23 @@ describe('무작위 시험', () => {
           if (list.length > 0) await target.recorder.openShoe(list[random(list.length)]!.id)
         } else if (action === 6) {
           const list = await target.shoes.list()
-          if (list.length > 0) await target.shoes.rename(list[random(list.length)]!.id, `이름 ${step}`)
+          const shoe = list[random(list.length)]
+          if (shoe) await target.shoes.rename(shoe.id, `이름 ${step}`)
+          if (shoe) named.add(shoe.id)
+        } else if (action === 7) {
+          const last = target.recorder.getSnapshot().shoe?.rounds.at(-1)
+          if (last && !target.recorder.dispatch({ type: 'undo' })) recorded.delete(last.id)
+        } else if (action === 8) {
+          await target.recorder.settled()
+          const list = await target.shoes.list()
+          const shoe = list[random(list.length)]
+          if (shoe) hidden[index]!.set(shoe.id, shoe.rounds.map((item) => item.id))
+          if (shoe) await target.shoes.hide(shoe.id)
+          // 다른 화면에서 지우고 기록판으로 돌아오는 동안 기록기는 그 슈를 내려놓는다.
+          await target.recorder.settled()
+        } else if (action === 9) {
+          const [id] = hidden[index]!.keys()
+          if (id) await settle(index, id, random(2) === 0)
         } else {
           let countdown = random(6)
           const mode = random(3)
@@ -553,6 +965,7 @@ describe('무작위 시험', () => {
           server.interruptWith(null)
         }
       }
+      for (const [index, waiting] of hidden.entries()) for (const id of [...waiting.keys()]) await settle(index, id, random(2) === 0)
       for (let round = 0; round < 3; round += 1) {
         for (const target of group) {
           await target.recorder.settled()
@@ -566,6 +979,9 @@ describe('무작위 시험', () => {
       expect(summary[2], `seed ${seed}`).toEqual(summary[0])
       const kept = new Set(lists[0]!.flatMap((shoe) => shoe.rounds.map((item) => item.id)))
       expect([...recorded].filter((id) => !kept.has(id)), `seed ${seed}`).toEqual([])
+      // 이름을 지운 적이 없으므로, 한 번이라도 붙인 이름은 그 슈나 갈라진 사본에 남아 있다.
+      const isNamed = (id: string): boolean => lists.flat().some((shoe) => (shoe.id === id && shoe.title !== '') || (shoe.conflictOf === id && isNamed(shoe.id)))
+      expect(lists[0]!.filter((shoe) => named.has(shoe.id) && !isNamed(shoe.id)).map((shoe) => shoe.id), `seed ${seed}`).toEqual([])
       for (const target of group) {
         expect(target.sync.getSnapshot(), `seed ${seed}`).toMatchObject({ state: 'idle', pendingCount: 0 })
         expect((await target.shoes.list()).filter((shoe) => shoe.status === 'active').length).toBeLessThanOrEqual(1)

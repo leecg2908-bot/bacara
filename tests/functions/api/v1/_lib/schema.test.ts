@@ -27,7 +27,7 @@ const insertShoe = (revision = 1) =>
     .bind(USER, SHOE, revision)
     .run()
 
-describe('0001_initial.sql (로컬 D1)', () => {
+describe('DB 스키마 (로컬 D1)', () => {
   it('설계의 테이블과 색인이 만들어진다', async () => {
     const names = await rows<{ name: string }>(
       db,
@@ -36,14 +36,60 @@ describe('0001_initial.sql (로컬 D1)', () => {
     expect(names.map((row) => row.name)).toEqual([
       'entitlements',
       'idx_login_codes_email',
+      'idx_login_codes_expiry',
+      'idx_rate_limits_window',
+      'idx_sessions_expiry',
       'idx_sessions_user',
+      'idx_shoes_deleted',
       'idx_shoes_sync',
       'login_codes',
       'rate_limits',
       'sessions',
+      'shoe_added',
+      'shoe_removed',
       'shoes',
       'users',
     ])
+  })
+
+  it('요청마다 실행하는 정리와 조회가 표를 모두 훑지 않는다', async () => {
+    const plans = await Promise.all(
+      [
+        'DELETE FROM shoes WHERE user_id = ? AND deleted_at <= ?',
+        'SELECT id FROM shoes WHERE user_id = ? AND (updated_at, id) > (?, ?) ORDER BY updated_at, id LIMIT ?',
+        'DELETE FROM login_codes WHERE email_hash = ? OR expires_at <= ?',
+        'DELETE FROM sessions WHERE expires_at <= ?',
+        'DELETE FROM rate_limits WHERE window_started_at <= ?',
+      ].map((sql) => rows<{ detail: string }>(db, `EXPLAIN QUERY PLAN ${sql}`, ...sql.match(/\?/g)!.map(() => 1))),
+    )
+    for (const plan of plans) expect(plan.map((row) => row.detail).filter((detail) => detail.startsWith('SCAN'))).toEqual([])
+  })
+
+  it('저장한 슈의 수를 센다. 계정을 지우는 것도 막지 않는다', async () => {
+    const count = () => rows(db, 'SELECT shoe_count FROM users')
+    await insertUser()
+    await insertShoe()
+    await db.prepare("INSERT INTO shoes SELECT user_id, ?, title, status, rounds_json, 0, 1, 1, 1, 1, NULL FROM shoes").bind(crypto.randomUUID()).run()
+    expect(await count()).toEqual([{ shoe_count: 2 }])
+    await db.prepare('UPDATE shoes SET deleted_at = 1').run()
+    expect(await count()).toEqual([{ shoe_count: 2 }])
+    await db.prepare('DELETE FROM shoes WHERE id = ?').bind(SHOE).run()
+    expect(await count()).toEqual([{ shoe_count: 1 }])
+    await db.prepare('DELETE FROM users').run()
+    expect(await rows(db, 'SELECT * FROM shoes')).toEqual([])
+  })
+
+  it('이미 저장된 슈가 있는 DB에 0002를 적용하면 그 슈부터 센다', async () => {
+    const old = await openDatabase()
+    try {
+      await migrate(old.db, (name) => name.startsWith('0001'))
+      await old.db.prepare("INSERT INTO users (id, email, created_at, updated_at) VALUES (?, 'a@example.com', 1, 1)").bind(USER).run()
+      await old.db.prepare("INSERT INTO shoes VALUES (?, ?, '', 'closed', '{\"v\":1,\"rounds\":[]}', 0, 1, 1, 1, 1, NULL)").bind(USER, SHOE).run()
+      await migrate(old.db, (name) => name.startsWith('0002'))
+      expect(await rows(old.db, 'SELECT shoe_count FROM users')).toEqual([{ shoe_count: 1 }])
+    } finally {
+      await old.close()
+    }
   })
 
   it('이전 revision이 다르거나 삭제 표시된 행은 갱신되지 않아 충돌을 알 수 있다', async () => {

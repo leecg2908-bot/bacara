@@ -20,19 +20,23 @@ export function createAccountService(api: AccountApi, engine: SyncEngine): Accou
       }
     },
 
-    requestCode: (email) => api.requestCode(email),
+    async requestCode(email) {
+      // 로그인 상태를 저장할 수 없으면 코드를 맞게 넣어도 로그인되지 않는다.
+      await engine.checkStorage()
+      return api.requestCode(email)
+    },
 
     async verify(email, code) {
-      const account = await api.verify(email, code)
-      await engine.signIn(account.email)
+      await engine.signIn(await api.verify(email, code))
     },
 
     async logout(everywhere) {
       try {
         await api.logout(everywhere)
       } catch (error) {
-        // 서버에서 이미 끝난 세션이면 로그아웃된 것과 같다.
-        if (!isSignedOut(error)) throw error
+        if (isSignedOut(error) && everywhere) await engine.expire()
+        // 이 기기만이면 서버에서 이미 끝난 세션도 로그아웃된 것과 같다. 다른 기기는 아직 로그인되어 있을 수 있다.
+        if (!isSignedOut(error) || everywhere) throw error
       }
       await engine.signOut()
     },

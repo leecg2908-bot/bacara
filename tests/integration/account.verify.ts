@@ -85,7 +85,7 @@ describe('Field Coverage', () => {
     const { services, fetch } = await openSignedIn()
     expect(screen.getByText(EMAIL)).toBeTruthy()
     expect(screen.getByText(/마지막 동기화/)).toBeTruthy()
-    expect(await (await fetch('/api/v1/me')).json()).toEqual({ email: EMAIL, locale: 'ko', plan: 'free' })
+    expect(await (await fetch('/api/v1/me')).json()).toEqual({ id: expect.any(String) as string, email: EMAIL, locale: 'ko', plan: 'free' })
     expect(services.recorder.record({ winner: 'player', playerPair: false, bankerPair: false })).toBeNull()
     expect(await screen.findByText('올리지 않은 변경 1개')).toBeTruthy()
   })

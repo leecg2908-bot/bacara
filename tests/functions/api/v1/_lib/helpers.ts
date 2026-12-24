@@ -1,9 +1,9 @@
 // 진짜 로컬 D1(workerd)을 띄운다. 파일마다 메모리 DB 하나, 테스트마다 행을 비운다.
 import './nodeGlobals.ts'
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { vi } from 'vitest'
-import { getPlatformProxy } from 'wrangler'
+import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler'
 import { hmac } from '../../../../../functions/api/v1/_lib/crypto.ts'
 import type { Database } from '../../../../../functions/api/v1/_lib/db.ts'
 
@@ -37,10 +37,13 @@ export async function openDatabase() {
   return { db: proxy.env.DB, close: () => proxy.dispose() }
 }
 
-export async function migrate(db: Database) {
-  const sql = readFileSync(join(root, 'migrations/0001_initial.sql'), 'utf8').replace(/--.*$/gm, '')
-  const statements = sql.split(';').map((part) => part.trim()).filter(Boolean)
-  await db.batch(statements.map((statement) => db.prepare(statement)))
+/** 배포할 때처럼 파일 순서대로 적용한다. upTo를 주면 그 파일까지만 적용한다. */
+export async function migrate(db: Database, files: (name: string) => boolean = () => true) {
+  const folder = join(root, 'migrations')
+  for (const name of readdirSync(folder).sort().filter(files)) {
+    const statements = unstable_splitSqlQuery(readFileSync(join(folder, name), 'utf8'))
+    await db.batch(statements.map((statement) => db.prepare(statement)))
+  }
 }
 
 export async function reset(db: Database) {

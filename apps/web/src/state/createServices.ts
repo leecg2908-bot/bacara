@@ -57,6 +57,7 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
   } = options
   const locks = 'locks' in options ? options.locks : (globalThis.navigator?.locks as LockManagerLike | undefined)
   const env = options.env ?? (window as unknown as DeviceEnvironment)
+  const schedule = options.schedule ?? browserSchedule
 
   let db: IDBDatabase | null = null
   try {
@@ -67,7 +68,10 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
   }
 
   const shoes = createShoeStore({ db, now, newId, undoWindowMs: UNDO_WINDOW_MS, createChannel })
-  await shoes.purgeExpired().catch(() => {})
+  const purge = () => shoes.purgeExpired().catch(() => {})
+  await purge()
+  // 지우고 바로 다시 열었으면 되돌릴 시간이 남아 있다. 그 시간이 끝난 뒤 한 번 더 정리한다.
+  const cancelPurge = schedule(() => void purge(), UNDO_WINDOW_MS)
   const settings = await createSettingsStore({ db, detectLocale, createChannel })
   const lock = createWriterLock({
     name: `${dbName}:writer`,
@@ -104,13 +108,13 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
   const isVisible = () => globalThis.document?.visibilityState !== 'hidden'
   const engine = createSyncEngine({
     api,
-    store: createSyncStore({ db, shoes, newId }),
+    store: createSyncStore({ db, shoes, now, newId, undoWindowMs: UNDO_WINDOW_MS }),
     locks,
     lockName: `${dbName}:sync`,
     // 기록하는 탭은 가려져 있어도 새 판을 올린다.
     canAutoSync: () => env.navigator.onLine && (isVisible() || lock.isWriter()),
     now,
-    schedule: options.schedule ?? browserSchedule,
+    schedule,
   })
   await engine.ready
   const wake = () => {
@@ -137,6 +141,7 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
       await calibrations.reload()
     },
     dispose() {
+      cancelPurge()
       stopWaiting()
       capture.dispose()
       env.removeEventListener('online', wake)

@@ -108,7 +108,7 @@ resources:
       isCovered: { type: boolean, description: "안드로이드 앱이나 떠 있는 창이 로드 판을 가려 읽지 않는 중인지" }
       board: { type: object, required: false, description: "읽은 칸과 칸별 신뢰도, 집계, 중국점 (BoardSnapshot)" }
       candidates: { type: array, description: 화면에 맞는 판 순서 후보. 둘 이상이면 사용자가 고른다 }
-      problem: { type: string, required: false, description: "후보가 없는 이유. unreadable | scrolled | too-many-ties | no-match" }
+      problem: { type: string, required: false, description: "후보가 없는 이유. unreadable | too-small | scrolled | too-many-ties | no-match" }
       minConfidence: { type: number, required: false }
       diff: { type: array, description: 화면과 기록이 다른 판의 위치와 두 값 }
       shouldRealign: { type: boolean, description: 내 기록을 유지했는데 다시 달라져 영역을 다시 맞추기를 권하는지 }
@@ -204,6 +204,7 @@ resources:
       - { method: GET, path: /api/v1/me, auth: true }
       - { method: DELETE, path: /api/v1/me, auth: true }
     fields:
+      id: { type: string, description: "서버 기록의 주인. 계정을 지우고 같은 이메일로 다시 만들면 달라진다. 화면에 쓰지 않음" }
       email: { type: string }
       locale: { type: string }
       plan: { type: string, description: "free | pro. 첫 출시는 모두 free" }

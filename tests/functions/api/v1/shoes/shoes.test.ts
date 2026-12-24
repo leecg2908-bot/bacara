@@ -166,6 +166,17 @@ describe('PUT /api/v1/shoes/:id', () => {
     expect((await remove(1)).status).toBe(429)
     expect((await put(shoe(), { cookie: other.cookie })).status).toBe(200)
   })
+
+  it('계정마다 저장할 수 있는 슈의 수를 넘으면 새 슈만 거절한다', async () => {
+    expect((await put(shoe())).status).toBe(200)
+    await db.prepare('UPDATE users SET shoe_count = 10000 WHERE id = ?').bind(me.userId).run()
+    const next = crypto.randomUUID()
+    const response = await put(shoe({ id: next }), {}, next)
+    expect(response.status).toBe(403)
+    expect(await codeOf(response)).toBe('SHOE_LIMIT')
+    expect((await put(shoe({ revision: 1 }))).status).toBe(200)
+    expect((await put(shoe({ id: next }), { cookie: other.cookie }, next)).status).toBe(200)
+  })
 })
 
 describe('DELETE /api/v1/shoes/:id', () => {

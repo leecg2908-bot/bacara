@@ -124,6 +124,8 @@ export interface LoginRequest {
 }
 
 export interface Account {
+  /** 서버 기록의 주인. 같은 이메일로 다시 만든 계정은 다르다. */
+  id: string
   email: string
   locale: Locale
   plan: 'free' | 'pro'

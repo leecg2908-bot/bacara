@@ -20,6 +20,7 @@ const errors = {
   CODE_UNAVAILABLE: [400, '쓸 수 있는 코드가 없습니다. 새 코드를 받으세요.'],
   UNAUTHENTICATED: [401, '로그인이 필요합니다.'],
   FORBIDDEN_ORIGIN: [403, '허용하지 않는 출처의 요청입니다.'],
+  SHOE_LIMIT: [403, '저장할 수 있는 슈의 수를 넘었습니다.'],
   METHOD_NOT_ALLOWED: [405, '허용하지 않는 메서드입니다.'],
   REVISION_CONFLICT: [409, '서버의 기록이 바뀌었습니다.'],
   PAYLOAD_TOO_LARGE: [413, '본문이 너무 큽니다.'],

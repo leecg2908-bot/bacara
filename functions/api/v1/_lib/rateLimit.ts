@@ -38,5 +38,16 @@ export async function enforceLimit(
   }
 }
 
-/** Cloudflare가 붙이는 값만 믿는다. 없으면 모두 한 묶음으로 센다. */
-export const clientIp = (request: Request) => request.headers.get('cf-connecting-ip') ?? 'unknown'
+/**
+ * 요청 제한에서 한 사람으로 볼 주소. Cloudflare가 붙이는 값만 믿는다. 없으면 모두 한 묶음으로 센다.
+ * IPv6는 한 사람이 앞 64비트가 같은 주소를 모두 쓸 수 있으므로 그 앞부분만 본다.
+ */
+export function clientIp(request: Request): string {
+  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
+  if (!ip.includes(':')) return ip
+  // IPv4를 IPv6로 적은 주소(::ffff:203.0.113.7)
+  if (ip.includes('.')) return ip.slice(ip.lastIndexOf(':') + 1)
+  const [left = [], right = []] = ip.split('::').map((part) => part.split(':').filter(Boolean))
+  const groups = [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
+  return groups.slice(0, 4).map((group) => Number.parseInt(group, 16).toString(16)).join(':')
+}

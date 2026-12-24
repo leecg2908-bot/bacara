@@ -6,28 +6,42 @@ import type { SyncEngine } from './syncEngine.ts'
 
 function setup(api: Partial<AccountApi> = {}) {
   const calls: string[] = []
-  const track = (name: string) => vi.fn(async (...args: unknown[]) => void calls.push([name, ...args].join(' ')))
-  const engine = { account: { getSnapshot: () => ({ status: 'signed-out' }), subscribe: () => () => {} }, signIn: track('signIn'), signOut: track('signOut'), forget: track('forget'), expire: track('expire') }
-  const account = { email: 'me@example.com', locale: 'ko', plan: 'free' } as const
+  const track = (name: string) => vi.fn(async (...args: unknown[]) => void calls.push([name, ...args.map((arg) => (typeof arg === 'object' ? JSON.stringify(arg) : arg))].join(' ')))
+  const engine = { account: { getSnapshot: () => ({ status: 'signed-out' }), subscribe: () => () => {} }, signIn: track('signIn'), signOut: track('signOut'), forget: track('forget'), expire: track('expire'), checkStorage: vi.fn(async () => {}) }
+  const account = { id: '계정 1', email: 'me@example.com', locale: 'ko', plan: 'free' } as const
   const service = createAccountService(
     { requestCode: async () => ({ expiresAt: 1 }), verify: async () => account, logout: track('logout'), me: async () => account, deleteAccount: track('delete'), ...api } as AccountApi,
     engine as unknown as SyncEngine,
   )
-  return { service, calls }
+  return { service, engine, calls }
 }
 const unauthenticated = () => Promise.reject(new ApiError(401, 'UNAUTHENTICATED'))
 
 describe('계정', () => {
-  it('서버가 확인한 이메일로 로그인한다', async () => {
+  it('서버가 확인한 계정으로 로그인한다', async () => {
     const { service, calls } = setup()
     await service.verify('ME@example.com', '123456')
-    expect(calls).toEqual(['signIn me@example.com'])
+    expect(calls).toEqual(['signIn {"id":"계정 1","email":"me@example.com","locale":"ko","plan":"free"}'])
   })
 
   it('서버에서 이미 로그아웃된 상태면 이 기기도 로그아웃한다', async () => {
     const { service, calls } = setup({ logout: unauthenticated })
     await service.logout(false)
     expect(calls).toEqual(['signOut'])
+  })
+
+  it('이 기기의 로그인이 이미 끝났으면 모든 기기에서 로그아웃했다고 하지 않는다', async () => {
+    const { service, calls } = setup({ logout: unauthenticated })
+    await expect(service.logout(true)).rejects.toThrow('UNAUTHENTICATED')
+    expect(calls).toEqual(['expire'])
+  })
+
+  it('기기에 저장할 수 없으면 코드를 보내지 않는다', async () => {
+    const requestCode = vi.fn(async () => ({ expiresAt: 1 }))
+    const { service, engine } = setup({ requestCode })
+    engine.checkStorage.mockRejectedValue(new Error('blocked'))
+    await expect(service.requestCode('me@example.com')).rejects.toThrow('blocked')
+    expect(requestCode).not.toHaveBeenCalled()
   })
 
   it('서버가 확인하지 못하면 이 기기도 그대로 둔다', async () => {

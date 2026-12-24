@@ -44,5 +44,9 @@ describe('오류', () => {
     const html = vi.fn<typeof fetch>(async () => new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }))
     await expect(createApiClient(html).listShoes(null)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
     await expect(createApiClient(html).me()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
+    // 서버가 처리했다고 답한 적이 없는데 로그아웃하거나 지운 것으로 보이면 안 된다.
+    await expect(createApiClient(html).logout(true)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
+    await expect(createApiClient(html).deleteAccount()).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
+    await expect(createApiClient(html).deleteShoe('x', 1)).rejects.toMatchObject({ code: 'INVALID_RESPONSE' })
   })
 })
