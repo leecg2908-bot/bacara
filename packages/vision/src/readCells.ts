@@ -13,6 +13,13 @@ const SURE_SHARE = 0.3
 const TIE_SHARE = 0.06
 /** 표시가 있는 칸에 초록이 이만큼 보이면 작은 화면에서 흐려진 타이일 수 있다. */
 const FAINT_TIE_SHARE = 0.015
+/**
+ * 작은 화면에서는 고리의 색이 빗금에 번져 초록으로 보이지 않는다. 그래도 빗금이 지나는 고리 안쪽은 초록이 다른 색보다 세다.
+ * 0.7배로 줄인 샘플 영상에서 타이가 있는 칸은 0.02 이상, 없는 칸은 -0.09 이하였다. 회색으로 덮인 칸은 0이다.
+ */
+const SLASH_GREEN = 0.01
+/** 빗금에서 초록을 재는 자리. 고리 가운데에서 떨어진 거리(칸 너비 비율)다. */
+const SLASH_SPOTS = Array.from({ length: 9 }, (_, index) => 0.05 + index * 0.02)
 /** 고리 색이 이보다 적으면 고리가 아니라 페어 점이다. 공유한 화면에서 점은 0.15까지, 타이에 덮인 고리는 0.21부터였다. */
 const LONE_TIE_RING = 0.18
 /** 샘플 영상의 원본 화소에서 잰 고리와 페어 점의 모양. 칸 너비에 대한 비율이다. 점 둘레의 어두운 테두리(rim까지)가 고리를 끊는다. */
@@ -96,16 +103,18 @@ const DOT_SHAPE: readonly number[] = (() => {
   return shape.map((value) => value / size)
 })()
 
-/** 화소 사이의 밝기. 고리마다 화소에 걸친 자리가 달라, 같은 자리끼리 비교하려면 사이 값이 필요하다. */
-function lightAt(panel: FrameImage, x: number, y: number): number {
+/** 화소 사이의 값. 고리마다 화소에 걸친 자리가 달라, 같은 자리끼리 비교하려면 사이 값이 필요하다. */
+function valueAt(panel: FrameImage, x: number, y: number, valueOf: (red: number, green: number, blue: number) => number): number {
   const [left, top] = [Math.floor(x - 0.5), Math.floor(y - 0.5)]
   const [fx, fy] = [x - 0.5 - left, y - 0.5 - top]
   const at = (column: number, row: number) => {
     const index = (Math.min(panel.height - 1, Math.max(0, row)) * panel.width + Math.min(panel.width - 1, Math.max(0, column))) * 4
-    return Math.max(panel.data[index] ?? 0, panel.data[index + 1] ?? 0, panel.data[index + 2] ?? 0) / 255
+    return valueOf(panel.data[index] ?? 0, panel.data[index + 1] ?? 0, panel.data[index + 2] ?? 0) / 255
   }
   return (at(left, top) * (1 - fx) + at(left + 1, top) * fx) * (1 - fy) + (at(left, top + 1) * (1 - fx) + at(left + 1, top + 1) * fx) * fy
 }
+const lightAt = (panel: FrameImage, x: number, y: number) => valueAt(panel, x, y, Math.max)
+const greenAt = (panel: FrameImage, x: number, y: number) => valueAt(panel, x, y, (red, green, blue) => green - Math.max(red, blue))
 
 const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0
 const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
@@ -195,6 +204,10 @@ function readPairs(panel: FrameImage, cells: readonly BoardCell[], step: number,
   }
 }
 
+/** 고리 안쪽을 지나는 빗금이 얼마나 초록인지. 가운데에서 오른쪽 위와 왼쪽 아래 가운데 약한 쪽을 쓴다. */
+const slashGreen = (panel: FrameImage, { x, y }: Point, step: number) =>
+  Math.min(...[1, -1].map((side) => mean(SLASH_SPOTS.map((away) => greenAt(panel, x + side * away * step, y - side * away * step)))))
+
 /** ties는 집계의 타이 수. 보이는 타이 표시가 이보다 적으면 흐린 칸을 확신하지 않는다. */
 export function readCells(panel: FrameImage, profile: ScreenProfile, ties = 0): CellReading {
   const { palette, columns } = profile
@@ -203,6 +216,7 @@ export function readCells(panel: FrameImage, profile: ScreenProfile, ties = 0): 
   const area = toBox(part, profile.panelSize)
   const step = area.height / ROWS
   const centerOf = ({ col, row }: { col: number; row: number }): Point => ({ x: area.x + (col + 0.5) * step, y: area.y + (row + 0.5) * step })
+  const brightness = brightnessOf(panel, profile)
   const cells: BoardCell[] = []
   const faint = new Set<BoardCell>()
   const empties: BoardSnapshot['covered'] = []
@@ -238,14 +252,15 @@ export function readCells(panel: FrameImage, profile: ScreenProfile, ties = 0): 
       // 반대 색 페어 점은 고리의 3분의 1을 넘지 않는다.
       const purity = clamp((own - other) / own / 0.67)
       const confidence = Math.min(clamp(own / SURE_SHARE), purity, clamp((known - 0.5) / 0.3), hollow)
-      const cell: BoardCell = { col, row, winner, tieMark: tie >= TIE_SHARE, playerPair: false, bankerPair: false, confidence }
+      const tieMark = tie >= TIE_SHARE || slashGreen(panel, center, step) > SLASH_GREEN * brightness
+      const cell: BoardCell = { col, row, winner, tieMark, playerPair: false, bankerPair: false, confidence }
       cells.push(cell)
       if (!cell.tieMark && tie >= FAINT_TIE_SHARE) faint.add(cell)
     }
   }
   if (cells.filter((cell) => cell.tieMark).length < ties) for (const cell of faint) cell.confidence = Math.min(cell.confidence, 0.5)
   readPairs(panel, cells, step, centerOf, profile)
-  const light = clamp(brightnessOf(panel, profile) / SURE_BRIGHTNESS)
+  const light = clamp(brightness / SURE_BRIGHTNESS)
   const dimmed = <T extends { confidence: number }>(list: readonly T[]) => list.map((cell) => ({ ...cell, confidence: cell.confidence * light }))
   const read = { cells: dimmed(cells), covered: dimmed(empties).filter(({ confidence }) => confidence < 1) }
   return { ...read, minConfidence: lowestConfidence(read) }

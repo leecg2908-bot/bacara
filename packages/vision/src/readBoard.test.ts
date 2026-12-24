@@ -55,6 +55,26 @@ describe('로드 판 전체 판독', () => {
     }
   })
 
+  it.each([0.65, 0.7, 0.75])('%s배로 작은 화면에서도 뱅커와 플레이어 위의 타이를 모두 읽는다', (scale) => {
+    const rounds = roundsOf('BTPTBTPTBTPTBB')
+    const panel = drawPanel(rounds, profile, { scale })
+    for (const [x, y] of [[2, 2], [3, 2], [2, 3], [3, 3]] as const) {
+      const { frame, region } = placeInScreen(panel, { width: panel.width + 6, height: panel.height + 6 }, { x, y })
+      const { cells, minConfidence } = readBoard(smearColor(frame), region, profile)
+      const ties = buildBigRoad(rounds).filter(({ tieCount }) => tieCount > 0).map(({ col, row }) => `${col}:${row}`)
+      expect(cells.filter((cell) => cell.tieMark).map(({ col, row }) => `${col}:${row}`), `${x},${y}`).toEqual(ties)
+      expect(minConfidence, `${x},${y}`).toBeGreaterThanOrEqual(MIN_CONFIDENCE)
+    }
+  })
+
+  it.each([0.8, 1, 1.5])('%s배 화면에서 세 자리 판 수를 읽는다', (scale) => {
+    for (const total of [100, 105, 108, 112]) {
+      const rounds = roundsOf('BP'.repeat(56).slice(0, total))
+      const { frame, region } = placeInScreen(drawPanel(rounds, profile, { scale, scrolled: total - profile.columns }), { width: 1000, height: 300 }, { x: 10, y: 12 })
+      expect(readBoard(smearColor(frame), region, profile).counts?.total, String(total)).toBe(total)
+    }
+  })
+
   it('다른 칸에 초록이 조금 비쳐도 집계의 타이가 모두 보이면 확신한다', () => {
     const board = readBoard(drawPanel(roundsOf('BPTPBBPB'), profile, { cover: GREEN_TINGE }), FULL, profile)
     expect(board.counts?.tie).toBe(1)
