@@ -23,13 +23,13 @@ afterEach(() => {
 
 const NAME = SCREEN_PROFILES[0]?.name
 const REGION = { x: 0.1, y: 0.6, width: 0.5, height: 0.2 }
-/** 기기 시간대로 12월 day일 14시 5분에 저장한 영역 */
+/** 기기 시간대로 올해 12월 day일 14시 5분에 저장한 영역. 올해가 아니면 연도가 함께 나온다. */
 const saved = (id: string, day: number, width: number, height: number, profileId = PROFILE_ID): Calibration => ({
   id,
   profileId,
   region: REGION,
   sourceSize: { width, height },
-  savedAt: new Date(2026, 11, day, 14, 5).getTime(),
+  savedAt: new Date(new Date().getFullYear(), 11, day, 14, 5).getTime(),
 })
 const three = () => [saved('newest', 23, 1600, 900), saved('removed-profile', 22, 1024, 1366, 'old-profile'), saved('oldest', 21, 1024, 768)]
 

@@ -339,6 +339,20 @@ describe('계정 삭제', () => {
     expect(order).toEqual(['server', 'device'])
   })
 
+  it('함께 지우기를 고른 뒤 다른 탭이 기록을 가져가면 그 탭의 기록을 지우지 않는다', async () => {
+    const { user, services, device, dialog } = await open()
+    const clear = vi.spyOn(services, 'clearDevice')
+    const box = () => dialog.getByRole<HTMLInputElement>('checkbox', { hidden: true })
+    await user.click(box())
+    act(() => device.set({ ...device.getSnapshot(), isWriter: false }))
+    expect([box().checked, box().disabled]).toEqual([false, true])
+    expect(dialog.getByText(/이 탭에서는 삭제할 수 없어요/)).toBeTruthy()
+    await user.click(dialog.getByRole('button', { name: '계정 삭제', hidden: true }))
+    expect(await screen.findByText(/^계정을 삭제했어요/)).toBeTruthy()
+    expect(clear).not.toHaveBeenCalled()
+    expect(await services.shoes.list()).toHaveLength(1)
+  })
+
   it('실패하면 아무것도 지우지 않고 다시 할 수 있다', async () => {
     const { user, services, dialog } = await open()
     services.account.remove = () => Promise.reject(new ApiError(500, 'INTERNAL'))

@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { MAX_ROUNDS } from '@scoreboard/core'
 import type { Winner } from '@scoreboard/core'
 import { useDevice, useRecorder, useServices, useSettings } from '../../app/ServicesContext.ts'
+import { ignoreHeldEnter } from '../../components/heldEnter.ts'
 import { ResultButtons } from '../../components/ResultButtons.tsx'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { useShortcuts } from './useShortcuts.ts'
@@ -47,7 +48,7 @@ export function InputPanel() {
     </button>
   )
   return (
-    <section ref={panel} className="input-panel panel" role="group" aria-labelledby={titleId}>
+    <section ref={panel} className="input-panel panel" role="group" aria-labelledby={titleId} onKeyDown={ignoreHeldEnter}>
       <h2 id={titleId} className="visually-hidden">
         {t.board.input.title}
       </h2>

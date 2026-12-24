@@ -165,7 +165,9 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
   const { account, clearDevice } = useServices()
   const { isWriter } = useDevice()
   const toast = useToast()
-  const [alsoDevice, setAlsoDevice] = useState(false)
+  const [isChosen, setIsChosen] = useState(false)
+  // 창을 연 사이에 다른 탭이 기록을 가져가면 그 탭의 기록이므로 고른 것을 무른다.
+  const alsoDevice = isChosen && isWriter
   const confirm = async () => {
     // 서버를 먼저 지운다. 실패하면 기기 기록은 그대로 있다.
     await account.remove()
@@ -183,7 +185,7 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
         <strong>{words.irreversible}</strong>
       </p>
       <label className="account-check">
-        <input type="checkbox" checked={alsoDevice} disabled={!isWriter} onChange={(event) => setAlsoDevice(event.target.checked)} />
+        <input type="checkbox" checked={alsoDevice} disabled={!isWriter} onChange={(event) => setIsChosen(event.target.checked)} />
         <span>{words.alsoDevice}</span>
       </label>
       <p className="muted">{isWriter ? words.keepsDevice : t.settings.clearNotWriter}</p>

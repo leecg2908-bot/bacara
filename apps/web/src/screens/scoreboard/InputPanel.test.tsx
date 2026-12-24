@@ -55,6 +55,16 @@ describe('결과 입력', () => {
     expect(text()).toBe('PBBPBBPBBP')
   })
 
+  // 브라우저는 누르고 있는 Enter가 되풀이될 때마다 버튼을 누른다.
+  it('Enter를 누르고 있어도 한 번만 누른 것으로 본다', () => {
+    open({ shoes: [shoeOf('BPB')] })
+    for (const name of ['뱅커', '타이', '뱅커 페어', '되돌리기']) {
+      expect(fireEvent.keyDown(button(name), { key: 'Enter' }), name).toBe(true)
+      expect(fireEvent.keyDown(button(name), { key: 'Enter', repeat: true }), name).toBe(false)
+    }
+    expect(fireEvent.keyDown(button('뱅커'), { key: 'Tab', repeat: true })).toBe(true)
+  })
+
   it('표시 문자를 바꾸면 버튼의 문자만 바뀌고 이름은 그대로다', () => {
     const letters = () => [...document.querySelectorAll('.result-buttons button')].map((item) => item.textContent)
     open()

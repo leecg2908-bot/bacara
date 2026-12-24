@@ -5,6 +5,7 @@ import type { Round, Winner } from '@scoreboard/core'
 import { useCapture, useDevice, useRecorder, useServices, useSettings } from '../app/ServicesContext.ts'
 import { AskRoadRows } from '../components/AskRoadRows.tsx'
 import { CaptureStatus } from '../components/CaptureStatus.tsx'
+import { ignoreHeldEnter } from '../components/heldEnter.ts'
 import { ResultButtons } from '../components/ResultButtons.tsx'
 import { BeadShape, PairDots } from '../components/marks.tsx'
 import { useI18n } from '../i18n/useI18n.ts'
@@ -137,7 +138,7 @@ function FloatInput({ count }: { count: number }) {
       <p className={isFull ? 'float-error' : 'visually-hidden'} aria-live="polite">
         {message.isError && !isFull ? '' : message.text}
       </p>
-      <div className="float-input" role="group" aria-label={t.board.input.title}>
+      <div className="float-input" role="group" aria-label={t.board.input.title} onKeyDown={ignoreHeldEnter}>
         {leftHanded && undoButton}
         <ResultButtons disabled={disabled} onRecord={record} />
         {!leftHanded && undoButton}

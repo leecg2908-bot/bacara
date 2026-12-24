@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { MAX_ROUNDS } from '@scoreboard/core'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../app/ServicesContext.ts'
@@ -164,6 +164,14 @@ describe('입력', () => {
     await user.click(button('되돌리기'))
     expect(recorded()).toBe('BP')
     expect(screen.getByText('되돌렸어요. 지금 2판')).toBeTruthy()
+  })
+
+  it('Enter를 누르고 있어도 한 번만 누른 것으로 본다', () => {
+    show(threeRounds())
+    for (const name of ['뱅커', '되돌리기']) {
+      expect(fireEvent.keyDown(button(name), { key: 'Enter' }), name).toBe(true)
+      expect(fireEvent.keyDown(button(name), { key: 'Enter', repeat: true }), name).toBe(false)
+    }
   })
 
   it('페어 입력은 없고, 왼손 배치를 켜면 되돌리기만 왼쪽으로 간다', () => {
