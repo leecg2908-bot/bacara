@@ -104,8 +104,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
   }
 
-  /** 서버가 더 새것을 갖고 있어 거절한 슈를 돌려준다. */
-  async function push(): Promise<string[]> {
+  /** 서버가 더 새것을 갖고 있어 거절한 슈와, 받지 않은 슈가 있으면 그 까닭을 돌려준다. */
+  async function push(): Promise<{ conflicts: string[]; rejected: ApiError | null }> {
     const conflicts: string[] = []
     let rejected: ApiError | null = null
     for (const id of await store.pendingIds()) {
@@ -120,27 +120,28 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       } catch (error) {
         if (!(error instanceof ApiError)) throw error
         if (error.status === 409) conflicts.push(id)
-        // 이 슈만의 문제다. 나머지는 올리고 실패로 알린다.
+        // 이 슈만의 문제다. 나머지를 모두 맞춘 뒤 실패로 알린다.
         else if (error.status === 400 || error.status === 413 || error.code === 'SHOE_LIMIT') rejected = error
         else throw error
       }
     }
-    if (rejected) throw rejected
-    return conflicts
+    return { conflicts, rejected }
   }
 
   async function run(): Promise<void> {
     await pull()
+    let sent = await push()
     // 거절된 것은 받아서 사본으로 나눈 뒤 다시 보낸다.
-    if ((await push()).length > 0) {
+    if (sent.conflicts.length > 0) {
       await pull()
-      const stuck = await push()
-      if (stuck.length > 0) {
+      sent = await push()
+      if (sent.conflicts.length > 0) {
         // 받아도 풀리지 않으면 서버에 원래 슈가 없는 것이다. 새 슈로 올린다.
-        for (const id of stuck) await store.detach(id)
-        await push()
+        for (const id of sent.conflicts) await store.detach(id)
+        sent = await push()
       }
     }
+    if (sent.rejected) throw sent.rejected
     await store.writeRecord({ lastSyncedAt: now() })
   }
 

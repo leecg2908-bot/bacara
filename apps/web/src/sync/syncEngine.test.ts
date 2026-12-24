@@ -769,6 +769,22 @@ describe('드문 경우', () => {
     expect(server.visible()).toEqual(['', 'P', 'T'])
     expect(phone.sync.getSnapshot()).toMatchObject({ state: 'failed', pendingCount: 1 })
   })
+
+  it('계속 거절되는 슈가 있어도, 서버에서 사라진 다른 슈는 새 슈로 올린다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('BP')
+    await phone.sync.syncNow()
+    server.rows.clear()
+    await phone.record('T')
+    await phone.recorder.startNewShoe()
+    await phone.record('P')
+    const { putShoe } = server.api
+    server.api.putShoe = (shoe) => (letters(shoe) === 'P' ? Promise.reject(new ApiError(413, 'TOO_LARGE')) : putShoe(shoe))
+    await phone.sync.syncNow()
+    expect(server.visible()).toEqual(['BPT'])
+    expect(phone.sync.getSnapshot()).toMatchObject({ state: 'failed', pendingCount: 1 })
+  })
 })
 
 describe('다시 시도', () => {
