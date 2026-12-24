@@ -26,8 +26,11 @@ export interface SyncStore {
   refusePut(id: string): Promise<void>
   finishPut(sent: Shoe, revision: number): Promise<void>
   finishDelete(id: string): Promise<void>
-  /** 서버가 409와 함께 돌려준 슈를 바로 반영한다. 서버에 원래 슈가 없으면(null) 새 ID로 옮긴다. */
-  resolveConflict(id: string, remote: unknown): Promise<void>
+  /**
+   * 서버가 409와 함께 돌려준 슈를 바로 반영한다. 서버에 원래 슈가 없으면(null) 새 ID로 옮긴다.
+   * 그 슈로 충돌을 풀 수 없으면 false. 그대로 다시 보내면 끝없이 거절당한다.
+   */
+  resolveConflict(id: string, remote: unknown): Promise<boolean>
   /** 서버에 원래 슈가 없거나 받을 수 없을 때. 기기 슈를 새 ID로 옮겨 처음부터 올린다. */
   detach(id: string): Promise<void>
   /**
@@ -250,18 +253,25 @@ export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncSto
 
     resolveConflict: (id, remote) =>
       shoes.change(async (writer) => {
+        const { tx } = writer
+        const before = await entryOf(tx, id)
         if (remote === null) {
           const local = await writer.load(id)
-          if (local?.deletedAt !== undefined) return
+          if (local?.deletedAt !== undefined) return true
           if (local) {
             await moveToCopy(writer, local, false)
             await writer.remove(id)
           }
-          await deleteEntry(writer.tx, id)
-          return
+          await deleteEntry(tx, id)
+          return true
         }
         const decoded = decodeSyncShoe(remote)
-        if (decoded.ok) await applyOne(writer, decoded.value)
+        if (!decoded.ok) return false
+        // 숨긴 슈는 지울지 되살릴지 정해질 때까지 보내지 않으므로 더 풀 것이 없다.
+        if (!(await applyOne(writer, decoded.value))) return true
+        // 서버를 예전 시점으로 복구했으면 기기의 번호가 더 새것이라 바뀌는 것이 없다. 그대로 다시 보내면 또 거절당한다.
+        const after = await entryOf(tx, id)
+        return !after || after.revision !== before?.revision
       }),
 
     detach: (id) =>

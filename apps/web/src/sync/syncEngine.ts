@@ -128,12 +128,8 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         if (!(error instanceof ApiError)) throw error
         if (error.status === 409) {
           if (item.op === 'put') await store.refusePut(id)
-          if (error.conflictShoe !== undefined) {
-            await store.resolveConflict(id, error.conflictShoe)
-            resolved = true
-          } else {
-            conflicts.push(id)
-          }
+          if (error.conflictShoe !== undefined && (await store.resolveConflict(id, error.conflictShoe))) resolved = true
+          else conflicts.push(id)
         }
         // 이 슈만의 문제다. 나머지를 모두 맞춘 뒤 실패로 알린다.
         else if (error.status === 400 || error.status === 413 || error.code === 'SHOE_LIMIT') {
@@ -150,7 +146,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     await pull()
     let sent = await push()
     let rejected = sent.rejected
-    // 서버가 409 응답에 현재 슈를 담아 주면 바로 풀어 다시 보내고, 없으면 받아서 푼다.
+    // 서버가 409 응답에 현재 슈를 담아 주면 바로 풀어 다시 보내고, 없거나 그것으로 풀 수 없으면 받아서 푼다.
     if (sent.resolved || sent.conflicts.length > 0) {
       if (sent.conflicts.length > 0) await pull()
       sent = await push(sent.resolved ? undefined : sent.conflicts)
