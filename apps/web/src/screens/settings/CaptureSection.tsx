@@ -38,6 +38,7 @@ function SavedAreas() {
   const [failedId, setFailedId] = useState<string | null>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const id = useId()
+  const nameOf = ({ profileId }: Calibration) => profiles.find((profile) => profile.id === profileId)?.name ?? profileId
 
   const restore = (area: Calibration) => {
     void calibrations.save(area).catch(() => toast.show({ message: (android ? t.android : words).areaRestoreFailed }))
@@ -57,7 +58,11 @@ function SavedAreas() {
       return
     }
     if (!isKeyboard) next?.focus()
-    toast.show({ message: words.areaRemoved, onUndo: () => restore(area), onLeave: isKeyboard ? () => next?.focus() : undefined })
+    toast.show({
+      message: format(words.areaRemoved, { name: nameOf(area), ...area.sourceSize }),
+      onUndo: () => restore(area),
+      onLeave: isKeyboard ? () => next?.focus() : undefined,
+    })
   }
 
   return (
@@ -70,7 +75,7 @@ function SavedAreas() {
         <ul aria-labelledby={id}>
           {areas.map((area) => {
             const { width, height } = area.sourceSize
-            const name = profiles.find((profile) => profile.id === area.profileId)?.name ?? area.profileId
+            const name = nameOf(area)
             return (
               <li key={area.id}>
                 <div>

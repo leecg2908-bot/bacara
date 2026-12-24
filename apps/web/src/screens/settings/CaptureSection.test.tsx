@@ -120,6 +120,14 @@ describe('저장된 화면 영역', () => {
     expect(services.calibrations.getSnapshot()[0]).toMatchObject({ profileId: PROFILE_ID, region: REGION, sourceSize: { width: 1600, height: 900 } })
   })
 
+  it('여러 영역을 지우면 알림마다 어느 영역인지 알 수 있다', async () => {
+    const user = show(fakeServices({ calibrations: three() }).services)
+    await user.click(removeButton(`${NAME} 1600×900`))
+    await user.click(removeButton('old-profile 1024×1366'))
+    expect(screen.getByText(`저장된 영역을 삭제했어요: ${NAME} 1600×900`)).toBeTruthy()
+    expect(screen.getByText('저장된 영역을 삭제했어요: old-profile 1024×1366')).toBeTruthy()
+  })
+
   it('되돌린 영역을 저장하지 못하면 알린다', async () => {
     const { services } = fakeServices({ calibrations: three() })
     vi.spyOn(services.calibrations, 'save').mockRejectedValueOnce(new Error('quota'))
@@ -178,12 +186,12 @@ describe('저장된 화면 영역', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('영역을 삭제하지 못했어요. 다시 시도해 주세요.')
     expect(rows()).toHaveLength(2)
     expect(document.activeElement).toBe(removeButton(`${NAME} 1600×900`))
-    expect(screen.queryByText('저장된 영역을 삭제했어요')).toBeNull()
+    expect(screen.queryByText(/^저장된 영역을 삭제했어요/)).toBeNull()
 
     // 다른 영역을 지워도 지우지 못한 영역은 그대로 보인다.
     broken.mockRestore()
     await user.click(removeButton(`${NAME} 1024×768`))
-    expect(await screen.findByText('저장된 영역을 삭제했어요')).toBeTruthy()
+    expect(await screen.findByText(`저장된 영역을 삭제했어요: ${NAME} 1024×768`)).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(rows()).toHaveLength(1)
     await user.click(removeButton(`${NAME} 1600×900`))
@@ -225,15 +233,15 @@ describe('지원하지 않는 기기', () => {
 it.each([
   {
     locale: 'ko', heading: '자동 인식', sound: '확인 요청 소리', row: `${NAME}1600×900 화면, 12월 23일 14:05 저장삭제`,
-    remove: `${NAME} 1600×900 영역 삭제`, done: '저장된 영역을 삭제했어요되돌리기', empty: '저장된 영역이 없어요. 화면을 처음 연결할 때 저장돼요.',
+    remove: `${NAME} 1600×900 영역 삭제`, done: `저장된 영역을 삭제했어요: ${NAME} 1600×900되돌리기`, empty: '저장된 영역이 없어요. 화면을 처음 연결할 때 저장돼요.',
   },
   {
     locale: 'en', heading: 'Screen reading', sound: 'Sound when a check is needed', row: `${NAME}1600×900 screen, saved Dec 23, 14:05Delete`,
-    remove: `Delete the 1600×900 area for ${NAME}`, done: 'Saved area deletedUndo', empty: 'No saved areas. One is saved when you first connect a screen.',
+    remove: `Delete the 1600×900 area for ${NAME}`, done: `Saved area deleted: ${NAME} 1600×900Undo`, empty: 'No saved areas. One is saved when you first connect a screen.',
   },
   {
     locale: 'zh-Hans', heading: '自动识别', sound: '需要确认时发声', row: `${NAME}1600×900 画面，12月23日 14:05 保存删除`,
-    remove: `删除 ${NAME} 1600×900 区域`, done: '已删除保存的区域撤销', empty: '没有已保存的区域。首次连接画面时会保存。',
+    remove: `删除 ${NAME} 1600×900 区域`, done: `已删除保存的区域：${NAME} 1600×900撤销`, empty: '没有已保存的区域。首次连接画面时会保存。',
   },
 ] as const)('$locale로 보여 준다', async ({ locale, heading, sound, row, remove, done, empty }) => {
   const user = show(fakeServices({ settings: { locale }, calibrations: [saved('only', 23, 1600, 900)] }).services)
