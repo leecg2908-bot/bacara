@@ -67,6 +67,8 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
   let savedVersion = 0
   /** 저장돼 있다고 알고 있는 판. 권한을 되찾을 때 다른 탭이 바꿨는지 비교한다. */
   let savedRounds: readonly Readonly<Round>[] = []
+  /** 저장하지 못한 판을 쥔 사이에 다른 탭이나 동기화가 저장된 슈를 바꿨다. */
+  let overtaken = false
   let fence: string | null = null
   let busy = 0
   /** 저장된 슈를 읽지 못했거나 토큰을 쓰지 못했다. 저장할 것이 없어도 다시 시도한다. */
@@ -76,14 +78,19 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
   let tail: Promise<unknown> = Promise.resolve()
 
   const dirty = () => version !== savedVersion
+  /** 저장된 슈가 내가 마지막으로 저장한 그대로다. 저장하지 못한 판을 그 뒤에 이으면 된다. */
+  const isUntouched = (stored: Shoe | undefined) =>
+    stored?.status === 'active' && stored.deletedAt === undefined && sameRounds(stored.rounds, savedRounds)
 
   function publish() {
     const status = busy > 0 ? 'loading' : 'ready'
     const shoe = current?.shoe ?? null
     const canUndo = lock.isWriter() && (current?.ledger.history.length ?? 0) > 0
+    // 저장한 적이 없는 새 슈는 다른 탭이 모른다. 권한을 넘기면 그 탭은 저장된 슈에 이어 적는다.
+    const isOvertaken = dirty() && (overtaken || (current?.isNew === true && !lock.isWriter()))
     const last = snapshot.getSnapshot()
-    if (last.status !== status || last.shoe !== shoe || last.canUndo !== canUndo) {
-      snapshot.set({ status, shoe, canUndo })
+    if (last.status !== status || last.shoe !== shoe || last.canUndo !== canUndo || Boolean(last.isOvertaken) !== isOvertaken) {
+      snapshot.set({ status, shoe, canUndo, ...(isOvertaken && { isOvertaken }) })
     }
   }
 
@@ -116,6 +123,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
   function markSaved() {
     savedVersion = version
     savedRounds = current?.ledger.rounds ?? []
+    overtaken = false
     readFailed = false
     saveState.set('saved')
   }
@@ -143,13 +151,14 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
         current.isNew = false
         savedVersion = saving
         savedRounds = shoe.rounds
+        overtaken = false
         readFailed = false
         const { id, title, revision, conflictOf } = stored
         if (id !== current.shoe.id || title !== current.shoe.title || revision !== current.shoe.revision) {
           // ID가 다르면 동기화가 원래 슈를 바꿔 사본에 저장한 것이다. 기록은 사본으로 이어 간다.
           current.shoe = { ...current.shoe, id, title, revision, ...(conflictOf !== undefined && { conflictOf }) }
-          publish()
         }
+        publish()
       } catch (error) {
         saveState.set('failed')
         if (error instanceof NotWriterError) lock.revoke()
@@ -194,11 +203,9 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
       readFailed = false
       if (dirty() && current) {
         if (!lock.isWriter()) return
-        const mine = current.isNew ? undefined : await shoes.get(current.shoe.id)
-        const untouched = current.isNew
-          ? !active
-          : mine?.status === 'active' && mine.deletedAt === undefined && sameRounds(mine.rounds, savedRounds)
-        if (untouched) return await drain()
+        overtaken = current.isNew ? active !== undefined : !isUntouched(await shoes.get(current.shoe.id))
+        publish()
+        if (!overtaken) return await drain()
         // 그사이 다른 탭이 바꿨다. 저장하지 못한 판은 닫힌 사본으로 남긴다.
         const id = newId()
         let copied: number | null = current.ledger.rounds.length > 0 ? null : version
@@ -230,6 +237,8 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
         // 저장할 것이 남아 있으면 판은 그대로 두고 이름만 따라간다.
         if (!current || current.isNew) return
         const stored = await shoes.get(current.shoe.id)
+        overtaken = !isUntouched(stored)
+        publish()
         if (stored?.deletedAt === undefined) {
           if (stored && current && stored.title !== current.shoe.title) {
             current.shoe = { ...current.shoe, title: stored.title }

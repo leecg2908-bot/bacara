@@ -50,6 +50,8 @@ export interface RecorderSnapshot {
   /** 기록 중인 슈. 첫 판을 넣기 전에는 null일 수 있다. */
   shoe: Shoe | null
   canUndo: boolean
+  /** 저장하지 못한 판을 쥔 사이에 다른 탭이 기록을 이어 갔다. 저장된 슈가 더 새것이고, 그 판은 이 탭에만 있다. */
+  isOvertaken?: boolean
 }
 
 /** 기록 중인 슈 하나를 맡는다. 수동 입력과 자동 인식이 모두 이곳을 거친다. */

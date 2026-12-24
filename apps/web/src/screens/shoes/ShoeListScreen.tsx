@@ -34,8 +34,8 @@ function ShoeList() {
   const { isWriter } = useDevice()
   const { pathname, search } = useLocation()
   const { result, failed, retry } = useStored(readList)
-  const { shoe: recording } = useRecorder()
-  const listed = useMemo(() => (result ? listWithRecorded(result.data, recording) : NO_SHOES), [result, recording])
+  const { shoe: recording, isOvertaken } = useRecorder()
+  const listed = useMemo(() => (result ? listWithRecorded(result.data, recording, isOvertaken) : NO_SHOES), [result, recording, isOvertaken])
   const deleteShoe = useDeleteShoe()
   /** 지우라고 눌렀지만 아직 목록에 남아 있는 슈 */
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())

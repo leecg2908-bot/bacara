@@ -169,6 +169,18 @@ describe('동작', () => {
     expect(json![1]).toBe(core.shoesToJson([recording]))
   })
 
+  it('권한을 넘긴 뒤 다른 탭이 이어 적었으면 저장된 판을 보여 주고 내보낸다. 이 탭에만 있는 판은 알림에서 내려받는다', async () => {
+    const stored = shoe({ status: 'active' })
+    const mine = { ...stored, rounds: shoeOf('BPBP').rounds }
+    show({ shoes: [stored], recorder: { shoe: mine, isOvertaken: true }, device: { saveState: 'failed', isWriter: false } })
+    expect((await slider()).max).toBe('43')
+    for (const place of [screen.getByRole('region', { name: '슈 관리' }), screen.getByRole('alert')]) {
+      await userEvent.click(within(place).getByRole('button', { name: 'JSON 내보내기' }))
+    }
+    const files = vi.mocked(downloadFile).mock.calls.map(([, content]) => content)
+    expect(files).toEqual([core.shoesToJson([stored]), core.shoesToJson([mine])])
+  })
+
   it('이어서 기록하면 기록 중이던 슈를 닫고 기록판으로 간다', async () => {
     const fake = show({ shoes: [shoe(), shoeOf('BP', { id: OTHER, startedAt: 1 })] })
     await slider()

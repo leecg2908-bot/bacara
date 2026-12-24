@@ -80,6 +80,14 @@ describe('목록', () => {
     expect(names()).toEqual(['둘째', '첫째'])
   })
 
+  it('권한을 넘긴 뒤 다른 탭이 이어 적었으면 저장된 판을 보여 준다', async () => {
+    const stored = shoeOf('BPBTTTTT', { id: id(1), title: '첫째' })
+    const mine = { ...stored, rounds: shoeOf('BPBP').rounds }
+    show({ shoes: [stored], recorder: { shoe: mine, isOvertaken: true }, device: { saveState: 'failed', isWriter: false } })
+    await loaded()
+    expect(rows()[0]!.textContent).toContain('8판')
+  })
+
   it('불러오지 못하면 알리고 다시 시도한다', async () => {
     const fake = fakeServices({ shoes: three() })
     const list = vi.spyOn(fake.services.shoes, 'list').mockRejectedValueOnce(new Error('broken'))

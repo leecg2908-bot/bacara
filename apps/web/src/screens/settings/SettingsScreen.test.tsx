@@ -146,6 +146,15 @@ describe('전체 내보내기', () => {
     expect(parsed.ok && parsed.value.map((shoe) => shoe.rounds.length).sort()).toEqual([3, 3, 4])
   })
 
+  it('권한을 넘긴 뒤 다른 탭이 이어 적었으면 저장된 판을 내보낸다', async () => {
+    const mine = shoeOf('BBBB', { id: '00000000-0000-4000-8000-000000000003' })
+    const { user } = show({ shoes: shoes(), recorder: { shoe: mine, isOvertaken: true }, device: { saveState: 'failed', isWriter: false } })
+    await ready()
+    await user.click(button('전체 내보내기'))
+    const parsed = parseShoeExport(vi.mocked(downloadFile).mock.calls[0]![1])
+    expect(parsed.ok && parsed.value.map((shoe) => shoe.rounds.length).sort()).toEqual([1, 3, 3])
+  })
+
   it('슈가 없으면 누를 수 없고 이유를 알린다', async () => {
     show()
     expect(await screen.findByText('내보낼 슈가 없어요.')).toBeTruthy()

@@ -38,12 +38,12 @@ export function DataSection() {
   const { android } = useServices()
   const saveFile = useSaveFile()
   const stored = useStoredShoes()
-  const { shoe: recording } = useRecorder()
+  const { shoe: recording, isOvertaken } = useRecorder()
   const { isWriter } = useDevice()
   const [confirming, setConfirming] = useState(false)
   const id = useId()
 
-  const shoes = Array.isArray(stored) ? listWithRecorded(stored, recording) : null
+  const shoes = Array.isArray(stored) ? listWithRecorded(stored, recording, isOvertaken) : null
   const exportReason = stored === 'error' ? words.listFailed : shoes === null ? t.common.loading : shoes.length === 0 ? words.noShoes : null
   const clearReason = !isWriter ? words.clearNotWriter : null
   const close = useCallback(() => setConfirming(false), [])
