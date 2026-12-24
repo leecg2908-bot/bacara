@@ -25,6 +25,7 @@ const session = {
   board: true,
   candidates: true,
   problem: true,
+    tiePlan: true,
   minConfidence: true,
   diff: true,
   shouldRealign: true,

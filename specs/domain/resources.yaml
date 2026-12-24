@@ -109,6 +109,7 @@ resources:
       board: { type: object, required: false, description: "읽은 칸과 칸별 신뢰도, 집계, 중국점 (BoardSnapshot)" }
       candidates: { type: array, description: 화면에 맞는 판 순서 후보. 둘 이상이면 사용자가 고른다 }
       problem: { type: string, required: false, description: "후보가 없는 이유. unreadable | too-small | scrolled | too-many-ties | no-match" }
+      tiePlan: { type: object, required: false, description: "too-many-ties일 때 타이가 나왔을 수 있는 자리와 집계의 타이 횟수. 자리마다 몇 번 나왔는지 사용자가 정하면 순서가 하나가 된다" }
       minConfidence: { type: number, required: false }
       diff: { type: array, description: 화면과 기록이 다른 판의 위치와 두 값 }
       shouldRealign: { type: boolean, description: 내 기록을 유지했는데 다시 달라져 영역을 다시 맞추기를 권하는지 }
