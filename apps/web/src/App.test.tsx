@@ -4,13 +4,18 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from './App.tsx'
 import { ServicesContext } from './app/ServicesContext.ts'
+import { features } from './features.ts'
 import { fakeServices } from './testing/fakeServices.ts'
 
+const initialCapture = features.capture
+
 beforeEach(() => {
+  features.capture = initialCapture
   window.history.replaceState(null, '', '/')
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
 })
 afterEach(() => {
+  features.capture = initialCapture
   cleanup()
   vi.restoreAllMocks()
 })
@@ -86,4 +91,30 @@ it('안드로이드 앱에서는 뒤로 가면 같은 화면이 창으로 바뀌
   expect(screen.getByRole('dialog', { name: '떠 있는 창' })).toBeTruthy()
   expect(requestWindow).not.toHaveBeenCalled()
   Reflect.deleteProperty(window, 'documentPictureInPicture')
+})
+
+it('1차 선출시 모드(features.capture = false)에서는 자동 인식 진입점과 /capture 화면을 숨기고 수동 기록만 노출한다', async () => {
+  features.capture = false
+  const user = userEvent.setup()
+  const { services } = fakeServices({ settings: { onboardingAcceptedAt: 1 }, device: { canCapture: true } })
+  render(
+    <ServicesContext value={services}>
+      <App />
+    </ServicesContext>,
+  )
+  expect(screen.queryByRole('button', { name: /자동|화면/ })).toBeNull()
+
+  await user.click(screen.getAllByRole('link', { name: '설정' })[0]!)
+  await screen.findByRole('heading', { level: 1, name: '설정' })
+  expect(screen.queryByRole('heading', { level: 2, name: /자동 인식/ })).toBeNull()
+  expect(screen.getByRole('heading', { level: 2, name: '데이터' })).toBeTruthy()
+
+  cleanup()
+  window.history.replaceState(null, '', '/capture')
+  render(
+    <ServicesContext value={services}>
+      <App />
+    </ServicesContext>,
+  )
+  expect(await screen.findByRole('heading', { level: 1, name: '페이지를 찾을 수 없어요' })).toBeTruthy()
 })

@@ -1,6 +1,9 @@
+const env = (import.meta as { readonly env?: Readonly<Record<string, string | undefined>> }).env
+
 /** 아직 배포하지 않은 단계의 화면으로 가는 버튼과 링크를 숨긴다. 비활성으로 보여 주지 않는다. */
 export const features = {
-  capture: true,
+  // 실제 라이브 화면 확인(gate:p3)과 누적 3,000판 검증 전까지 1차 선출시 기본값은 끈다. 개발·회귀 시험에서는 VITE_ENABLE_CAPTURE=true로 켠다.
+  capture: env?.VITE_ENABLE_CAPTURE === 'true',
   floating: true,
   // 안드로이드 앱에는 아직 로그인할 서버 주소가 없다. 앱은 화면을 불러오기 전에 이 이름을 넣어 둔다.
   account: !('Capacitor' in globalThis),

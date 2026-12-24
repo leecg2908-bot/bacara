@@ -13,7 +13,12 @@ const state = join(work, 'state')
 const port = Number(process.env.E2E_SERVER_PORT ?? 4174)
 const mailboxPort = port + 1
 
-const start = (command, args) => spawn(command, args, { cwd: root, stdio: ['ignore', 'inherit', 'inherit'], env: { ...process.env, CI: '1' } })
+const start = (command, args) =>
+  spawn(command, args, {
+    cwd: root,
+    stdio: ['ignore', 'inherit', 'inherit'],
+    env: { ...process.env, CI: '1', VITE_ENABLE_CAPTURE: process.env.VITE_ENABLE_CAPTURE ?? 'true' },
+  })
 const run = (command, args) =>
   new Promise((done, fail) => {
     start(command, args).on('error', fail).on('close', (code) => (code === 0 ? done() : fail(new Error(`${command} ${args[0]}: ${code}`))))

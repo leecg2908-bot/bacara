@@ -13,6 +13,7 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace @scoreboard/web",
+    "dev:capture": "VITE_ENABLE_CAPTURE=true npm run dev --workspace @scoreboard/web",
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run",

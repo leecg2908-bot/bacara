@@ -1,9 +1,18 @@
 import type { Locale } from '@scoreboard/core'
-import { en } from './en.ts'
-import { ko } from './ko.ts'
+import { features } from '../../../features.ts'
+import { createEnLegal } from './en.ts'
+import { createKoLegal } from './ko.ts'
 import type { LegalDocuments } from './types.ts'
-import { zhHans } from './zhHans.ts'
+import { createZhHansLegal } from './zhHans.ts'
 
 export type { LegalDocuments, LegalSection, LegalText } from './types.ts'
 
-export const LEGAL: Record<Locale, LegalDocuments> = { ko, en, 'zh-Hans': zhHans }
+export function legalFor(options: { capture: boolean }): Record<Locale, LegalDocuments> {
+  return {
+    ko: createKoLegal(options),
+    en: createEnLegal(options),
+    'zh-Hans': createZhHansLegal(options),
+  }
+}
+
+export const LEGAL: Record<Locale, LegalDocuments> = legalFor({ capture: features.capture })
