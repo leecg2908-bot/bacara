@@ -108,6 +108,37 @@ const LEAST_SCALE = 0.6
 /** 읽어 보는 사이에 새 판이 나와도 같은 결과가 이어질 만큼 */
 const TRIAL_FRAMES = 2 * STABLE_FRAMES + 1
 
+const samePairs = (a: ScreenRound, b: ScreenRound) => a.playerPair === b.playerPair && a.bankerPair === b.bankerPair
+
+/**
+ * 가운데 판이 빠졌거나 더 있는 기록에서, 화면의 판마다 같은 판인 내 기록을 찾는다. 없으면 undefined.
+ * 승패가 같은 판을 가장 많이 잇고, 그런 방법이 여럿이면 화면에서 알 수 있는 페어(isKnown)까지 같은 것이 많은 쪽을 고른다.
+ */
+function matchRounds(onScreen: readonly ScreenRound[], own: readonly Round[], isKnown: (index: number) => boolean): Array<Round | undefined> {
+  const gainOf = (index: number, round: Round | undefined) => {
+    const seen = onScreen[index]
+    if (!seen || seen.winner !== round?.winner) return 0
+    return onScreen.length + 1 + (isKnown(index) && samePairs(seen, round) ? 1 : 0)
+  }
+  /** best[i][j]: 화면의 i번째와 기록의 j번째부터 끝까지 이은 점수 */
+  const best = Array.from({ length: onScreen.length + 1 }, () => new Array<number>(own.length + 1).fill(0))
+  const scoreAt = (index: number, at: number) => best[index]?.[at] ?? 0
+  for (let index = onScreen.length - 1; index >= 0; index -= 1) {
+    for (let at = own.length - 1; at >= 0; at -= 1) {
+      const gain = gainOf(index, own[at])
+      best[index]![at] = Math.max(scoreAt(index + 1, at), scoreAt(index, at + 1), gain > 0 ? gain + scoreAt(index + 1, at + 1) : 0)
+    }
+  }
+  let at = 0
+  return onScreen.map((_, index) => {
+    while (at < own.length && scoreAt(index, at) === scoreAt(index, at + 1)) at += 1
+    const gain = gainOf(index, own[at])
+    if (gain === 0 || scoreAt(index, at) !== gain + scoreAt(index + 1, at + 1)) return undefined
+    at += 1
+    return own[at - 1]
+  })
+}
+
 export function createCaptureSession(options: CaptureSessionOptions): CaptureService & { dispose(): void } {
   const { openScreen, wasCut, recorder, device, calibrations, profiles, now, newId } = options
   const session = createValue<Session>(wasCut ? { ...IDLE, state: 'lost', lostReason: 'system' } : IDLE)
@@ -503,15 +534,22 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     const places = roundCells(winners, columns)
     const keyOf = (place: { col: number; row: number }) => `${place.col}:${place.row}`
     const shared = new Set(places.flatMap((place, index) => (place && winners[index] === 'tie' ? [keyOf(place)] : [])))
-    // 가운데 판이 빠졌거나 더 있으면 그 뒤의 판이 밀려서, 승패가 같아도 서로 다른 판이다.
+    // 가운데 판이 빠졌거나 더 있으면 그 뒤의 판이 밀려서, 같은 차례여도 서로 다른 판이다.
     const isShifted = winners.length !== own.length && !continues(winners, own)
-    return screenRounds(winners, mine.shown, columns).map((seen, index) => {
-      const round = own[index]
-      if (!round) return newRound(seen, 'confirmed')
+    const isKnown = (index: number) => {
       const place = places[index]
-      const hasPairs = isShifted && pairMarks !== null && seen.winner !== 'tie' && place != null && !shared.has(keyOf(place))
-      const isSame = round.winner === seen.winner && (!hasPairs || (round.playerPair === seen.playerPair && round.bankerPair === seen.bankerPair))
-      return isSame ? round : { ...round, winner: seen.winner, ...(hasPairs && { playerPair: seen.playerPair, bankerPair: seen.bankerPair }), source: 'confirmed' }
+      return pairMarks !== null && winners[index] !== 'tie' && place != null && !shared.has(keyOf(place))
+    }
+    const onScreen = screenRounds(winners, mine.shown, columns)
+    const matched = isShifted ? matchRounds(onScreen, own, isKnown) : own
+    return onScreen.map((seen, index) => {
+      const round = matched[index]
+      if (!round) return newRound(seen, 'confirmed')
+      const isSameWinner = round.winner === seen.winner
+      // 승패가 같은 판에 내가 넣은 페어는 지킨다. 밀린 기록은 어느 판의 페어인지 믿을 수 없어 화면을 따른다.
+      const hasPairs = isKnown(index) && (isShifted || !isSameWinner)
+      if (isSameWinner && (!hasPairs || samePairs(round, seen))) return round
+      return { ...round, winner: seen.winner, ...(hasPairs && { playerPair: seen.playerPair, bankerPair: seen.bankerPair }), source: 'confirmed' }
     })
   }
 
