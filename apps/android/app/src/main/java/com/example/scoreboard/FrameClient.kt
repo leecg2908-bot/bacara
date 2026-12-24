@@ -8,9 +8,9 @@ import com.getcapacitor.Bridge
 import com.getcapacitor.BridgeWebViewClient
 import java.io.ByteArrayInputStream
 
-/** 앱 안에 실린 웹 화면(https://localhost)이 장면을 요청했는지 확인한다. 다른 출처의 요청에는 장면을 건네지 않는다. */
-fun isLocalFrameRequest(scheme: String?, host: String?, path: String?): Boolean =
-    scheme == "https" && host?.lowercase() == "localhost" && path == "/_screen/frame"
+/** 앱 안에 실린 웹 화면(https://localhost)이 장면을 요청했는지 확인한다. 다른 출처의 요청에는 장면을 건네지 않는다. 포트가 붙은 localhost는 다른 출처다. */
+fun isLocalFrameRequest(scheme: String?, host: String?, path: String?, port: Int = -1): Boolean =
+    scheme == "https" && host?.lowercase() == "localhost" && port == -1 && path == "/_screen/frame"
 
 /** 앱 안의 웹 화면이 화면 프로필 차단 목록을 요청했는지 확인한다. */
 fun isLocalProfilesRequest(scheme: String?, host: String?, path: String?): Boolean =
@@ -42,7 +42,7 @@ class FrameClient(
                 ByteArrayInputStream(bytes),
             )
         }
-        if (!isLocalFrameRequest(url.scheme, url.host, url.path)) return super.shouldInterceptRequest(view, request)
+        if (!isLocalFrameRequest(url.scheme, url.host, url.path, url.port)) return super.shouldInterceptRequest(view, request)
         if (CaptureService.capture == null) return reply(410, "Gone")
         val frame = take(url.getQueryParameter("area")) ?: return reply(204, "No Content")
         val headers = buildMap {

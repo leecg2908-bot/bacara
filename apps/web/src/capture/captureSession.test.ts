@@ -223,6 +223,22 @@ describe('영역 맞추기', () => {
     expect(session().region).toEqual(moved)
   })
 
+  it('처음 찾는 사이에 직접 맞췄으면 늦게 온 답으로 덮지 않는다', async () => {
+    const { capture, screen, session } = await setup()
+    let answer: (region: Region) => void = () => {}
+    screen.located = new Promise<Region>((resolve) => {
+      answer = resolve
+    })
+    expect(await capture.selectScreen(PROFILE_ID)).toBe('started')
+    // 첫 장면이 오면 저장된 자리가 없어 스스로 찾기 시작한다.
+    screen.frame(boardOf('BPP'))
+    const moved = { ...LOCATED, x: 0.3 }
+    capture.setRegion(moved)
+    answer({ ...LOCATED, x: 0.1 })
+    await tick()
+    expect(session()).toMatchObject({ region: moved, isHandPlaced: true })
+  })
+
   it('두 번 찾는 중이면 늦게 온 답도 찾은 것으로 알린다', async () => {
     const { capture, share, screen } = await setup()
     await share('BPP')

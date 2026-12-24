@@ -190,7 +190,7 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
   // 영역 맞추기와 결과 확인
 
   async function place(mine: Share) {
-    const { profile, size } = mine
+    const { profile, size, byHand } = mine
     if (!size) return
     const saved = findCalibration(calibrations.getSnapshot(), profile.id, size)
     if (saved) {
@@ -199,7 +199,8 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
       return confirmRegion()
     }
     const found = await mine.reader.locate(profile.id)
-    if (share !== mine || mine.profile !== profile || stateNow() !== 'calibrating') return
+    // 찾는 사이에 사용자가 직접 맞췄으면 늦게 온 답으로 덮지 않는다.
+    if (share !== mine || mine.profile !== profile || mine.byHand !== byHand || stateNow() !== 'calibrating') return
     if (found) move(mine, found.region, found.sourceSize)
     else move(mine, middleOf(size, profile), size)
   }

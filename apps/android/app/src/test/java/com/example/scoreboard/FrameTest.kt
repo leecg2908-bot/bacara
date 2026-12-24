@@ -145,9 +145,11 @@ class FrameTest {
     fun `앱 안의 로컬 출처가 요청할 때만 장면을 건넨다`() {
         assertTrue(isLocalFrameRequest("https", "localhost", "/_screen/frame"))
         assertTrue(isLocalFrameRequest("https", "LOCALHOST", "/_screen/frame"))
+        assertTrue(isLocalFrameRequest("https", "localhost", "/_screen/frame", port = -1))
         assertFalse(isLocalFrameRequest("http", "localhost", "/_screen/frame"))
         assertFalse(isLocalFrameRequest("https", "evil.example", "/_screen/frame"))
         assertFalse(isLocalFrameRequest("https", null, "/_screen/frame"))
         assertFalse(isLocalFrameRequest("https", "localhost", "/_screen/frame/extra"))
+        assertFalse("포트가 붙은 localhost는 다른 출처다", isLocalFrameRequest("https", "localhost", "/_screen/frame", port = 8443))
     }
 }

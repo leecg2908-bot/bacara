@@ -52,7 +52,10 @@ class ServerGatewayTest {
     @Test
     fun `허용된 API 경로와 로컬 프로필 요청만 통과시킨다`() {
         assertTrue(isAllowedApiPath("/api/v1/shoes?cursor=10_abc"))
+        assertTrue(isAllowedApiPath("/api/v1/auth/verify"))
         assertFalse(isAllowedApiPath("/api/v1/../admin"))
+        assertFalse("인코딩된 점 세그먼트도 막는다", isAllowedApiPath("/api/v1/%2e%2e/x"))
+        assertFalse("대문자 인코딩도 막는다", isAllowedApiPath("/api/v1/%2E%2E/x"))
         assertFalse(isAllowedApiPath("/config/profiles.json"))
         assertFalse(isAllowedApiPath("/api/v1/shoes with space"))
 

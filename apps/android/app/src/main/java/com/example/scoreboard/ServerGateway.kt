@@ -83,6 +83,8 @@ fun isAllowedApiPath(path: String?): Boolean {
     if (path == null || !path.startsWith("/api/v1/")) return false
     if (path.any { it.isWhitespace() || it == '\\' }) return false
     val pathname = path.substringBefore('?')
+    // 서버가 %2e를 점으로 정규화하면 점 세그먼트 검사를 지나칠 수 있어 인코딩된 점도 막는다.
+    if (pathname.contains("%2e", ignoreCase = true)) return false
     return !pathname.split('/').any { it == "." || it == ".." }
 }
 
