@@ -69,6 +69,17 @@ describe('AppShell', () => {
     expect(window.history.length).toBe(length)
   })
 
+  it('메뉴에서 지금 화면의 링크를 키보드로 눌러도 초점을 잃지 않는다', async () => {
+    show(<AppShell title="기록판" variant="board">본문</AppShell>)
+    const user = userEvent.setup()
+    act(() => screen.getByRole('button', { name: '메뉴 열기' }).focus())
+    await user.keyboard('{Enter}{Tab}')
+    expect(document.activeElement?.textContent).toBe('기록판')
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: '메뉴 열기' })).toBeTruthy()
+    await waitFor(() => expect(document.activeElement?.id).toBe('content'))
+  })
+
   it('본문으로 건너뛰어도 주소와 방문 기록이 바뀌지 않는다', async () => {
     window.history.replaceState({ fromApp: true }, '', '/about')
     show(<AppShell title="안내">본문</AppShell>)

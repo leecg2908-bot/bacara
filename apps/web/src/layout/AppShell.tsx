@@ -3,6 +3,7 @@ import type { KeyboardEvent, ReactNode } from 'react'
 import { useI18n } from '../i18n/useI18n.ts'
 import { Link } from '../router.tsx'
 import { CaptureNotice, SaveErrorAlert, UpdateNotice, WriterBanner } from './Alerts.tsx'
+import { keepFocus } from './keepFocus.ts'
 import './appShell.css'
 
 interface AppShellProps {
@@ -93,9 +94,11 @@ function MenuButton() {
       ref={menu}
       className="menu"
       onKeyDown={closeOnEscape}
-      // 지금 화면의 링크를 누르면 화면이 바뀌지 않아 저절로 닫히지 않는다.
+      // 지금 화면의 링크를 누르면 화면이 바뀌지 않아 저절로 닫히지도, 본문으로 초점이 가지도 않는다.
       onClick={(event) => {
-        if ((event.target as Element).closest('a')) setOpen(false)
+        if (!(event.target as Element).closest('a')) return
+        setOpen(false)
+        requestAnimationFrame(keepFocus)
       }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
