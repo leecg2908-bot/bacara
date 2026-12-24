@@ -968,6 +968,24 @@ describe('다시 시도', () => {
     expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
   })
 
+  it('올릴 것이 없는 슈를 지우다가 그 탭이 닫혔어도, 되돌릴 시간이 지난 뒤에만 삭제를 마무리한다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('BP')
+    await phone.sync.syncNow()
+    const [shoe] = await phone.shoes.list()
+    await phone.shoes.hide(shoe!.id)
+    phone.pass(7000)
+    await phone.sync.syncNow()
+    expect(server.visible()).toEqual(['BP'])
+    expect((await phone.shoes.get(shoe!.id))?.deletedAt).toBeDefined()
+    phone.pass(1000)
+    await phone.sync.syncNow()
+    expect(server.visible()).toEqual([])
+    expect(await phone.shoes.get(shoe!.id)).toBeUndefined()
+    expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
+  })
+
   it('저장할 수 있는 수를 넘은 새 슈만 남고, 기록하던 슈는 계속 올라간다', async () => {
     const server = createFakeServer()
     const phone = await device(server)

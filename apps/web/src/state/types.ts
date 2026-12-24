@@ -29,7 +29,7 @@ export interface ShoeStore {
   restore(shoe: Shoe): Promise<void>
   /** 되돌리기 시간이 끝난 뒤 완전히 지우고 outbox에 삭제를 남긴다. */
   purge(id: string): Promise<void>
-  /** 되돌리기 시간이 지난 숨긴 슈를 모두 정리한다. 앱을 켤 때 부른다. */
+  /** 되돌리기 시간이 지난 숨긴 슈를 모두 정리한다. 앱을 켤 때와 동기화를 시작할 때 부른다. */
   purgeExpired(): Promise<void>
   /** 이 탭이나 다른 탭에서 저장된 슈가 바뀌면 부른다. */
   subscribe(listener: () => void): Unsubscribe

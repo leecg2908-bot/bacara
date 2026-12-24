@@ -135,6 +135,23 @@ describe('hide, restore, purge', () => {
     expect(await store.get(shoe.id)).toBeUndefined()
   })
 
+  it('숨긴 슈가 없으면 정리할 때 지난 슈를 모두 읽지 않는다. 다른 탭이 숨긴 슈는 정리한다', async () => {
+    const { store, make, clock } = await setup()
+    const shoe = await store.create()
+    await store.purgeExpired()
+    const readAll = vi.spyOn(IDBIndex.prototype, 'getAll')
+    await store.purgeExpired()
+    expect(readAll).not.toHaveBeenCalled()
+    const other = make()
+    await other.hide(shoe.id)
+    other.dispose()
+    await store.purgeExpired()
+    expect((await store.get(shoe.id))?.deletedAt).toBeDefined()
+    clock.t += 8000
+    await store.purgeExpired()
+    expect(await store.get(shoe.id)).toBeUndefined()
+  })
+
   it('서버에 없는 슈를 purge하면 outbox 항목도 지운다', async () => {
     const { store, outbox, raw } = await setup()
     const shoe = await store.create()

@@ -15,6 +15,8 @@ export interface SyncStore {
   setOwner(owner: string, email: string): Promise<void>
   /** 서버 계정이 사라졌을 때. 기기 슈는 남기고 서버와의 관계만 지운다. */
   forget(): Promise<void>
+  /** 지우던 탭이 닫혀 아무도 마무리하지 않은 삭제를 보낼 목록에 넣는다. */
+  purgeExpired(): Promise<void>
   pendingIds(): Promise<string[]>
   /** 보낼 내용을 정하고, 응답을 받지 못했을 때 알아볼 수 있게 무엇을 보냈는지 남긴다. */
   preparePush(id: string): Promise<Push | null>
@@ -35,7 +37,7 @@ export interface SyncStore {
 
 interface SyncStoreOptions {
   db: IDBDatabase | null
-  shoes: Pick<RecorderShoeStore, 'change' | 'subscribe'>
+  shoes: Pick<RecorderShoeStore, 'change' | 'purgeExpired' | 'subscribe'>
   now: () => number
   newId: () => string
   undoWindowMs: number
@@ -181,6 +183,8 @@ export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncSto
         await requestResult(writer.tx.objectStore('settings').delete(SYNC_KEY))
         writer.changed()
       }),
+
+    purgeExpired: () => shoes.purgeExpired(),
 
     pendingIds: () => transact(db, ['outbox'], 'readonly', async (tx) => (await requestResult(tx.objectStore('outbox').getAllKeys())) as string[]),
 

@@ -132,6 +132,7 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   async function run(): Promise<void> {
+    await store.purgeExpired()
     await pull()
     let sent = await push()
     // 거절된 것은 받아서 사본으로 나눈 뒤 다시 보낸다.

@@ -116,7 +116,15 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
   const emit = () => {
     for (const listener of [...listeners]) listener()
   }
-  if (channel) channel.onmessage = emit
+  /** 숨긴 슈가 있을 수 있다. 없는 것을 알면 동기화할 때마다 지난 슈를 모두 읽지 않는다. */
+  let mayHaveHidden = true
+  if (channel) {
+    channel.onmessage = () => {
+      // 다른 탭이 숨겼을 수 있다.
+      mayHaveHidden = true
+      emit()
+    }
+  }
 
   const read = <T>(body: (tx: IDBTransaction) => Promise<T>) => transact(db, ['shoes'], 'readonly', body)
 
@@ -298,6 +306,7 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         if (!shoe) throw new Error('shoe is not stored')
         if (shoe.deletedAt !== undefined) return
         await requestResult(tx.objectStore('shoes').put({ ...shoe, deletedAt: now() }))
+        mayHaveHidden = true
         changed()
       }),
 
@@ -323,15 +332,19 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
         if (value?.deletedAt !== undefined) await remove(tx, id, value.revision, changed)
       }),
 
-    purgeExpired: () =>
-      write(async (tx, changed) => {
+    async purgeExpired() {
+      if (!mayHaveHidden) return
+      mayHaveHidden = await write(async (tx, changed) => {
         const limit = now() - undoWindowMs
+        let isLeft = false
         for (const value of (await rawAll(tx)) as NonNullable<Stored>[]) {
-          if (typeof value.deletedAt === 'number' && value.deletedAt <= limit) {
-            await remove(tx, value.id, value.revision, changed)
-          }
+          if (typeof value.deletedAt !== 'number') continue
+          if (value.deletedAt <= limit) await remove(tx, value.id, value.revision, changed)
+          else isLeft = true
         }
-      }),
+        return isLeft
+      })
+    },
 
     subscribe(listener) {
       listeners.add(listener)
