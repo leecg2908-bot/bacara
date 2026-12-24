@@ -192,6 +192,27 @@ describe('되돌리기 알림', () => {
     expect(onExpire).toHaveBeenCalledOnce()
   })
 
+  it('초점과 포인터 가운데 하나만 떠나면 계속 멈춘다', () => {
+    vi.useFakeTimers()
+    const onExpire = vi.fn()
+    show(<Trigger onUndo={vi.fn()} onExpire={onExpire} />)
+    for (let count = 0; count < 2; count += 1) act(() => screen.getByRole('button', { name: '삭제' }).click())
+    const [first, second] = screen.getAllByRole('button', { name: '되돌리기' })
+    // 초점이 있는데 마우스가 지나갔다.
+    act(() => first!.focus())
+    fireEvent.pointerOver(first!.parentElement!)
+    fireEvent.pointerLeave(first!.parentElement!)
+    act(() => vi.advanceTimersByTime(20_000))
+    // 다른 알림을 가리키는 동안 초점이 떠났다.
+    fireEvent.pointerOver(second!.parentElement!)
+    act(() => first!.blur())
+    act(() => vi.advanceTimersByTime(20_000))
+    expect(onExpire).not.toHaveBeenCalled()
+    fireEvent.pointerLeave(second!.parentElement!)
+    act(() => vi.advanceTimersByTime(8100))
+    expect(onExpire).toHaveBeenCalledTimes(2)
+  })
+
   it('새 알림이 떠도 앞 알림은 제 시간이 끝날 때까지 되돌릴 수 있다', () => {
     vi.useFakeTimers()
     const [onUndo, onExpire] = [vi.fn(), vi.fn()]

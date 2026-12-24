@@ -653,6 +653,23 @@ test('대화상자 first_visit, edit_round, new_shoe를 열고 닫는다', async
   await roundCount(page, 12)
 })
 
+test('가로로 든 휴대폰에서도 판 고치기의 항목이 한 번 눌러 골라지고, 목록이 튀지 않는다', async ({ page }) => {
+  await boardWithRounds(page)
+  await page.setViewportSize({ width: 740, height: 360 })
+  await button(page, EDIT).click()
+  const edit = page.getByRole('dialog', { name: '3판 고치기' })
+  const scrolled = () => edit.evaluate((dialog) => dialog.scrollTop)
+  for (const name of ['타이', '뱅커 페어']) {
+    await nextStep(page)
+    const label = edit.locator('label').filter({ has: page.getByText(name, { exact: true }) })
+    await label.scrollIntoViewIfNeeded()
+    const [top, box] = [await scrolled(), (await label.boundingBox())!]
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(label.locator('input'), name).toBeChecked()
+    expect((await scrolled()) - top, name).toBeLessThanOrEqual(20)
+  }
+})
+
 for (const [dialog, trigger] of [['edit_round', EDIT], ['new_shoe', '새 슈']] as const) {
   test(`${dialog}를 Escape로 닫으면 초점이 연 버튼으로 돌아간다`, async ({ page }) => {
     await boardWithRounds(page)

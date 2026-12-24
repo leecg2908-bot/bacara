@@ -4,18 +4,19 @@
   align-items: baseline;
   gap: var(--space-3);
   min-width: 0;
-  white-space: nowrap;
 }
 
-/* 자리가 모자라면 이름만 줄인다. 판 수와 저장 상태는 항상 보인다. */
+/* 자리가 모자라면 이름만 줄인다. 이름을 다 줄여도 모자라면(글자를 키운 영어) 판 수와 저장 상태를 두 줄로 꺾는다. */
 .board-status > * {
-  flex: none;
+  flex: 0 1 auto;
 }
 
 .board-status > .board-shoe {
-  flex: 0 1 auto;
+  flex: 1 1 0;
   min-width: 0;
+  max-width: max-content;
   overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
 

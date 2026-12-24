@@ -99,6 +99,20 @@ it('체크박스나 라디오를 고르면서 배치가 밀려도 그 자리로 
   expect(press(at('#second'), 1150).defaultPrevented).toBe(true)
 })
 
+it('이름표를 눌러 화면이 굴러가도 이름표가 라디오로 옮겨 준 누름을 막지 않는다', () => {
+  // 옮겨 주는 누름은 아래에서 직접 만든다. jsdom이 만드는 것에는 자리가 없다.
+  at('#label').addEventListener('click', (event) => event.target !== at('#box') && event.preventDefault())
+  press(at('#label'), 1000)
+  // 라디오가 초점을 받으며 화면이 굴러가 누른 자리에 다른 버튼이 왔다.
+  shown = at('#second')
+  const event = new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 100, clientY: 100, detail: 1 })
+  Object.defineProperty(event, 'timeStamp', { value: 1001 })
+  at('#box').dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(false)
+  // 그 자리에 온 버튼을 이어서 누르는 것은 그대로 막는다.
+  expect(press(at('#second'), 1200).defaultPrevented).toBe(true)
+})
+
 it('키보드로 누른 것과 이름표가 옮겨 준 누름은 막지 않는다', () => {
   press(at('#first'), 1000)
   press(at('#second'), 1100, { detail: 0 })

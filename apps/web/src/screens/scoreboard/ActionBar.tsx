@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useCapture, useDevice, useRecorder, useServices } from '../../app/ServicesContext.ts'
+import { ignoreHeldEnter } from '../../components/heldEnter.ts'
 import { NewShoeDialog } from '../../dialogs/NewShoeDialog.tsx'
 import { features } from '../../features.ts'
 import { useFloating } from '../../floating/FloatingContext.ts'
@@ -38,7 +39,12 @@ export function ActionBar() {
       )}
       {features.floating && canFloat && (
         // 브라우저는 누른 처리 안에서 바로 열 때만 창을 허락한다. 두 번 클릭하면 두 번째는 글자가 바뀐 버튼으로 들어오므로 뺀다.
-        <button type="button" className="button" onClick={(event) => event.detail < 2 && (floating.isOpen ? floating.close() : floating.open())}>
+        <button
+          type="button"
+          className="button"
+          onKeyDown={ignoreHeldEnter}
+          onClick={(event) => event.detail < 2 && (floating.isOpen ? floating.close() : floating.open())}
+        >
           {floating.isOpen ? t.floating.close : t.floating.open}
         </button>
       )}

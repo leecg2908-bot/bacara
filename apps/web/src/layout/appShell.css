@@ -56,6 +56,11 @@
   scroll-margin-bottom: calc(var(--bottom-bar, 0px) + var(--space-4));
 }
 
+/* 대화상자는 그 위에 뜬다. 여백을 남기면 낮은 화면에서 항목을 고를 때마다 목록이 그만큼 튄다. */
+.shell-main dialog {
+  --bottom-bar: 0px;
+}
+
 .nav-top a,
 .nav-bottom a,
 .menu-list a {

@@ -53,9 +53,10 @@ export function useToast() {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { android } = useServices()
   const [toasts, setToasts] = useState<readonly ShownToast[]>([])
-  /** 가리키거나 초점이 있는 알림. 사라질 때는 떠났다는 이벤트가 오지 않으므로 화면에 있는 것만 친다. */
-  const [held, setHeld] = useState<ShownToast | null>(null)
-  const isHeld = held !== null && toasts.includes(held)
+  /** 가리키는 알림과 초점이 있는 알림. 둘은 따로 떠난다. 사라질 때는 떠났다는 이벤트가 오지 않으므로 화면에 있는 것만 친다. */
+  const [hovered, setHovered] = useState<ShownToast | null>(null)
+  const [focused, setFocused] = useState<ShownToast | null>(null)
+  const isHeld = toasts.some((toast) => toast === hovered || toast === focused)
   const shown = useRef(toasts)
   const sequence = useRef(0)
 
@@ -97,7 +98,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {/* 새로 뜬 것만 읽는다. */}
       <div className="toast-region" role="status" aria-atomic="false">
         {toasts.map((toast) => (
-          <Toast key={toast.key} toast={toast} isPaused={isHeld || (isUnseen && toast.auto === true)} onHold={(isOn) => setHeld(isOn ? toast : null)} onFinish={finish} />
+          <Toast
+            key={toast.key}
+            toast={toast}
+            isPaused={isHeld || (isUnseen && toast.auto === true)}
+            onHover={(isOn) => setHovered(isOn ? toast : null)}
+            onFocus={(isOn) => setFocused(isOn ? toast : null)}
+            onFinish={finish}
+          />
         ))}
       </div>
     </ToastContext>
@@ -108,11 +116,12 @@ interface ToastProps {
   toast: ShownToast
   isPaused: boolean
   /** 가리키거나 초점이 있는 동안에는 모두 멈춘다. 하나가 사라지면 누르려던 버튼의 자리가 바뀐다. */
-  onHold: (isHeld: boolean) => void
+  onHover: (isHovered: boolean) => void
+  onFocus: (isFocused: boolean) => void
   onFinish: (toast: ShownToast, undo: boolean) => void
 }
 
-function Toast({ toast, isPaused, onHold, onFinish }: ToastProps) {
+function Toast({ toast, isPaused, onHover, onFocus, onFinish }: ToastProps) {
   const { t } = useI18n()
   const { onLeave } = toast
   const undoButton = useRef<HTMLButtonElement>(null)
@@ -142,10 +151,10 @@ function Toast({ toast, isPaused, onHold, onFinish }: ToastProps) {
     <div
       className="toast"
       // 멈춰 있는 포인터 아래에 새로 뜬 알림에는 React가 onPointerEnter를 부르지 않는다.
-      onPointerOver={() => onHold(true)}
-      onPointerLeave={() => onHold(false)}
-      onFocus={() => onHold(true)}
-      onBlur={() => onHold(false)}
+      onPointerOver={() => onHover(true)}
+      onPointerLeave={() => onHover(false)}
+      onFocus={() => onFocus(true)}
+      onBlur={() => onFocus(false)}
       onKeyDown={(event) => {
         ignoreHeldEnter(event)
         // 한 번만 돌려준다. 다시 찾아왔을 때는 Tab이 원래 순서대로 움직여야 한다.

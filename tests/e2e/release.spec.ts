@@ -117,6 +117,29 @@ test.describe('200% 확대', () => {
   }
 })
 
+test('영어로 글자를 200%로 키우고 100판을 넘겨도, 저장하지 못했다는 상태가 화면 안에 다 보인다', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', '화면 크기를 직접 정하므로 한 번만 확인한다')
+  await page.setViewportSize({ width: 320, height: 740 })
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = '200%')))
+  await page.goto('/')
+  await page.getByRole('radio', { name: 'English' }).check()
+  await page.getByRole('button', { name: /Start$/ }).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  for (let count = 0; count < 110; count += 1) await page.keyboard.press('bp'[count % 2]!)
+  await expect(page.locator('.save-state')).toHaveText('Saved')
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException('full', 'QuotaExceededError')
+    }
+  })
+  await page.keyboard.press('b')
+  const state = page.locator('.save-failed')
+  await expect(state).toHaveText('Not saved')
+  const { x, width } = (await state.boundingBox())!
+  expect(x + width).toBeLessThanOrEqual(320)
+  expect(await overflow(page)).toBeLessThanOrEqual(0)
+})
+
 test('느린 4G 휴대폰에서 첫 화면(LCP)이 2.5초 안에 보인다', async ({ browser }, info) => {
   test.skip(info.project.name !== 'phone', '휴대폰 조건에서만 확인한다')
   test.setTimeout(150_000)

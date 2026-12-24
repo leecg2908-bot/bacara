@@ -19,13 +19,16 @@ export function ignoreDoublePress(view: Window): () => void {
     // 키보드로 누르면 자리가 없다.
     if (event.detail === 0) return
     const { clientX: x, clientY: y, timeStamp: time } = event
-    if (last && time - last.time < GAP_MS && Math.hypot(x - last.x, y - last.y) < NEAR_PX && controlOf(view.document.elementFromPoint(last.x, last.y)) !== last.control) {
+    const control = controlOf(event.target)
+    // 이름표를 누르면 라디오가 초점을 받으며 화면이 굴러갈 수 있다. 그 뒤에 라디오로 옮겨 오는 누름은 같은 누름이다.
+    const isOther = control !== last?.control
+    if (last && isOther && time - last.time < GAP_MS && Math.hypot(x - last.x, y - last.y) < NEAR_PX && controlOf(view.document.elementFromPoint(last.x, last.y)) !== last.control) {
       event.preventDefault()
       event.stopImmediatePropagation()
       last.time = time
       return
     }
-    last = { x, y, time, control: controlOf(event.target) }
+    last = { x, y, time, control }
   }
   // 그사이 글을 넣었으면(메일로 받은 코드) 이어서 누른 것이 아니다. 라디오와 체크박스는 누르기만 해도 input이 오므로 뺀다.
   const forget = (event: Event) => {

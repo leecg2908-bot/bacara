@@ -84,6 +84,13 @@ describe('떠 있는 창', () => {
     expect(closed.floating.open).not.toHaveBeenCalled()
   })
 
+  it('Enter를 누르고 있어도 열고 닫기를 되풀이하지 않는다', () => {
+    open()
+    const target = button('떠 있는 창 열기')!
+    expect(fireEvent.keyDown(target, { key: 'Enter' })).toBe(true)
+    expect(fireEvent.keyDown(target, { key: 'Enter', repeat: true })).toBe(false)
+  })
+
   it('지원하지 않는 기기에서는 숨긴다', () => {
     open({ device: { canFloat: false } })
     expect(screen.queryByText(/떠 있는 창/)).toBeNull()
