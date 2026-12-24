@@ -137,6 +137,50 @@ describe('대로의 칸 판독', () => {
     }
   }, 60_000)
 
+  // 고리가 어두워진 것만으로도 점의 테두리가 고리를 끊은 것과 비슷해 보인다.
+  it.each([0.7, 0.5, 0.35])('새 고리가 %s만큼 나타났을 때 없는 페어를 지어내지 않고, 있는 페어는 읽는다', (shown) => {
+    for (const before of ['BPPBPB', 'BBPPBPTB', 'PPPBBBPB', 'BP']) {
+      for (const next of ['B', 'P', 'Bb', 'Pp', 'Bp', 'Ppb', ...(shown < 0.5 ? [] : ['BT', 'PT', 'BbT', 'PpT', 'BpT', 'PbT'])]) {
+        const [old, panel] = [drawPanel(roundsOf(before), profile), drawPanel(roundsOf(before + next), profile)]
+        const data = panel.data.map((level, index) => (old.data[index] ?? 0) * (1 - shown) + level * shown)
+        expect(plain(readCells(cropPanel(smearColor({ ...panel, data }), FULL, profile.panelSize), profile)), before + next).toEqual(expected(before + next).sort(byPlace))
+      }
+    }
+  })
+
+  it('반투명한 것이 로드 일부를 덮어도 그 아래나 가장자리의 고리를 페어로 보지 않는다', () => {
+    const cover = (code: string, isCovered: (x: number) => boolean) => {
+      const panel = drawPanel(roundsOf(code), profile)
+      const data = panel.data.map((level, index) => (isCovered((index >> 2) % panel.width) ? level * 0.5 : level))
+      return plain(readCells(cropPanel(smearColor({ ...panel, data }), FULL, profile.panelSize), profile))
+    }
+    const [bare, tied] = ['BPPBPbBBPPBPBBPPpPBPBPBBPPbPBB', 'BPTPBPbBBTPPBPBTBPPpPBPTBPBBPPbPBBT']
+    for (let edge = 60; edge < 200; edge += 5) {
+      expect(cover(bare, (x) => x > edge), `${edge} 오른쪽`).toEqual(expected(bare).sort(byPlace))
+      expect(cover(bare, (x) => x < edge), `${edge} 왼쪽`).toEqual(expected(bare).sort(byPlace))
+    }
+    // 타이가 붙은 고리는 빗금 때문에 한쪽만 덮였는지 알기 어려워, 통째로 덮인 것만 본다.
+    for (const column of [4, 7, 10]) expect(cover(tied, (x) => x > 9.2 + column * 13.246), `${column}열부터`).toEqual(expected(tied).sort(byPlace))
+  })
+
+  it.each([[255, 220, 60], [255, 255, 255]])('바탕을 밝게(%i, %i, %i) 강조한 칸은 판만 읽고 페어는 비워 둔다', (...glow) => {
+    const code = 'BPPBPbBBPPBPBTBPPpPBPBBPPbPBT'
+    const panel = drawPanel(roundsOf(code), profile)
+    const last = expected(code).at(-1)!
+    const left = 9.2 + last.col * 13.246
+    const data = panel.data.map((level, index) => {
+      const at = index >> 2
+      const [x, y] = [at % panel.width, Math.floor(at / panel.width)]
+      if (x < left || x > left + 13.246 || y < 40 || index % 4 === 3) return level
+      const light = Math.max(...panel.data.subarray(at * 4, at * 4 + 3)) / 255
+      const share = 0.7 * Math.max(0, 1 - light / 0.8)
+      return level * (1 - share) + (glow[index % 4] ?? 0) * share
+    })
+    const found = readCells(cropPanel(smearColor({ ...panel, data }), FULL, profile.panelSize), profile).cells
+    expect(found.find(({ col, row }) => col === last.col && row === last.row)).toMatchObject({ winner: last.winner, playerPair: false, bankerPair: false })
+    expect(found.filter(({ playerPair, bankerPair }) => playerPair || bankerPair)).toHaveLength(3)
+  })
+
   // 손으로 맞춘 영역은 한두 화소쯤 쉽게 어긋난다.
   it.each([
     [0, 0], [0.5, 0.5], [1, 0], [0, 1], [1, 1], [-1, -1], [2, -2], [-2, 1.5], [2.5, 2.5],

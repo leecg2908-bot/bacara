@@ -22,6 +22,12 @@ const DOT = { x: 0.34, y: 0.26, radius: 0.1, rim: 0.18 }
 const BLUR = 0.0525
 /** 점 모양과 이만큼 닮으면 페어다. 공유한 샘플 영상에서 점이 있으면 0.65 이상, 없으면 0.24 이하였다. */
 const DOT_LIKENESS = 0.35
+/** 반투명한 것의 가장자리가 지나는 고리는 한쪽만 어두워 점과 닮아 보인다. 두 옆 사분면 어느 쪽과 비교해도 이만큼은 닮아야 한다. */
+const EITHER_LIKENESS = 0.2
+/** 고리가 다른 고리에 견줘 이만큼도 보이지 않으면 페어가 있다고 하지 않는다. */
+const LEAST_RING = 0.25
+/** 바탕이 다른 칸보다 이만큼 밝은 칸(강조)에서는 점을 가려낼 수 없다. */
+const MOST_GLOW = 0.15
 /** 바탕이 이보다 적게 보이면 가려진 칸이다. */
 const EMPTY_SHARE = { none: 0.5, sure: 0.9 }
 /** 화면에서 가장 밝은 흰 글자의 밝기. 어두워진 화면은 이 값이 낮다. */
@@ -55,6 +61,8 @@ export function brightnessOf(panel: FrameImage, profile: ScreenProfile): number 
 
 /** 점이 놓이는 사분면에서 밝기를 읽는 자리. 고리 가운데에서 떨어진 거리(칸 너비 비율)다. */
 const SPOTS: readonly Point[] = Array.from({ length: 64 }, (_, index) => ({ x: 0.08 + (index % 8) * 0.06, y: 0.08 + Math.floor(index / 8) * 0.06 }))
+/** 옆 사분면을 대각선으로 지나는 타이 빗금이 덮지 않는 자리 */
+const isOffSlash = SPOTS.map(({ x, y }) => Math.abs(x - y) > 0.2)
 const product = (a: readonly number[], b: readonly number[]) => a.reduce((sum, value, index) => sum + value * (b[index] ?? 0), 0)
 
 /** 페어 점이 생길 때의 밝기 변화. 점 자리는 밝아지고, 테두리가 지나는 고리는 어두워진다. */
@@ -100,6 +108,20 @@ function lightAt(panel: FrameImage, x: number, y: number): number {
 }
 
 const median = (values: readonly number[]) => [...values].sort((a, b) => a - b)[values.length >> 1] ?? 0
+const mean = (values: readonly number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
+
+interface Fit {
+  gain: number
+  base: number
+}
+
+/** light에 가장 가까운 base + gain × shape */
+function fitBrightness(shape: readonly number[], light: readonly number[]): Fit {
+  const [middle, level] = [mean(shape), mean(light)]
+  const spread = shape.map((value) => value - middle)
+  const gain = product(spread, light) / (product(spread, spread) || 1)
+  return { gain, base: level - gain * middle }
+}
 
 /**
  * 영역이 어긋난 만큼. 고리의 색 화소가 고리 반지름에서 벗어난 방향을 모아 고리의 가운데를 찾고, 고리들의 가운데값을 쓴다.
@@ -139,6 +161,8 @@ function offsetOf(panel: FrameImage, cells: readonly BoardCell[], step: number, 
 /**
  * 고리 바깥 모서리의 페어 점. 점이 놓이는 사분면을 점이 놓이지 않는 옆 사분면과 비교해, 달라진 모양이 점과 닮았는지 본다.
  * 비교할 모습은 같은 색 고리들의 옆 사분면을 평균 낸다. 타이 표시가 옆 사분면을 덮은 고리는 뺀다.
+ * 서서히 나타나거나 반투명한 것에 덮인 고리는 어두워진 것만으로 점과 닮아 보이므로, 그 칸의 옆 사분면에 밝기를 맞춰 비교한다.
+ * 없는 페어를 적는 것보다 비워 두는 편이 나으므로, 가려낼 수 없으면 페어가 없다고 한다.
  */
 function readPairs(panel: FrameImage, cells: readonly BoardCell[], step: number, centerOf: (cell: BoardCell) => Point, { pairMarks, palette }: ScreenProfile): void {
   if (!pairMarks) return
@@ -147,19 +171,24 @@ function readPairs(panel: FrameImage, cells: readonly BoardCell[], step: number,
     const { x, y } = centerOf(cell)
     return SPOTS.map((spot) => lightAt(panel, x + offset.x + sideX * spot.x * step, y + offset.y + sideY * spot.y * step))
   }
-  const bare = cells.filter((cell) => !cell.tieMark)
+  const average = (list: ReadonlyArray<readonly number[]>) => SPOTS.map((_, index) => mean(list.map((lights) => lights[index] ?? 0)))
+  const seen = cells.map((cell) => ({ cell, sides: [quadrant(cell, 1, -1), quadrant(cell, -1, 1)] }))
+  const bare = seen.filter(({ cell }) => !cell.tieMark)
   const plainOf = (winner: MainWinner) => {
-    const rings = [bare.filter((cell) => cell.winner === winner), bare, cells].find((list) => list.length > 0) ?? []
-    const sides = rings.flatMap((cell) => [quadrant(cell, 1, -1), quadrant(cell, -1, 1)])
-    return SPOTS.map((_, index) => sides.reduce((sum, side) => sum + (side[index] ?? 0), 0) / sides.length)
+    const rings = [bare.filter(({ cell }) => cell.winner === winner), bare, seen].find((list) => list.length > 0) ?? []
+    return average(rings.flatMap(({ sides }) => sides))
   }
   const [banker, player] = [plainOf('banker'), plainOf('player')]
-  for (const cell of cells) {
+  for (const { cell, sides } of seen) {
     const ring = cell.winner === 'banker' ? banker : player
+    const clear = (lights: readonly number[]) => (cell.tieMark ? lights.filter((_, index) => isOffSlash[index]) : lights)
+    const [both, ...either] = [average(sides), ...sides].map((side) => fitBrightness(clear(ring), clear(side))) as [Fit, Fit, Fit]
     const hasDot = (position: PairPosition) => {
-      const side = position === 'top-left' ? -1 : 1
-      const change = quadrant(cell, side, side).map((light, index) => light - (ring[index] ?? 0))
-      return product(change, DOT_SHAPE) >= DOT_LIKENESS * Math.max(...ring)
+      const sign = position === 'top-left' ? -1 : 1
+      const lights = quadrant(cell, sign, sign)
+      const isLike = ({ gain, base }: Fit, least: number) =>
+        gain >= LEAST_RING && product(lights.map((light, index) => light - base - gain * (ring[index] ?? 0)), DOT_SHAPE) >= least * gain * Math.max(...ring)
+      return both.base <= MOST_GLOW && isLike(both, DOT_LIKENESS) && either.every((fit) => isLike(fit, EITHER_LIKENESS))
     }
     cell.playerPair = hasDot(pairMarks.player)
     cell.bankerPair = hasDot(pairMarks.banker)
