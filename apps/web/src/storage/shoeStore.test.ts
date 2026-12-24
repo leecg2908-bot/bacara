@@ -170,6 +170,21 @@ describe('hide, restore, purge', () => {
     expect(await store.get(shoe.id)).toBeUndefined()
   })
 
+  it('같은 슈를 두 번 숨겨도 되돌리기 잠금이 남지 않아, 지우지 못한 슈를 다른 탭이 정리할 수 있다', async () => {
+    const { store, make, clock, put } = await setup()
+    const shoe = { ...(await store.create()), revision: 2 }
+    await put(shoe)
+    await store.hide(shoe.id)
+    // 목록이 갱신되기 전에 지우기를 한 번 더 눌렀다. 이미 숨긴 슈라 아무 일도 하지 않는다.
+    await store.hide(shoe.id)
+    const failing = failPutsTo('outbox')
+    await expect(store.purge(shoe.id)).rejects.toThrow()
+    failing.mockRestore()
+    clock.t += 8000
+    await make().purgeExpired()
+    expect(await store.get(shoe.id)).toBeUndefined()
+  })
+
   it('숨긴 슈가 없으면 정리할 때 지난 슈를 모두 읽지 않는다. 다른 탭이 숨긴 슈는 정리한다', async () => {
     const { store, make, clock } = await setup()
     const shoe = await store.create()

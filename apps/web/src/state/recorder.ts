@@ -259,8 +259,8 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
           }
           return
         }
-        // 숨긴 뒤에 새로 들어온 판이 이미 있으면 그 슈를 다시 보여 주고, 지우기 전의 남은 판만 있으면 마저 저장하고 내려놓는다.
-        if (version > notifiedAt) deletedAtVersion ??= notifiedAt
+        // 숨긴 뒤에 들어온 판이 있으면(아래 저장을 기다리는 사이에 들어온 판도) 그 슈를 다시 보여 주고, 지우기 전의 남은 판만 있으면 마저 저장하고 내려놓는다.
+        deletedAtVersion ??= notifiedAt
         await drain()
         if (dirty()) {
           deletedAtVersion ??= seen

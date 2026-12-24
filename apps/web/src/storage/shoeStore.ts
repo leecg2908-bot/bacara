@@ -317,16 +317,18 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
       }),
 
     async hide(id) {
-      await write(async (tx, changed) => {
+      const hidden = await write(async (tx, changed) => {
         const shoe = await load(tx, id)
         // 한 번도 저장하지 못한 슈다. 숨겼다고 하면 저장되는 순간 되살아난다.
         if (!shoe) throw new Error('shoe is not stored')
-        if (shoe.deletedAt !== undefined) return
+        if (shoe.deletedAt !== undefined) return false
         await requestResult(tx.objectStore('shoes').put({ ...shoe, deletedAt: now() }))
         mayHaveHidden = true
         changed()
+        return true
       })
-      keepUndoable(id)
+      // 이미 숨긴 슈에 또 걸면 앞의 잠금을 풀 길이 없어 탭이 닫힐 때까지 남는다. 지금 숨긴 경우에만 건다.
+      if (hidden) keepUndoable(id)
     },
 
     restore: (shoe) =>

@@ -330,6 +330,30 @@ describe('저장 실패', () => {
     expect([rounds(), await all()]).toEqual(['bt', ['active bt']])
   })
 
+  it('숨김 알림이 남은 판을 저장하는 사이에 들어온 새 판도 숨긴 슈와 함께 사라지지 않는다', async () => {
+    const { tab } = await world()
+    const { recorder, shoes, rounds, all } = await tab()
+    recorder.record(B)
+    await recorder.settled()
+    failSaves()
+    recorder.record(P)
+    await recorder.settled()
+    vi.restoreAllMocks()
+    const { id } = recorder.getSnapshot().shoe!
+    // 숨김 알림을 받은 기록기가 남은 판을 저장하는 사이에 자동 인식이나 단축키로 새 판이 들어온다.
+    const original = shoes.saveRecorded
+    vi.spyOn(shoes, 'saveRecorded').mockImplementationOnce(async (shoe, options) => {
+      recorder.record(T)
+      return original(shoe, options)
+    })
+    await shoes.hide(id)
+    await recorder.settled()
+    // 되돌리기 알림이 끝났다. 알림 뒤에 적은 판이 있으므로 슈는 되살아나 있어야 한다.
+    await shoes.purge(id)
+    await recorder.settled()
+    expect([rounds(), await all()]).toEqual(['bpt', ['active bpt']])
+  })
+
   it('다른 곳에서 완전히 지운 슈에 적은 판은 새 슈에 남는다', async () => {
     const { tab } = await world()
     const { recorder, shoes, rounds, all } = await tab()
