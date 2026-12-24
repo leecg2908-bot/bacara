@@ -9,7 +9,11 @@ import type { FakeSession } from '../../testing/fakeCapture.ts'
 import { ScoreboardScreen } from './ScoreboardScreen.tsx'
 
 beforeEach(() => window.history.replaceState(null, '', '/'))
-afterEach(cleanup)
+afterEach(async () => {
+  cleanup()
+  // 미뤄 둔 초점 옮기기가 다음 시험의 화면에서 일어나지 않게 한다.
+  await new Promise((resolve) => requestAnimationFrame(resolve))
+})
 
 function open(capture: Partial<FakeSession> = {}, options: Parameters<typeof fakeServices>[0] = {}) {
   const { screen: shared, ...fake } = fakeServices({ shoes: [shoeOf('BPP')], capture, ...options })

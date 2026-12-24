@@ -98,6 +98,14 @@ describe('PUT /api/v1/shoes/:id', () => {
     expect(await rows(db, 'SELECT revision FROM shoes')).toEqual([{ revision: 2 }])
   })
 
+  it('revision이 같은 내 다른 슈는 그대로 둔다', async () => {
+    const next = crypto.randomUUID()
+    await put(shoe())
+    await put(shoe({ id: next, title: '둘째' }), {}, next)
+    expect((await put(shoe({ revision: 1, title: '고친 이름' }))).status).toBe(200)
+    expect(await rows(db, 'SELECT title, revision FROM shoes ORDER BY title')).toEqual([{ title: '고친 이름', revision: 2 }, { title: '둘째', revision: 1 }])
+  })
+
   it('남의 슈 ID와 없는 슈 ID의 응답이 같고 남의 슈는 그대로다', async () => {
     await put(shoe(), { cookie: other.cookie })
     const before = await stored()
@@ -198,6 +206,14 @@ describe('DELETE /api/v1/shoes/:id', () => {
     expect(await codeOf(response)).toBe('REVISION_CONFLICT')
     for (const revision of ['', 'x', '-1', '1.5']) expect((await remove(revision)).status).toBe(400)
     expect(await rows(db, 'SELECT deleted_at FROM shoes')).toEqual([{ deleted_at: null }])
+  })
+
+  it('revision이 같은 내 다른 슈는 지우지 않는다', async () => {
+    const next = crypto.randomUUID()
+    await put(shoe())
+    await put(shoe({ id: next }), {}, next)
+    expect((await remove(1)).status).toBe(204)
+    expect(await rows(db, 'SELECT id FROM shoes WHERE deleted_at IS NULL')).toEqual([{ id: next }])
   })
 
   it('남의 슈는 없는 슈처럼 204이고 지워지지 않는다', async () => {

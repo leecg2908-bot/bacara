@@ -52,6 +52,27 @@ it('뒤로 가면 보던 자리로 돌아가고, 새로 여는 화면은 맨 위
   await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, 1234))
 })
 
+it('화면 파일을 받지 못하면 알리고 새로고침하게 하며, 다른 화면은 계속 쓸 수 있다', async () => {
+  const user = userEvent.setup()
+  // React가 화면의 오류를 콘솔에도 적는다.
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.doMock('./screens/account/AccountScreen.tsx', () => Promise.reject(new Error('offline')))
+  window.history.replaceState(null, '', '/account')
+  render(
+    <ServicesContext value={fakeServices({ settings: { onboardingAcceptedAt: 1 } }).services}>
+      <App />
+    </ServicesContext>,
+  )
+  expect(await screen.findByRole('heading', { level: 1, name: '화면을 불러오지 못했어요' })).toBeTruthy()
+  const reload = vi.fn()
+  vi.stubGlobal('location', { ...window.location, reload })
+  await user.click(screen.getByRole('button', { name: '새로고침' }))
+  vi.unstubAllGlobals()
+  expect(reload).toHaveBeenCalledOnce()
+  await user.click(screen.getAllByRole('link', { name: '기록판' })[0]!)
+  expect(await screen.findByRole('heading', { level: 1, name: '기록판' })).toBeTruthy()
+})
+
 it('안드로이드 앱에서는 뒤로 가면 같은 화면이 창으로 바뀌고, 브라우저의 떠 있는 창은 열지 않는다', async () => {
   const user = userEvent.setup()
   const requestWindow = vi.fn(async () => window)

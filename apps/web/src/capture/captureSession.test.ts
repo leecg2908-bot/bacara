@@ -1,3 +1,4 @@
+import { MAX_ROUNDS } from '@scoreboard/core'
 import type { Round, Winner } from '@scoreboard/core'
 import { SCREEN_PROFILES } from '@scoreboard/vision'
 import type { BoardSnapshot, Region } from '@scoreboard/vision'
@@ -930,6 +931,27 @@ describe('확인 요청', () => {
     expect(rounds()[0]).toMatchObject({ playerPair: true })
   })
 
+  it('승패가 다른 판만 바꾸고, 같은 판에 내가 넣은 페어는 그대로 둔다', async () => {
+    const { track, show, session, record, rounds, capture, recorder } = await setup()
+    await track('BPPBPB')
+    for (const index of [0, 4]) recorder.dispatch({ type: 'edit', roundId: rounds()[index]!.id, patch: { playerPair: true } })
+    show(WRONG, 7)
+    expect(await capture.resolveHold({ type: 'use-screen', winners: session().candidates[0]! })).toBeNull()
+    expect(record()).toBe(WRONG)
+    expect(rounds().flatMap((round, index) => (round.playerPair ? [index] : []))).toEqual([0, 4])
+  })
+
+  it('판이 밀렸어도 화면에서 알 수 없는 타이의 페어는 내 값을 남긴다', async () => {
+    const { track, show, session, record, rounds, capture, recorder } = await setup()
+    await track('BTPPBB')
+    recorder.dispatch({ type: 'edit', roundId: rounds()[1]!.id, patch: { playerPair: true } })
+    recorder.dispatch({ type: 'remove', roundId: rounds()[3]!.id })
+    show('BTPPBB', 7)
+    expect(await capture.resolveHold({ type: 'use-screen', winners: session().candidates[0]! })).toBeNull()
+    expect(record()).toBe('BTPPBB')
+    expect(rounds()[1]).toMatchObject({ winner: 'tie', playerPair: true })
+  })
+
   it('고르는 사이에 화면이 가려져도 물을 때 본 페어를 옮긴다', async () => {
     const { track, show, session, rounds, capture } = await setup()
     await track('BP')
@@ -1024,6 +1046,24 @@ describe('확인 요청', () => {
     await undos[0]?.()
     await ready()
     expect(record()).toBe('BPPBPB')
+  })
+
+  it('이전 슈를 저장하지 못하면 새 슈로 계속하지 않고 이유를 알린다', async () => {
+    const { track, show, session, record, capture } = await setup('', { indexedDB: null })
+    await track('BPPBPB')
+    show('PP', 8)
+    expect(await capture.resolveHold({ type: 'new-shoe', winners: session().candidates[0]! })).toEqual({ reason: 'save-failed' })
+    expect(record()).toBe('BPPBPB')
+    expect(session()).toMatchObject({ state: 'hold', candidates: [winnersOf('PP')] })
+  })
+
+  it('한 슈를 다 채운 뒤에도 판이 나오면 말없이 놓치지 않고 확인을 요청한다', async () => {
+    const full = 'BBBBBBPPPPPP'.repeat(MAX_ROUNDS).slice(0, MAX_ROUNDS)
+    const { track, show, session, record } = await setup(full)
+    await track(full)
+    show(`${full}P`)
+    expect(session()).toMatchObject({ state: 'hold', holdReason: 'gap-too-large' })
+    expect(record()).toBe(full)
   })
 
   it('영역을 다시 맞추면 결과 확인부터 다시 한다', async () => {
@@ -1180,13 +1220,13 @@ describe('안드로이드에서 앱이나 떠 있는 창이 로드 판을 가릴
     expect(app.record()).toBe(`${SAMPLE}B`)
   })
 
-  it('확인 요청이 떠 있을 때 가려져도 요청은 그대로 둔다', async () => {
+  it.each(['PPPPPPPPBB', `${SAMPLE}PPBBT`])('확인 요청(%s)이 떠 있을 때 가려져도 요청은 그대로 둔다', async (seen) => {
     const app = await setup()
     await app.track(SAMPLE)
-    app.show('PPPPPPPPBB', 7)
+    app.show(seen, 7)
     expect(app.session().state).toBe('hold')
     cover(app, 40)
-    expect(app.session()).toMatchObject({ state: 'hold', isCovered: true })
+    expect(app.session()).toMatchObject({ state: 'hold', isCovered: true, candidates: [winnersOf(seen)] })
   })
 
   it('앱을 보면서 화면과 같게 고치면 확인 요청을 거두고, 아직 다르면 그대로 둔다', async () => {
@@ -1247,7 +1287,7 @@ describe('안드로이드에서 앱이나 떠 있는 창이 로드 판을 가릴
       expect([app.record(), app.session().region, app.session().isCovered]).toEqual([`${code}B`, TURNED, false])
     })
 
-    it.each([['BPP', ''], ['BPP', 'PPBB']])('기록(%s)과 이어지지 않는 옆 테이블(%s)로는 옮겨 가지 않고 확인을 요청한다', async (mine, other) => {
+    it.each([['BPP', ''], ['BPP', 'PPBB'], ['BPPBPB', 'PBPBBPPBPBB']])('기록(%s)과 이어지지 않는 옆 테이블(%s)로는 옮겨 가지 않고 확인을 요청한다', async (mine, other) => {
       const app = await setup()
       const told = vi.fn()
       app.capture.onNewShoe(told)

@@ -14,6 +14,7 @@ let env: TestEnv
 let mail: Array<{ to: string; code: string; expiresAt: number }>
 const MAILBOX = 'http://127.0.0.1:8025/messages'
 const EMAIL = 'user@example.com'
+const OTHER = 'other@example.com'
 const NOW = Date.UTC(2026, 11, 23)
 
 beforeAll(async () => {
@@ -84,6 +85,31 @@ describe('POST /api/v1/auth/code', () => {
 
     expect((await check(first)).status).toBe(400)
     expect((await check(second)).status).toBe(200)
+  })
+
+  it('두 사람이 함께 코드를 받아도 저마다 자기 코드로 로그인한다', async () => {
+    const [mine, theirs] = [await issue(), await issue(OTHER)]
+    expect((await check(mine)).status).toBe(200)
+    expect((await check(theirs, OTHER)).status).toBe(200)
+  })
+
+  it('한 사람에게 메일을 보내지 못해도 다른 사람의 코드는 남는다', async () => {
+    const code = await issue()
+    vi.mocked(globalThis.fetch).mockRejectedValueOnce(new Error('down'))
+    expect((await send(OTHER)).status).toBe(503)
+    expect((await check(code)).status).toBe(200)
+  })
+
+  it('보낼 때마다 만료된 코드와 24시간이 지난 제한 기록을 지운다', async () => {
+    const [expired, nextDay] = [NOW + 600_000, NOW + 86_400_000]
+    await issue()
+    vi.setSystemTime(expired)
+    await issue(OTHER)
+    expect(await rows(db, 'SELECT created_at FROM login_codes')).toEqual([{ created_at: expired }])
+    vi.setSystemTime(nextDay)
+    await issue('third@example.com')
+    const windows = await rows<{ window_started_at: number }>(db, 'SELECT window_started_at FROM rate_limits ORDER BY window_started_at')
+    expect(windows.map((row) => row.window_started_at)).toEqual([expired, nextDay, nextDay])
   })
 
   it.each([
@@ -185,6 +211,21 @@ describe('POST /api/v1/auth/verify', () => {
     expect(new Set([first, other, third]).size).toBe(3)
     expect(await rows(db, 'SELECT * FROM sessions')).toHaveLength(2)
     expect(await rows(db, 'SELECT * FROM users')).toHaveLength(1)
+  })
+
+  it('여러 사람이 번갈아 로그인해도 저마다 자기 계정의 세션을 받는다', async () => {
+    const people = [EMAIL, OTHER, EMAIL]
+    for (const email of people) expect((await check(await issue(email), email)).status).toBe(200)
+    const sessions = await rows<{ email: string }>(db, 'SELECT email FROM sessions JOIN users ON users.id = sessions.user_id')
+    expect(sessions.map((row) => row.email).sort()).toEqual(people.sort())
+  })
+
+  it('로그인할 때 만료된 세션을 지운다', async () => {
+    await signIn(db, OTHER)
+    const expired = NOW + 2_592_000_000
+    vi.setSystemTime(expired)
+    expect((await check(await issue())).status).toBe(200)
+    expect(await rows(db, 'SELECT created_at FROM sessions')).toEqual([{ created_at: expired }])
   })
 
   it('틀릴 때마다 남은 횟수를 알리고 5회 뒤에는 맞는 코드도 거절한다', async () => {

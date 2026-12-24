@@ -242,6 +242,16 @@ describe('AskRoadRows', () => {
     expect(onPreview).toHaveBeenLastCalledWith(null)
   })
 
+  it('키보드로 초점만 옮겨도 미리보기를 켜고 떠나면 끈다', async () => {
+    const onPreview = vi.fn()
+    render(rows(SAMPLE, onPreview))
+    const user = userEvent.setup()
+    for (const winner of ['banker', 'player', null]) {
+      await user.tab()
+      expect(onPreview).toHaveBeenLastCalledWith(winner)
+    }
+  })
+
   it('누르면 켜진 채로 남고 다시 누르거나 판이 바뀌면 꺼진다', async () => {
     const onPreview = vi.fn()
     const { rerender } = render(rows(SAMPLE, onPreview))

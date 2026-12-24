@@ -99,6 +99,7 @@ test('로그아웃해도 기록이 남고, 그 뒤의 기록은 서버로 가지
 })
 
 test('계정 삭제: 서버 기록이 지워지고, 남기기로 한 기기 기록은 그대로 있다', async ({ page, browser }) => {
+  test.slow()
   const email = newEmail()
   await threeShoes(page)
   await signIn(page, email)
@@ -121,10 +122,18 @@ test('계정 삭제: 서버 기록이 지워지고, 남기기로 한 기기 기�
   await expect(rows(pc)).toHaveCount(3)
   await pc.context().close()
 
-  // 같은 주소로 다시 로그인하면 빈 계정이고, 기기 기록이 새로 올라간다.
+  // 같은 주소로 다시 로그인하면 빈 계정이다.
   const again = await otherDevice(browser, email)
   await again.getByRole('link', { name: '슈 기록 보기' }).click()
   await expect(again.getByText('저장된 슈가 없어요')).toBeVisible()
+
+  // 기록을 남긴 기기에서 다시 로그인하면 그 기록이 모두 새 계정에 올라간다.
+  await signIn(page, email)
+  await syncNow(page)
+  await again.goto('/account')
+  await syncNow(again)
+  await again.getByRole('link', { name: '슈 기록 보기' }).click()
+  await expect(rows(again)).toHaveCount(3)
   await again.context().close()
 })
 

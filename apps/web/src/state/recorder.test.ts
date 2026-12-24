@@ -261,6 +261,22 @@ describe('저장 실패', () => {
     expect(recorder.getSnapshot().shoe?.id).not.toBe(id)
   })
 
+  it('처음 저장하자마자 다른 곳에서 완전히 지운 슈를 다음 판이 되살리지 않는다', async () => {
+    const { tab } = await world()
+    const { recorder, shoes, rounds, all } = await tab()
+    const original = shoes.saveRecorded
+    vi.spyOn(shoes, 'saveRecorded').mockImplementationOnce(async (shoe, options) => {
+      const saved = await original(shoe, options)
+      recorder.record(P)
+      await shoes.discard(shoe.id)
+      return saved
+    })
+    recorder.record(B)
+    await recorder.settled()
+    expect(rounds()).toBe('p')
+    expect(await all()).toEqual(['active p'])
+  })
+
   it('DB를 열 수 없어도 메모리에서 기록한다', async () => {
     const { tab } = await world({ db: null })
     const { recorder, rounds } = await tab()
@@ -305,6 +321,53 @@ describe('두 탭', () => {
     expect(second.recorder.record(B)).toBeNull()
     await second.recorder.settled()
     expect(await first.stored()).toBe('bpb')
+  })
+
+  it('저장하는 사이에 누른 판까지 저장한 뒤에 권한을 넘긴다', async () => {
+    const { tab } = await world()
+    const first = await tab()
+    const second = await tab()
+    const original = first.shoes.saveRecorded
+    let resume = () => {}
+    const gate = new Promise<void>((resolve) => (resume = resolve))
+    const slow = vi.spyOn(first.shoes, 'saveRecorded').mockImplementationOnce(async (shoe, options) => {
+      await gate
+      return original(shoe, options)
+    })
+    first.recorder.record(B)
+    await until(() => slow.mock.calls.length === 1)
+    first.recorder.record(P)
+    const claim = second.lock.claim()
+    await until(() => !first.lock.isWriter())
+    resume()
+    await claim
+    await second.recorder.settled()
+    expect(second.rounds()).toBe('bp')
+    expect(await second.all()).toEqual(['active bp'])
+    expect(first.recorder.saveState.getSnapshot()).toBe('saved')
+  })
+
+  it.each([
+    ['저장된 슈', 1],
+    ['한 번도 저장하지 못한 새 슈', 0],
+  ])('저장하지 못한 판을 든 채 권한을 잃었다가 되찾아도, 그사이 바뀐 것이 없으면 사본 없이 이어서 저장한다. %s', async (_, savedCount) => {
+    const { tab } = await world()
+    const first = await tab()
+    const second = await tab()
+    const inputs = [B, P]
+    for (const input of inputs.slice(0, savedCount)) first.recorder.record(input)
+    await first.recorder.settled()
+    const full = failSaves()
+    for (const input of inputs.slice(savedCount)) first.recorder.record(input)
+    await first.recorder.settled()
+    await second.lock.claim()
+    await second.recorder.settled()
+    expect([first.lock.isWriter(), first.recorder.saveState.getSnapshot()]).toEqual([false, 'failed'])
+    full.mockRestore()
+    await first.lock.claim()
+    await first.recorder.settled()
+    expect([first.rounds(), first.recorder.saveState.getSnapshot()]).toEqual(['bp', 'saved'])
+    expect(await first.all()).toEqual(['active bp'])
   })
 
   it('권한을 뺏긴 옛 탭의 늦은 저장은 새 탭의 기록을 덮지 않는다', async () => {

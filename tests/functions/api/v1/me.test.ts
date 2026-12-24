@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { hmac } from '../../../../functions/api/v1/_lib/crypto.ts'
 import type { Database } from '../../../../functions/api/v1/_lib/db.ts'
 import { onRequest as me } from '../../../../functions/api/v1/me.ts'
 import { call, migrate, openDatabase, reset, rows, SECRET, type TestEnv } from './_lib/helpers.ts'
@@ -27,6 +28,12 @@ const shoe = (userId: string) =>
        VALUES (?, ?, 'active', '{"v":1,"rounds":[]}', 0, 1, 1, 1)`,
     )
     .bind(userId, crypto.randomUUID())
+    .run()
+const hashOf = (email: string) => hmac(SECRET, `email:${email}`)
+const loginCode = async (email: string) =>
+  db
+    .prepare('INSERT INTO login_codes (id, email_hash, code_hash, expires_at, created_at) VALUES (?, ?, ?, 2, 1)')
+    .bind(crypto.randomUUID(), await hashOf(email), 'f'.repeat(64))
     .run()
 
 describe('/api/v1/me', () => {
@@ -71,6 +78,7 @@ describe('/api/v1/me', () => {
       await entitle(user.userId, null)
       await shoe(user.userId)
     }
+    for (const email of ['a@example.com', 'b@example.com']) await loginCode(email)
 
     const response = await call(me, env, { method: 'DELETE', cookie: mine.cookie })
 
@@ -80,6 +88,7 @@ describe('/api/v1/me', () => {
       expect(await rows(db, `SELECT user_id FROM ${table}`)).toEqual([{ user_id: other.userId }])
     }
     expect(await rows(db, 'SELECT id FROM users')).toEqual([{ id: other.userId }])
+    expect(await rows(db, 'SELECT email_hash FROM login_codes')).toEqual([{ email_hash: await hashOf('b@example.com') }])
     expect((await call(me, env, { cookie: mine.cookie })).status).toBe(401)
   })
 

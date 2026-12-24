@@ -231,6 +231,14 @@ describe('M-02 판 수정', () => {
     expect(text()).toBe('BPBPB')
   })
 
+  it('플레이어 페어를 켜면 플레이어 페어만 바뀐다', async () => {
+    const { text, user } = open({ shoes: [shoeOf('BP')] })
+    await user.click(button('2판 플레이어 고치기'))
+    await user.click(dialog().getByRole('checkbox', { name: '플레이어 페어' }))
+    await user.click(dialog().getByRole('button', { name: '저장' }))
+    expect(text()).toBe('BPp')
+  })
+
   it('앞뒤 판으로 옮기고, 바꾼 내용이 있으면 옮기지 못하게 한다', async () => {
     const { text, user } = open({ shoes: [shoeOf('BPT')] })
     await user.click(button('3판 타이 고치기'))

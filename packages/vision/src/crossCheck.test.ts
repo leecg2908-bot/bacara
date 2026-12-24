@@ -41,6 +41,14 @@ describe('후보를 화면과 비교', () => {
     const right = winnersOf('BPBPPBBPBPPPBPBBPBPBPPBPBBBPBP')
     expect(checkCandidates([right], look(right, narrow), narrow)).toMatchObject({ status: 'verified', candidates: [right] })
   })
+
+  it('밀린 중국점이 짐작한 것보다 한 열 더 밀려 있어도 맞는 후보를 버리지 않는다', () => {
+    const narrow = { ...wide, derivedColumns: 8 }
+    const right = winnersOf('BPBPPBBPBPPPBPBBPBPBPPBPBBBPBP')
+    const screen = look(right, narrow)
+    const eye = screen.derived!.eye.filter((cell) => cell.col > 0).map((cell) => ({ ...cell, col: cell.col - 1 }))
+    expect(checkCandidates([right], { ...screen, derived: { ...screen.derived!, eye } }, narrow)).toMatchObject({ status: 'verified', candidates: [right] })
+  })
 })
 
 describe('처음 연결', () => {

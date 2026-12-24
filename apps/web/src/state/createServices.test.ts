@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openDb, requestResult, transact } from '../storage/db.ts'
 import { createServices, UNDO_WINDOW_MS, type ServicesOptions } from './createServices.ts'
 import { createFakeChannels, createFakeLocks, createIds, createManualTimer, until } from './testing/fakes.ts'
@@ -25,6 +25,20 @@ function world(overrides: ServicesOptions = {}) {
     ...overrides,
   }
   return { factory, clock, timer, make: () => createServices(options) }
+}
+
+/** 로그인과 동기화에 답하는 서버. 받은 요청을 모아 둔다. */
+function fakeApi() {
+  const requests: string[] = []
+  const send: typeof fetch = async (input, init) => {
+    const path = String(input)
+    requests.push(`${init?.method} ${path.replace(/[0-9a-f-]{36}/, ':id').replace(/\?.*/, '')}`)
+    if (path.endsWith('/auth/verify')) return Response.json({ id: 'a', email: 'me@example.com', locale: 'ko', plan: 'free' })
+    if (path.endsWith('/auth/logout')) return new Response(null, { status: 204 })
+    if (init?.method === 'PUT') return Response.json({ revision: 1, updatedAt: 5 })
+    return Response.json({ shoes: [], nextCursor: null, hasMore: false })
+  }
+  return { requests, send }
 }
 
 const B = { winner: 'banker', playerPair: false, bankerPair: false } as const
@@ -161,14 +175,7 @@ it('다른 탭이 기록하고 있으면 기기 기록을 지우지 않는다', 
 
 describe('동기화 연결', () => {
   it('로그인하기 전에는 서버에 아무것도 보내지 않고, 로그인하면 기기의 슈를 올린다', async () => {
-    const requests: string[] = []
-    const send: typeof fetch = async (input, init) => {
-      const path = String(input)
-      requests.push(`${init?.method} ${path.replace(/[0-9a-f-]{36}/, ':id')}`)
-      if (path.endsWith('/auth/verify')) return Response.json({ id: 'a', email: 'me@example.com', locale: 'ko', plan: 'free' })
-      if (init?.method === 'PUT') return Response.json({ revision: 1, updatedAt: 5 })
-      return Response.json({ shoes: [], nextCursor: null, hasMore: false })
-    }
+    const { requests, send } = fakeApi()
     const { make } = world({ fetch: send })
     const services = await make()
     expect(services.recorder.record(B)).toBeNull()
@@ -187,5 +194,86 @@ describe('동기화 연결', () => {
     services.dispose()
     const again = await make()
     expect(again.account.getSnapshot()).toEqual({ status: 'signed-in', email: 'me@example.com' })
+  })
+
+  it('한 탭에서 로그인하거나 로그아웃하면 다른 탭에도 드러난다', async () => {
+    const { make } = world({ fetch: fakeApi().send })
+    const [first, second] = [await make(), await make()]
+    await first.account.verify('me@example.com', '123456')
+    await until(() => second.account.getSnapshot().status === 'signed-in')
+    await first.account.logout(false)
+    await until(() => second.account.getSnapshot().status === 'signed-out')
+  })
+})
+
+describe('버튼을 누르지 않아도 동기화하는 때', () => {
+  const PUT = 'PUT /api/v1/shoes/:id'
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** 로그인해 한 번 맞춘 탭 */
+  async function signedIn() {
+    const { requests, send } = fakeApi()
+    const app = Object.assign(new EventTarget(), { navigator: { onLine: true, userAgent: 'x' } })
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+    vi.stubGlobal('document', page)
+    const jobs = new Map<() => void, number>()
+    const { make } = world({
+      fetch: send,
+      env: app,
+      schedule(job, ms) {
+        jobs.set(job, ms)
+        return () => void jobs.delete(job)
+      },
+    })
+    /** ms 안에 하기로 한 일을 한다. */
+    const pass = (ms: number) => {
+      for (const [job, wait] of [...jobs]) if (wait <= ms && jobs.delete(job)) job()
+    }
+    const services = await make()
+    await services.account.verify('me@example.com', '123456')
+    await services.sync.syncNow()
+    requests.length = 0
+    const record = async () => {
+      expect(services.recorder.record(B)).toBeNull()
+      await until(() => services.sync.getSnapshot().pendingCount === 1)
+    }
+    return { services, make, requests, app, page, pass, record }
+  }
+
+  it('판을 적으면 5초 안에 올린다', async () => {
+    const { requests, pass, record } = await signedIn()
+    await record()
+    pass(5_000)
+    await until(() => requests.includes(PUT))
+  })
+
+  it('적은 것이 없어도 1분 안에 다른 기기의 기록을 받는다', async () => {
+    const { requests, pass } = await signedIn()
+    pass(60_000)
+    await until(() => requests.includes('GET /api/v1/shoes'))
+  })
+
+  it('올리지 못한 채 닫은 앱을 다시 열면 바로 올린다', async () => {
+    const { services, make, requests, app, pass, record } = await signedIn()
+    app.navigator.onLine = false
+    await record()
+    services.dispose()
+    app.navigator.onLine = true
+    await make()
+    pass(0)
+    await until(() => requests.includes(PUT))
+  })
+
+  it.each([
+    ['인터넷이 다시 이어지면', 'online'],
+    ['화면이 다시 보이면', 'visibilitychange'],
+  ])('%s 기다리지 않고 올린다', async (_, type) => {
+    const { requests, app, page, record } = await signedIn()
+    app.navigator.onLine = false
+    await record()
+    app.navigator.onLine = true
+    const target = type === 'online' ? app : page
+    target.dispatchEvent(new Event(type))
+    await until(() => requests.includes(PUT))
   })
 })

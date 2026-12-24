@@ -212,11 +212,18 @@ describe('undo', () => {
   })
 
   test('기록은 상한까지만 남고 오래된 것부터 버린다', () => {
-    let state = createLedger([round('a')])
+    const states = [createLedger([round('a')])]
     for (let i = 1; i <= UNDO_LIMIT + 3; i++) {
-      state = ok(state, { type: 'edit', roundId: 'a', patch: { winner: i % 2 ? 'tie' : 'banker' } })
+      states.push(ok(states.at(-1)!, { type: 'edit', roundId: 'a', patch: { winner: i % 2 ? 'tie' : 'banker' } }))
     }
+    let state = states.at(-1)!
     expect(state.history).toHaveLength(UNDO_LIMIT)
+    // 방금 바꾼 것부터 하나씩 돌아오고, 맨 처음 세 번은 되돌리지 못한다.
+    for (const previous of states.slice(3, -1).reverse()) {
+      state = ok(state, { type: 'undo' })
+      expect(state.rounds).toEqual(previous.rounds)
+    }
+    expect(fail(state, { type: 'undo' })).toEqual({ reason: 'nothing-to-undo' })
     expect(UNDO_LIMIT).toBeGreaterThanOrEqual(MAX_ROUNDS)
   })
 })

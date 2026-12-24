@@ -219,6 +219,54 @@ describe('충돌', () => {
   })
 })
 
+describe('다른 기기가 바꾼 슈를 반영하는 사이 어느 순간에 판을 눌러도', () => {
+  /** 받기 전, 저장하고 기록판에 옮기는 사이, 다 옮긴 뒤를 지나도록 이벤트 루프를 도는 횟수 */
+  const MOMENTS = [2, 5, 9, 14, 17]
+  const changes = {
+    '판을 더했으면': async (pc: Awaited<ReturnType<typeof device>>, id: string) => {
+      await pc.recorder.openShoe(id)
+      await pc.record('TT')
+    },
+    '지웠으면': async (pc: Awaited<ReturnType<typeof device>>, id: string) => {
+      await pc.shoes.hide(id)
+      await pc.shoes.purge(id)
+    },
+  }
+
+  it.each([
+    ['판을 더했으면', 'B', ['BPTT']],
+    ['판을 더했으면', '', ['BPTT']],
+    ['지웠으면', 'B', []],
+    ['지웠으면', '', []],
+  ] as const)('%s 기록판이 그대로 이어지고 판이 사라지지 않는다. 올리지 않은 판: %j', async (change, before, theirs) => {
+    for (const moment of MOMENTS) {
+      const server = createFakeServer()
+      const [phone, pc] = [await device(server), await device(server)]
+      await phone.record('BP')
+      await phone.sync.syncNow()
+      await pc.sync.syncNow()
+      await changes[change](pc, (await pc.shoes.list())[0]!.id)
+      await pc.sync.syncNow()
+      await phone.record(before)
+
+      const syncing = phone.sync.syncNow()
+      for (let turn = 0; turn < moment; turn += 1) await new Promise((resolve) => setImmediate(resolve))
+      const mine = `${phone.board()}PP`
+      phone.type('PP')
+      await syncing
+      await phone.recorder.settled()
+      await phone.sync.syncNow()
+      await phone.recorder.settled()
+
+      expect(phone.board(), `${moment}`).toBe(mine)
+      // 받은 판까지 보이는 기록판에서 눌렀으면 한 슈로 이어진 것이다.
+      const all = mine.startsWith('BPTT') ? [mine] : [mine, ...theirs].sort()
+      expect((await phone.list()).map((text) => text.replace('*', '')), `${moment}`).toEqual(all)
+      expect(server.visible(), `${moment}`).toEqual(all)
+    }
+  })
+})
+
 describe('이 기기가 바꾸지 않은 것', () => {
   const NAME = '저녁 테이블'
   /** 두 기기가 같은 슈를 갖고 있고, 휴대폰에서 기록 중이다. */
@@ -546,6 +594,19 @@ describe('삭제', () => {
       expect((await phone.list()).map((text) => text.replace('*', ''))).toEqual(['BBB', 'BPP', 'BPT'])
     })
 
+    it('올리지 않은 판이 없는 슈에 다른 기기가 판을 더했으면 지우지 않고 다시 보여 준다', async () => {
+      const { server, phone, pc, id } = await shared()
+      await pc.recorder.openShoe(id)
+      await pc.record('T')
+      await pc.sync.syncNow()
+      await phone.shoes.hide(id)
+      await phone.sync.syncNow()
+      expect(await phone.list()).toEqual(['', 'BPT'])
+      await phone.shoes.purge(id)
+      await phone.sync.syncNow()
+      expect(server.visible()).toEqual(['', 'BPT'])
+    })
+
     it('올리지 않은 판이 없으면 이름만 따라간다. 되돌려도 다른 기기에서 붙인 이름이 남는다', async () => {
       const { server, phone, pc, id } = await shared()
       await pc.shoes.rename(id, '저녁')
@@ -625,6 +686,21 @@ describe('계정', () => {
     const [entry] = await phone.shoes.list()
     expect(entry?.revision).toBe(0)
     expect(phone.sync.getSnapshot().pendingCount).toBe(1)
+  })
+
+  it('이 기기에서 계정을 지운 뒤 다시 가입하면 남겨 둔 슈를 모두 새 계정에 올린다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('BP')
+    await phone.recorder.startNewShoe()
+    await phone.record('T')
+    await phone.sync.syncNow()
+    server.rows.clear()
+    await phone.sync.forget()
+    await phone.sync.signIn(accountOf('me@example.com', '새 계정'))
+    await phone.sync.syncNow()
+    expect(server.visible()).toEqual(['BP', 'T'])
+    expect(await phone.list()).toEqual(['BP', 'T'])
   })
 
   it('서버에서 계정이 지워진 뒤 같은 이메일로 다시 로그인하면 새 계정에 처음부터 올린다', async () => {

@@ -291,6 +291,16 @@ describe('로그인한 뒤', () => {
     expect(await services.shoes.list()).toHaveLength(1)
   })
 
+  it('확인하면 모든 기기에서 로그아웃하고, 기기의 기록은 남긴다', async () => {
+    const { user, services } = show({ account: signedIn, shoes: [shoeOf('BP')] })
+    const logout = vi.spyOn(services.account, 'logout')
+    await user.click(button('모든 기기에서 로그아웃'))
+    await user.click(within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: '로그아웃', hidden: true }))
+    expect(logout.mock.calls).toEqual([[true]])
+    expect(await screen.findByRole('textbox', { name: '이메일' })).toBeTruthy()
+    expect(await services.shoes.list()).toHaveLength(1)
+  })
+
   it('로그아웃하지 못하면 로그인된 채로 이유를 알린다', async () => {
     const { user, services } = show({ account: signedIn })
     services.account.logout = () => Promise.reject(new ApiError(0, 'NETWORK'))
