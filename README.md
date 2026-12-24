@@ -29,7 +29,7 @@ npm ci
 npm run dev
 ```
 
-로그인과 동기화까지 보려면 `.dev.vars.example`을 `.dev.vars`로 복사해 값을 넣고 `npm run dev:functions`를 실행한다. `.dev.vars`는 커밋하지 않는다.
+로그인과 동기화까지 보려면 `.dev.vars.example`을 `.dev.vars`로 복사해 값을 넣고, 로컬 D1 표를 만든 뒤(`npx wrangler d1 migrations apply DB --local`) 개발용 메일함 수신 서버와 함께 `npm run dev:functions`를 실행한다. `.dev.vars`는 커밋하지 않는다.
 
 ## 자주 쓰는 명령
 
@@ -40,7 +40,7 @@ npm run dev
 | `npm run test:e2e` | 브라우저 시험. 처음 한 번은 `npx playwright install chromium` 필요 |
 | `npm run android:check` | 안드로이드 앱 시험과 디버그 앱 빌드. JDK 21 이상과 안드로이드 SDK 37 필요 |
 | `npm run gate:p3` | 실제 화면 확인이 끝났는지 검사. 아직 끝나지 않아 실패하는 것이 정상 |
-| `npm run release:check -- preview --local` | 배포 전 점검. Cloudflare에 접속하지 않음 |
+| `npm run release:check -- preview --local` | 배포 전 점검. Cloudflare에 접속하지 않으며, 배포 설정을 마치기 전이나 `main`에서는 실패한다 |
 
 녹화 영상은 저장소에 없다. 영상이 없으면 영상으로 하는 인식 시험은 건너뛴다.
 

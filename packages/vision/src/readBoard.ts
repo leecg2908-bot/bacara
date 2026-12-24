@@ -30,7 +30,7 @@ function dominant(panel: FrameImage, box: Box, { red, blue }: Marks, weigh: (col
     if (matches(color, red)) reds += weigh(color)
     else if (matches(color, blue)) blues += weigh(color)
   })
-  return Math.max(reds, blues) / all < minimum ? null : reds > blues ? 'red' : 'blue'
+  return all === 0 || !(Math.max(reds, blues) / all >= minimum) ? null : reds > blues ? 'red' : 'blue'
 }
 
 function readDerived(panel: FrameImage, profile: ScreenProfile, name: DerivedRoadName) {
@@ -93,5 +93,5 @@ export function isBlackFrame(frame: FrameImage): boolean {
     all += 1
     if (Math.max(frame.data[at] ?? 0, frame.data[at + 1] ?? 0, frame.data[at + 2] ?? 0) > 24) bright += 1
   }
-  return bright / all < 0.001
+  return all === 0 || bright / all < 0.001
 }

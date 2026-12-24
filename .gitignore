@@ -37,3 +37,4 @@ test-results/
 /.claude/worktrees/
 /.claude/settings.local.json
 .DS_Store
+*.dmg

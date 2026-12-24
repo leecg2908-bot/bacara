@@ -101,8 +101,8 @@ function likeness(glyph: readonly number[], template: readonly number[], shiftX:
     sumBB += b * b
     sumAB += a * b
   }
-  const spread = Math.sqrt((sumAA - (sumA * sumA) / size) * (sumBB - (sumB * sumB) / size))
-  return spread === 0 ? 0 : (sumAB - (sumA * sumB) / size) / spread
+  const variance = (sumAA - (sumA * sumA) / size) * (sumBB - (sumB * sumB) / size)
+  return variance <= 0 ? 0 : (sumAB - (sumA * sumB) / size) / Math.sqrt(variance)
 }
 
 /** 가장 닮은 숫자를 고른다. 닮은 정도가 낮거나 둘째 후보와 가까우면 읽지 못한 것으로 본다. */
@@ -116,8 +116,8 @@ export function matchDigit(glyph: readonly number[], templates: readonly DigitTe
     }
   }
   const [first, second] = [...best].sort((a, b) => b[1] - a[1])
-  if (!first || first[1] < MIN_LIKENESS) return null
-  return second && first[1] - second[1] < MIN_LEAD ? null : first[0]
+  if (!first || !(first[1] >= MIN_LIKENESS)) return null
+  return second && !(first[1] - second[1] >= MIN_LEAD) ? null : first[0]
 }
 
 /** 하나라도 못 읽거나 합계가 맞지 않으면 null이다. 틀린 집계로 검산하는 것보다 검산하지 않는 편이 안전하다. */

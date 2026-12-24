@@ -55,4 +55,10 @@ describe('받은 화소에서 잘라 내기', () => {
     expect([cut.width, cut.height]).toEqual([50, 40])
     for (const { at, from } of places(cut)) expect(from).toEqual([at[0]! * 2, at[1]! * 2])
   })
+
+  it('잘라 낼 상자가 받은 영역의 가장자리를 조금 벗어나도 죽지 않고 가장자리 화소로 채운다', () => {
+    const cut = cutNative(picture(20, 30, 10, 10), { x: 18, y: 29, width: 6, height: 4 }, 6)
+    expect([cut.width, cut.height]).toEqual([6, 4])
+    expect(places(cut)[0]?.from).toEqual([20, 30])
+  })
 })

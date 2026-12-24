@@ -4,6 +4,7 @@ import { firstCandidates } from './crossCheck.ts'
 import { evolutionSpeedMobile as profile } from './profiles/evolutionSpeedMobile.ts'
 import { isBlackFrame, readBoard } from './readBoard.ts'
 import { readCells } from './readCells.ts'
+import { matchDigit } from './readCounts.ts'
 import { MIN_CONFIDENCE } from './reconcile.ts'
 import { drawPanel, placeInScreen, roundsOf, smearColor } from './testing/drawPanel.ts'
 import { randomShoe, seeded, toCode } from './testing/random.ts'
@@ -36,6 +37,10 @@ describe('로드 판 전체 판독', () => {
     expect(readBoard(drawPanel(roundsOf(CODE), profile, { hideCounts: true }), FULL, profile).counts).toBeNull()
     const cover = { x: 100, y: 6, width: 40, height: 24, color: [13, 10, 10] as const }
     expect(readBoard(drawPanel(roundsOf(CODE), profile, { cover }), FULL, profile).counts).toBeNull()
+    // 밝기가 고른 조각에서 부동소수점 오차로 분산이 음수가 돼도 NaN이 임계값을 통과해 0으로 읽히지 않는다.
+    for (let step = 0; step <= 100; step += 1) {
+      expect(matchDigit(Array<number>(140).fill(step / 100), profile.digits)).toBeNull()
+    }
   })
 
   // 뱅커 위의 타이는 색이 번지면 흐려진다. 놓친 줄 모르면 다른 칸의 연속 타이로 적는다.

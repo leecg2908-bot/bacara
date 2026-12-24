@@ -44,11 +44,15 @@ export function cutNative({ area, pixels }: NativePicture, box: PixelBox, width:
   const scale = box.width / width
   const height = Math.max(1, Math.round(box.height / scale))
   const data = new Uint8ClampedArray(width * height * 4)
-  if (!pixels) return { width, height, data }
-  const at = (x: number, y: number) => ((box.y - area.y + Math.floor(y * scale)) * area.width + box.x - area.x + Math.floor(x * scale)) * 4
+  if (!pixels || area.width <= 0 || area.height <= 0) return { width, height, data }
+  const clampX = (x: number) => Math.min(area.width - 1, Math.max(0, box.x - area.x + Math.floor(x * scale)))
+  const clampY = (y: number) => Math.min(area.height - 1, Math.max(0, box.y - area.y + Math.floor(y * scale)))
+  const at = (x: number, y: number) => (clampY(y) * area.width + clampX(x)) * 4
+  const inBounds = box.x >= area.x && box.y >= area.y && box.x + width <= area.x + area.width && box.y + height <= area.y + area.height
   for (let y = 0; y < height; y += 1) {
-    if (scale === 1) {
-      data.set(pixels.subarray(at(0, y), at(width, y)), y * width * 4)
+    if (scale === 1 && inBounds) {
+      const start = ((box.y - area.y + y) * area.width + (box.x - area.x)) * 4
+      data.set(pixels.subarray(start, start + width * 4), y * width * 4)
       continue
     }
     for (let x = 0; x < width; x += 1) {

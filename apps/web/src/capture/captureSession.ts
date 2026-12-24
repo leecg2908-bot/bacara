@@ -499,16 +499,19 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
   /** 내 기록을 화면의 순서로 고친다. 화면으로 알 수 없는 페어는 내 값을 남긴다. */
   function correctRounds(mine: Share, winners: readonly Winner[]): Round[] {
     const own = rounds()
-    const { columns } = mine.profile
+    const { columns, pairMarks } = mine.profile
     const places = roundCells(winners, columns)
+    const keyOf = (place: { col: number; row: number }) => `${place.col}:${place.row}`
+    const shared = new Set(places.flatMap((place, index) => (place && winners[index] === 'tie' ? [keyOf(place)] : [])))
     // 가운데 판이 빠졌거나 더 있으면 그 뒤의 판이 밀려서, 승패가 같아도 서로 다른 판이다.
     const isShifted = winners.length !== own.length && !continues(winners, own)
     return screenRounds(winners, mine.shown, columns).map((seen, index) => {
       const round = own[index]
       if (!round) return newRound(seen, 'confirmed')
-      const hasPairs = isShifted && seen.winner !== 'tie' && places[index] !== null
+      const place = places[index]
+      const hasPairs = isShifted && pairMarks !== null && seen.winner !== 'tie' && place != null && !shared.has(keyOf(place))
       const isSame = round.winner === seen.winner && (!hasPairs || (round.playerPair === seen.playerPair && round.bankerPair === seen.bankerPair))
-      return isSame ? round : { ...round, ...seen, source: 'confirmed' }
+      return isSame ? round : { ...round, winner: seen.winner, ...(hasPairs && { playerPair: seen.playerPair, bankerPair: seen.bankerPair }), source: 'confirmed' }
     })
   }
 
@@ -680,6 +683,8 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     async resolveHold(choice) {
       const mine = share
       if (!mine || stateNow() !== 'hold') return { reason: 'ended' }
+      if (!device.getSnapshot().isWriter) return { reason: 'not-writer' }
+      if (mine.switching || recorder.getSnapshot().status === 'loading') return { reason: 'loading' }
       if (choice.type === 'new-shoe') {
         const own = rounds()
         const { reconciler, matched } = mine

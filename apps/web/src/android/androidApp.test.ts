@@ -96,6 +96,26 @@ describe('안드로이드 화면 공유', () => {
     expect(events.onEnd).toHaveBeenCalledExactlyOnceWith(reason)
   })
 
+  it('멈춘 직후 늦게 온 종료 알림이 없어진 세션을 부르지 않고, 시작 응답 전에 온 종료 알림은 놓치지 않는다', async () => {
+    const { app, tell, events } = await setup()
+    const first = await app.openScreen(events)
+    first.stop()
+    tell('ended', { reason: 'user' })
+    expect(events.onEnd).not.toHaveBeenCalled()
+
+    let resolveStart: (value: { id: number }) => void = () => {}
+    const delayed = await setup({
+      start: new Promise<{ id: number }>((resolve) => {
+        resolveStart = resolve
+      }),
+    })
+    const opening = delayed.app.openScreen(delayed.events)
+    delayed.tell('ended', { reason: 'locked' })
+    resolveStart({ id: 9 })
+    await opening
+    expect(delayed.events.onEnd).toHaveBeenCalledExactlyOnceWith('locked')
+  })
+
   it('동의하지 않으면 브라우저와 같은 오류로, 시작하지 못하면 그 오류로 거절한다', async () => {
     const { app, events } = await setup({ start: refusal('cancelled') })
     await expect(app.openScreen(events)).rejects.toMatchObject({ name: 'NotAllowedError' })

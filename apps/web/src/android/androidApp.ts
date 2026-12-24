@@ -38,13 +38,13 @@ export async function createAndroidApp(bridge: NativeBridge, settings: SettingsS
   const status = (await call('status')) as Status
   const isFloating = createValue(status.isFloating)
   const canOverlay = createValue(status.canOverlay)
-  let endScreen: (reason: FrameEndReason) => void = () => {}
+  let endScreen: ((reason: FrameEndReason) => void) | null = null
 
   bridge.addListener('Screen', 'surface', (next) => {
     canOverlay.set(next.canOverlay)
     isFloating.set(next.isFloating)
   })
-  bridge.addListener('Screen', 'ended', ({ reason }) => endScreen(reason))
+  bridge.addListener('Screen', 'ended', ({ reason }) => endScreen?.(reason))
 
   return {
     name: status.name,
@@ -68,24 +68,36 @@ export async function createAndroidApp(bridge: NativeBridge, settings: SettingsS
 
     async openScreen(events) {
       const words = dictionaries[settings.getSnapshot().locale].android.notification
+      // 시작 응답이 오기 전에 끊김 알림이 먼저 도착해도 놓치지 않고, 이전 캡처가 늦게 보낸 알림과 섞이지 않게 한다.
+      let earlyEnd: FrameEndReason | null = null
+      const pendingEnd = (reason: FrameEndReason) => void (earlyEnd = reason)
+      endScreen = pendingEnd
       let id: number
       try {
         id = ((await call('start', words)) as { id: number }).id
       } catch (error) {
+        if (endScreen === pendingEnd) endScreen = null
         // 화면을 고르지 않은 것은 브라우저와 같은 오류로 알린다.
         throw codeOf(error) === 'cancelled' ? new DOMException('cancelled', 'NotAllowedError') : error
       }
+      let onEnd: ((reason: FrameEndReason) => void) | null = null
       // 번호를 함께 보내, 그사이에 새로 시작한 캡처를 끝내지 않는다.
-      const release = () => void call('stop', { id })
+      const release = () => {
+        if (onEnd && endScreen === onEnd) endScreen = null
+        void call('stop', { id })
+      }
       try {
         const canvas = document.createElement('canvas')
         const preview = canvas.captureStream()
         const { reader, send, end } = connectWorker(events, { preview, release })
-        endScreen = end
+        onEnd = end
+        if (endScreen === pendingEnd) endScreen = end
         const target = canvas.transferControlToOffscreen()
         send({ type: 'native', preview: target }, [target])
+        if (earlyEnd) end(earlyEnd)
         return reader
       } catch (error) {
+        if (endScreen === pendingEnd) endScreen = null
         release()
         throw error
       }

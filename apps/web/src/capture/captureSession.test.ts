@@ -960,11 +960,14 @@ describe('확인 요청', () => {
   it('판이 밀렸어도 화면에서 알 수 없는 타이의 페어는 내 값을 남긴다', async () => {
     const { track, show, session, record, rounds, capture, recorder } = await setup()
     await track('BTPPBB')
+    recorder.dispatch({ type: 'edit', roundId: rounds()[0]!.id, patch: { bankerPair: true } })
     recorder.dispatch({ type: 'edit', roundId: rounds()[1]!.id, patch: { playerPair: true } })
     recorder.dispatch({ type: 'remove', roundId: rounds()[3]!.id })
     show('BTPPBB', 7)
     expect(await capture.resolveHold({ type: 'use-screen', winners: session().candidates[0]! })).toBeNull()
     expect(record()).toBe('BTPPBB')
+    // 타이와 같은 칸을 쓰는 앞 판도 화면만으로는 어느 판의 페어인지 알 수 없으므로 내 값을 지킨다.
+    expect(rounds()[0]).toMatchObject({ winner: 'banker', bankerPair: true })
     expect(rounds()[1]).toMatchObject({ winner: 'tie', playerPair: true })
   })
 

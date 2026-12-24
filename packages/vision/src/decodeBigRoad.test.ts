@@ -71,6 +71,15 @@ describe('되돌릴 수 없는 화면', () => {
     const floating = [...draw(winnersOf('BBP')), { col: 5, row: 3, winner: 'player' as const }]
     expect(decodeBigRoad(floating, { columns: COLUMNS, mainCount: 4 })).toEqual({ ok: false, reason: 'unreadable' })
   })
+
+  it('같은 색 칸이 가득 찬 잘못된 영역에서도 멈추지 않고 바로 거절한다', () => {
+    const dense = Array.from({ length: 30 * 6 }, (_, index) => ({
+      col: Math.floor(index / 6),
+      row: index % 6,
+      winner: (Math.floor(index / 6) % 2 === 0 || index % 6 === 5 ? 'banker' : 'player') as MainWinner,
+    }))
+    expect(decodeBigRoad(dense, { columns: COLUMNS, mainCount: dense.length })).toEqual({ ok: false, reason: 'unreadable' })
+  })
 })
 
 it('샘플 영상의 정답을 그린 대로는 정답으로 되돌아온다', () => {

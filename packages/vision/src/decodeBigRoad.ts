@@ -14,6 +14,8 @@ export type DecodeResult =
   | { ok: false; reason: 'scrolled' | 'unreadable' }
 
 const keyOf = (col: number, row: number) => `${col}:${row}`
+const MAX_STEPS = 5000
+const MAX_SEQUENCES = 32
 
 /**
  * 그림에 맞는 순서를 모두 구한다. 긴 줄이 꺾이면 서로 다른 순서가 같은 그림이 될 수 있다.
@@ -28,11 +30,19 @@ export function decodeBigRoad(marks: readonly BigRoadMark[], { columns, mainCoun
   const board = new Map(marks.map((mark) => [keyOf(mark.col, mark.row), mark.winner]))
   const used = new Set<string>()
   const sequences: MainWinner[][] = []
+  let steps = 0
+  let overflowed = false
 
   /** from 열부터 winner의 줄을 놓을 수 있는 모든 길이로 놓아 본다. */
   const search = (from: number, winner: MainWinner, sequence: MainWinner[]): void => {
+    if (overflowed) return
     if (used.size === board.size) {
       sequences.push([...sequence])
+      if (sequences.length > MAX_SEQUENCES) overflowed = true
+      return
+    }
+    if (++steps > MAX_STEPS) {
+      overflowed = true
       return
     }
     let start = from
@@ -64,5 +74,5 @@ export function decodeBigRoad(marks: readonly BigRoadMark[], { columns, mainCoun
 
   const first = board.get(keyOf(0, 0))
   if (first) search(0, first, [])
-  return sequences.length > 0 ? { ok: true, sequences } : { ok: false, reason: 'unreadable' }
+  return !overflowed && sequences.length > 0 ? { ok: true, sequences } : { ok: false, reason: 'unreadable' }
 }
