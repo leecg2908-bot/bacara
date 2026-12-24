@@ -43,6 +43,7 @@ describe('위치 맞추기 안내', () => {
 
   it.each([
     ['unreadable', '집계를 읽지 못했어요'],
+    ['too-small', '라이브 창을 키우거나'],
     ['scrolled', '왼쪽 열이 이미 밀려나서'],
     ['too-many-ties', '타이가 나온 자리를 정할 수 없어요'],
     ['no-match', '읽은 결과가 서로 맞지 않아요'],

@@ -61,7 +61,8 @@ export function BoardReview() {
   // 어느 칸인지 몰라도 화면 전체의 값이 낮으면 가려진 것으로 본다.
   const isCovered = covered.length > 0 || (hasNoUnsure && board.minConfidence < MIN_CONFIDENCE)
   // 읽은 값이 맞지 않는 이유와 할 일은 옆 칸이 알린다.
-  const isClear = hasNoUnsure && !isCovered && problem !== 'no-match' && problem !== 'unreadable'
+  const isMisread = problem === 'unreadable' || problem === 'no-match' || problem === 'too-small'
+  const isClear = hasNoUnsure && !isCovered && !isMisread
   const focusCell = (place: Place) => grid.current?.querySelectorAll('button')[indexOf(place)]?.focus()
 
   const move = (event: KeyboardEvent) => {

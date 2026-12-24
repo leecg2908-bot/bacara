@@ -78,6 +78,11 @@ export const demo: Demo = {
         <RegionEditor />
       </Parts>
     ),
+    tooSmall: () => (
+      <Parts key="tooSmall" change={({ region }) => ({ region: { ...region, width: region.width * 0.4, height: region.height * 0.4 }, candidates: [], problem: 'too-small' })}>
+        {both}
+      </Parts>
+    ),
     searching: () => <Parts key="searching" change={() => ({ region: undefined, board: undefined, candidates: [] })}><RegionEditor /></Parts>,
     review: () => <Parts key="review"><BoardReview /></Parts>,
     reviewUnsure: () => <Parts key="reviewUnsure" change={hardToRead}><BoardReview /></Parts>,

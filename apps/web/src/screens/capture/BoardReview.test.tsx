@@ -266,6 +266,7 @@ describe('잘 읽히지 않은 칸', () => {
   it.each([
     ['no-match', false],
     ['unreadable', false],
+    ['too-small', false],
     // 칸은 제대로 읽었지만 순서만 정하지 못한 경우다.
     ['too-many-ties', true],
     ['scrolled', true],

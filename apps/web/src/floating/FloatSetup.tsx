@@ -27,7 +27,7 @@ export function FloatSetup() {
   const isWaiting = !sourceSize || (isCovered && !region)
 
   // 읽었지만 순서를 알 수 없는 화면은 다시 찾아도 같다. 결과 확인에서는 칸을 고칠 수 있는 이유로 자리를 바꾸지 않는다.
-  const isUnread = isPlacing ? !winners && problem !== 'scrolled' && problem !== 'too-many-ties' : problem === 'unreadable'
+  const isUnread = isPlacing ? !winners && problem !== 'scrolled' && problem !== 'too-many-ties' : problem === 'unreadable' || problem === 'too-small'
   const failures = useSearch(isUnread && region !== undefined && !isWaiting && !isBlack && !isHandPlaced)
 
   const isPlaced = isPlacing && winners !== undefined && !isCovered && !isBlack
@@ -37,8 +37,8 @@ export function FloatSetup() {
 
   if (isBlack) return <Note text={t.capture.unsupported.black} />
   if (isWaiting) return <Note text={words.waiting} />
-  // 처음 한 번은 세션이 찾았으므로 여기서 한 번 더 못 찾으면 두 번째다. 찾았지만 잘못 읽힌 칸이 있으면 창을 옮겨도 같다.
-  if (region && (isCovered || (failures > 0 && problem !== 'no-match'))) return <Note text={words.hidden} action={<MoveButton />} />
+  // 처음 한 번은 세션이 찾았으므로 여기서 한 번 더 못 찾으면 두 번째다. 찾았지만 작거나 잘못 읽힌 칸이 있으면 창을 옮겨도 같다.
+  if (region && (isCovered || (failures > 0 && problem !== 'no-match' && problem !== 'too-small'))) return <Note text={words.hidden} action={<MoveButton />} />
   if (problem && (isHandPlaced || !isUnread || failures > 0)) return <Note text={words.problem[problem]} action={<OpenApp />} />
   if (isPlacing || !winners || !board) return <Note text={t.capture.place.searching} />
   if (relation === 'differs') return <Note text={words.differs} action={<OpenApp />} />

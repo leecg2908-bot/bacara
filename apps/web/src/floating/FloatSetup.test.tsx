@@ -140,6 +140,15 @@ describe('로드 판 찾기', () => {
     expect(locate).toHaveBeenCalledTimes(2)
   })
 
+  it.each(['calibrating', 'syncing'] as const)('%s: 찾은 로드 판이 작아서 읽지 못하면, 다시 찾으면서 창을 옮기라는 말 대신 작다고 알린다', async (state) => {
+    const { locate, pass } = show({ ...NOT_READ, state, problem: 'too-small' })
+    await pass(3100)
+    expect(screen.getByText('로드 판이 작아서 읽지 못했어요. 위치를 다시 맞춰 주세요')).toBeTruthy()
+    expect(button('앱에서 확인')).toBeTruthy()
+    await pass(3000)
+    expect(locate).toHaveBeenCalledTimes(2)
+  })
+
   it('읽히면 스스로 결과 확인으로 넘어간다. 가려져 있으면 넘어가지 않는다', () => {
     const { confirmRegion, patch } = show({ ...read('BPTB'), isCovered: true })
     expect(confirmRegion).not.toHaveBeenCalled()

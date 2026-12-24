@@ -267,7 +267,7 @@ describe('선택', () => {
 
   it('화면을 읽지 못하면 비교하지 않고 위치만 다시 맞출 수 있다', async () => {
     const { user, session } = open({ holdReason: 'low-confidence' })
-    expect(panel().getByText(/라이브 창이 가려졌거나/)).toBeTruthy()
+    expect(panel().getByText(/라이브 창이 가려지거나 작아지지 않았는지/)).toBeTruthy()
     expect(strips()).toEqual([])
     expect(buttons()).toEqual(['닫기', '위치 다시 맞추기'])
     await user.click(button('위치 다시 맞추기')!)

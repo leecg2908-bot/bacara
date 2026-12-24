@@ -86,6 +86,8 @@ const KEPT_MS = 5000
 const SAME_PLACE = 0.5
 /** 이보다 판이 적으면 다른 테이블의 기록과 우연히 이어질 수 있다. */
 const ENOUGH_ROUNDS = 5
+/** 로드 판이 기준 크기의 이만큼보다 작게 보이면 위치가 맞아도 숫자와 작은 표시를 읽지 못한다. */
+const LEAST_SCALE = 0.6
 /** 읽어 보는 사이에 새 판이 나와도 같은 결과가 이어질 만큼 */
 const TRIAL_FRAMES = 2 * STABLE_FRAMES + 1
 
@@ -182,7 +184,11 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
 
   function showBoard(mine: Share, board: BoardSnapshot) {
     mine.shown = mine.stable
-    patch({ board, minConfidence: board.minConfidence, problem: undefined, relation: undefined, ...connectScreen(board, rounds(), mine.profile) })
+    const { region, size, profile } = mine
+    const { problem, ...found } = connectScreen(board, rounds(), profile)
+    const isMisread = problem === 'unreadable' || problem === 'no-match'
+    const isSmall = region !== null && size !== null && region.width * size.width < profile.panelSize.width * LEAST_SCALE
+    patch({ board, minConfidence: board.minConfidence, relation: undefined, ...found, problem: isMisread && isSmall ? 'too-small' : problem })
   }
 
   /** 화면을 돌린 직후에는 로드 판이 아직 없을 수 있어 찾을 때까지 되풀이한다. 크기가 또 바뀌면 기다리지 않고 찾는다. */

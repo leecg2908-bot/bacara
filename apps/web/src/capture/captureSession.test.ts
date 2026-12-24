@@ -495,6 +495,21 @@ describe('결과 확인', () => {
     expect(session().problem).toBeUndefined()
   })
 
+  it('작은 창의 로드 판을 읽지 못하면 위치가 아니라 크기 때문이라고 알린다', async () => {
+    const { share, show, session, screen } = await setup()
+    // 로드 판이 기준 크기의 절반으로 보이는 창. 위치를 다시 맞춰도 숫자를 읽을 수 없다.
+    screen.size = { width: 768, height: 432 }
+    await share('BPPB')
+    expect(session().problem).toBeUndefined()
+    show({ ...boardOf('BPPB'), counts: null })
+    expect(session()).toMatchObject({ candidates: [], problem: 'too-small' })
+    // 순서를 알 수 없는 것은 창을 키워도 같다.
+    show('BTTTPTTTBTPTB')
+    expect(session().problem).toBe('too-many-ties')
+    show('BPPBP')
+    expect(session().problem).toBeUndefined()
+  })
+
   it('고친 칸은 다음 장면에도 남고 그 판의 입력 방식은 확인됨이다', async () => {
     const { capture, share, show, session, rounds } = await setup()
     await share('BPPB')

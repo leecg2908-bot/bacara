@@ -26,6 +26,7 @@ export const floating = defineMessages({
       unsure: '잘 읽히지 않은 칸이 있어요',
       problem: {
         unreadable: '집계를 읽지 못했어요. 위치를 다시 맞춰 주세요',
+        'too-small': '로드 판이 작아서 읽지 못했어요. 위치를 다시 맞춰 주세요',
         scrolled: '처음부터의 순서를 알 수 없어요. 다음 슈부터 연결해 주세요',
         'too-many-ties': '타이가 나온 자리를 알 수 없어요. 다음 슈부터 연결해 주세요',
         'no-match': '읽은 결과가 서로 맞지 않아요',
@@ -57,6 +58,7 @@ export const floating = defineMessages({
       unsure: 'Some cells were hard to read',
       problem: {
         unreadable: 'The counts could not be read. Please line up again',
+        'too-small': 'The roads are too small to read. Please line up again',
         scrolled: 'The full order is unknown. Please connect from the next shoe',
         'too-many-ties': 'It is not clear where the ties came. Please connect from the next shoe',
         'no-match': 'The results do not fit together',
@@ -88,6 +90,7 @@ export const floating = defineMessages({
       unsure: '有未能清楚读取的格子',
       problem: {
         unreadable: '无法读取统计，请重新对准位置',
+        'too-small': '路单太小，无法读取，请重新对准位置',
         scrolled: '无法得知完整顺序，请从下一靴开始连接',
         'too-many-ties': '无法确定和局出现的位置，请从下一靴开始连接',
         'no-match': '读取的结果互相不符',

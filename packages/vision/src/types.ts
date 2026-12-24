@@ -113,9 +113,10 @@ export type HoldReason = 'mismatch' | 'ambiguous' | 'gap-too-large' | 'low-confi
 export type LostReason = FrameEndReason | 'profile-off' | 'not-writer'
 /**
  * 화면에서 판 순서를 정하지 못한 이유. unreadable: 집계를 읽지 못함. scrolled: 왼쪽 열이 이미 밀려남.
- * too-many-ties: 타이가 나온 자리가 너무 여러 가지. no-match: 잘못 읽은 칸이 있어 맞는 순서가 없음
+ * too-many-ties: 타이가 나온 자리가 너무 여러 가지. no-match: 잘못 읽은 칸이 있어 맞는 순서가 없음.
+ * too-small: 로드 판이 작아서 읽지 못함. 위치를 다시 맞춰도 읽히지 않는다.
  */
-export type ReadProblem = 'unreadable' | 'scrolled' | 'too-many-ties' | 'no-match'
+export type ReadProblem = 'unreadable' | 'scrolled' | 'too-many-ties' | 'no-match' | 'too-small'
 
 /** 03-user-flow.md 5장 */
 export type CaptureState = 'idle' | 'calibrating' | 'syncing' | 'tracking' | 'hold' | 'lost'
