@@ -24,6 +24,16 @@ test('인터넷이 없어도 기록하고, 새로고침해도 기록이 남는�
   await expect(page.getByText('검토 전 초안').first()).toBeVisible()
 })
 
+test('홈 화면에 설치할 수 있다', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+  const devtools = await page.context().newCDPSession(page)
+  const { url, errors } = await devtools.send('Page.getAppManifest')
+  expect(new URL(url).pathname).toBe('/manifest.webmanifest')
+  expect(errors).toEqual([])
+  expect((await devtools.send('Page.getInstallabilityErrors')).installabilityErrors.map(({ errorId }) => errorId).filter((id) => id !== 'in-incognito')).toEqual([])
+})
+
 test('API 요청은 서비스 워커가 저장하지 않는다', async ({ page }) => {
   await page.goto('/')
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))

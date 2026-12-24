@@ -16,6 +16,21 @@ it('서버가 그 파일로 답하지 않는 것은 목록에 넣지 않는다. 
   expect(['.DS_Store', 'assets/.DS_Store', '404.html', 'help/index.html'].filter(isPrecached)).toEqual([])
 })
 
+it('설치 정보가 가리키는 아이콘이 모두 있고, 적은 크기와 같다', () => {
+  const at = (path: string) => join(import.meta.dirname, 'public', path)
+  const page = readFileSync(join(import.meta.dirname, 'index.html'), 'utf8')
+  expect(page).toContain('<link rel="manifest" href="/manifest.webmanifest" />')
+  const manifest = JSON.parse(readFileSync(at('manifest.webmanifest'), 'utf8')) as { theme_color: string; icons: { src: string; sizes: string; purpose: string }[] }
+  expect(page).toContain(`<meta name="theme-color" content="${manifest.theme_color}" />`)
+  // 크롬은 192와 512가 모두 있어야 설치를 권한다.
+  expect(manifest.icons.map(({ sizes, purpose }) => `${sizes} ${purpose}`)).toEqual(['192x192 any', '512x512 any', '512x512 maskable'])
+  for (const { src, sizes } of [...manifest.icons, { src: '/icons/apple-touch-icon.png', sizes: '180x180' }]) {
+    const png = readFileSync(at(src))
+    expect(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, src).toBe(sizes)
+  }
+  expect(['manifest.webmanifest', 'icons/icon-192.png', 'icons/icon.svg'].filter(isPrecached)).toHaveLength(3)
+})
+
 it('보안 헤더만 바꾼 배포도 새 버전으로 만든다', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'service-worker-'))
   const build = async (headers: string) => {

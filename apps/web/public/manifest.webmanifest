@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "바카라 스코어보드",
+  "short_name": "스코어보드",
+  "description": "바카라 결과를 기록하고 구슬판, 대로, 중국점을 그리는 기록 도구입니다. 다음 결과를 예측하지 않습니다.",
+  "lang": "ko",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0E1413",
+  "theme_color": "#0E1413",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
