@@ -5,6 +5,8 @@ import type { Round, RoundSource, Shoe, Winner } from './types.ts'
 export const MAX_TITLE_LENGTH = 60
 /** migrations의 length(rounds_json) 제한과 같다. */
 export const MAX_ROUNDS_JSON_LENGTH = 65536
+/** 백업 파일 하나의 슈 수 상한. rounds_json의 65,536자 상한처럼, 깨졌거나 악의적인 파일이 메모리와 시간을 다 쓰기 전에 거절한다. */
+export const MAX_SHOES = 10_000
 /** 9999-12-31T23:59:59.999Z. 이 안에서는 ISO 8601 연도가 네 자리다. */
 const MAX_TIME = 253402300799999
 
@@ -42,6 +44,7 @@ export type FormatErrorCode =
   | 'unknown-version'
   | 'invalid-value'
   | 'too-many-rounds'
+  | 'too-many-shoes'
   | 'duplicate-id'
 
 /** 사용자의 데이터 내용은 담지 않는다. field는 정해진 키 이름, index는 배열 위치다. */
@@ -88,8 +91,11 @@ const isTime = (value: unknown): value is number => isCount(value, MAX_TIME)
 const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
 const isFutureVersion = (value: unknown): boolean => typeof value === 'number' && Number.isSafeInteger(value) && value > 1
 
+// 제어 문자(Cc)와 양방향 제어 문자는 제목 표시를 깨뜨리거나 뒤집는다. 이미 내보낸 백업과 호환되게 거절하지 않고 지운다.
+const TITLE_CONTROL = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu
+
 export function cleanTitle(title: string): string {
-  return [...title.replaceAll('\u0000', '').trim()].slice(0, MAX_TITLE_LENGTH).join('').trimEnd()
+  return [...title.replaceAll(TITLE_CONTROL, '').trim()].slice(0, MAX_TITLE_LENGTH).join('').trimEnd()
 }
 
 // SQLite의 length()는 코드 포인트를 세고 NUL에서 멈추므로 NUL을 거절한다.
@@ -208,7 +214,7 @@ function decodeShoe(input: unknown, optional: readonly string[]): FormatResult<S
     ok: true,
     value: {
       id: id.toLowerCase(),
-      title,
+      title: cleanTitle(title),
       status,
       rounds: rounds.value,
       startedAt,
@@ -247,6 +253,7 @@ export function decodeShoeExport(input: unknown): FormatResult<Shoe[]> {
   if (shape) return fail(shape)
   if (input.v !== 1) return fail('invalid-value', 'v')
   if (!Array.isArray(input.shoes)) return fail('invalid-value', 'shoes')
+  if (input.shoes.length > MAX_SHOES) return fail('too-many-shoes')
 
   const shoes: Shoe[] = []
   const ids = new Set<string>()

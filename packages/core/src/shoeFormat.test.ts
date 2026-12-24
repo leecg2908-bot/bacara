@@ -4,6 +4,7 @@ import {
   decodeShoeExport,
   decodeSyncShoe,
   encodeRounds,
+  MAX_SHOES,
   parseRoundsJson,
   parseShoeExport,
   shoesToCsv,
@@ -245,6 +246,27 @@ describe('JSON 내보내기', () => {
       expect(decodeShoeExport(bad)).toMatchObject({ ok: false, error: { code: 'invalid-value' } })
     }
     expect(decodeShoeExport(withShoe({ schemaVersion: 0 }))).toMatchObject({ ok: false, error: { code: 'invalid-value', field: 'schemaVersion' } })
+  })
+
+  test(`슈 ${MAX_SHOES}개까지 받고 그보다 많으면 거절한다`, () => {
+    const shoeAt = (n: number) => ({
+      ...exported.shoes[0],
+      id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+      rounds: { v: 1, rounds: [] },
+    })
+    const most = Array.from({ length: MAX_SHOES }, (_, n) => shoeAt(n))
+    expect(decodeShoeExport({ ...exported, shoes: most }).ok).toBe(true)
+    expect(decodeShoeExport({ ...exported, shoes: [...most, shoeAt(MAX_SHOES)] })).toEqual({
+      ok: false,
+      error: { code: 'too-many-shoes' },
+    })
+  })
+
+  test('제어 문자와 양방향 제어 문자가 든 제목은 지우고 받는다', () => {
+    const cleaned = decodeShoeExport(withShoe({ title: ' 저녁\u202E 슈\n' }))
+    expect(cleaned.ok && cleaned.value[0]?.title).toBe('저녁 슈')
+    const isolate = decodeShoeExport(withShoe({ title: '\u2066저녁\u2069' }))
+    expect(isolate.ok && isolate.value[0]?.title).toBe('저녁')
   })
 
   test('대문자 UUID도 소문자로 통일해 같은 ID 중복을 막는다', () => {
