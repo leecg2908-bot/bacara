@@ -38,13 +38,22 @@ export async function createAndroidApp(bridge: NativeBridge, settings: SettingsS
   const status = (await call('status')) as Status
   const isFloating = createValue(status.isFloating)
   const canOverlay = createValue(status.canOverlay)
-  let endScreen: ((reason: FrameEndReason) => void) | null = null
+  type OnEnd = (reason: FrameEndReason) => void
+  /** 지금 쓰는 캡처의 끝을 받는다. 화면을 다시 고르는 동안에도 앞 캡처는 살아 있다. */
+  let endScreen: OnEnd | null = null
+  /** 시작 응답을 기다리는 캡처의 끝을 받는다. */
+  let endPending: OnEnd | null = null
 
   bridge.addListener('Screen', 'surface', (next) => {
     canOverlay.set(next.canOverlay)
     isFloating.set(next.isFloating)
   })
-  bridge.addListener('Screen', 'ended', ({ reason }) => endScreen?.(reason))
+  bridge.addListener('Screen', 'ended', ({ reason }) => {
+    // 앱은 새 캡처로 바뀐 앞 캡처의 끝을 알리지 않는다. 앞 캡처가 살아 있을 때 온 알림은 그 캡처의 것이다.
+    const end = endScreen ?? endPending
+    endScreen = null
+    end?.(reason)
+  })
 
   return {
     name: status.name,
@@ -68,22 +77,25 @@ export async function createAndroidApp(bridge: NativeBridge, settings: SettingsS
 
     async openScreen(events) {
       const words = dictionaries[settings.getSnapshot().locale].android.notification
-      // 시작 응답이 오기 전에 끊김 알림이 먼저 도착해도 놓치지 않고, 이전 캡처가 늦게 보낸 알림과 섞이지 않게 한다.
+      // 시작 응답이 오기 전에 끊김 알림이 먼저 도착해도 놓치지 않는다.
       let earlyEnd: FrameEndReason | null = null
       const pendingEnd = (reason: FrameEndReason) => void (earlyEnd = reason)
-      endScreen = pendingEnd
+      endPending = pendingEnd
       let id: number
       try {
         id = ((await call('start', words)) as { id: number }).id
+        endScreen = pendingEnd
       } catch (error) {
-        if (endScreen === pendingEnd) endScreen = null
         // 화면을 고르지 않은 것은 브라우저와 같은 오류로 알린다.
         throw codeOf(error) === 'cancelled' ? new DOMException('cancelled', 'NotAllowedError') : error
+      } finally {
+        if (endPending === pendingEnd) endPending = null
       }
-      let onEnd: ((reason: FrameEndReason) => void) | null = null
+      let onEnd: OnEnd | null = null
       // 번호를 함께 보내, 그사이에 새로 시작한 캡처를 끝내지 않는다.
       const release = () => {
-        if (onEnd && endScreen === onEnd) endScreen = null
+        // 앱은 멈춰 달라는 캡처의 끝도 알린다. 다음 캡처의 끝으로 받지 않게 버린다.
+        if (onEnd && endScreen === onEnd) endScreen = () => {}
         void call('stop', { id })
       }
       try {
