@@ -64,7 +64,7 @@ fixtures/            시험용 정답 데이터
 
 카드, 베팅, 딜러, 칩, 관객, 오디오, 확률 실험실, 리더보드, `App.tsx`, `styles.css`는 가져오지 않는다.
 
-**반드시 교체할 값 [확인]:** `wrangler.jsonc`의 D1 ID 2개와 `scripts/release-config.mjs`의 Cloudflare 계정 ID, 프로젝트명, D1 ID는 원저작자의 것이다. 그대로 두면 배포가 실패하거나 잘못된 대상을 가리킨다.
+**반드시 교체할 값 [확인]:** `wrangler.jsonc`의 D1 ID 2개는 0으로 채운 가짜 값이다. 배포 전에 `wrangler d1 create`로 만든 실제 ID로 바꾸고, 배포할 계정의 ID는 저장소에 적지 않고 `CLOUDFLARE_ACCOUNT_ID` 환경 변수로 준다. 그대로 두면 배포 점검(`npm run release:check`)이 막는다.
 
 MIT 라이선스 원문과 저작권 표시는 저장소와 앱의 오픈소스 고지에 유지한다.
 

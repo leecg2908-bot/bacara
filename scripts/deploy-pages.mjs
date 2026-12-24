@@ -11,7 +11,10 @@ import { assertReady, localProblems, PRODUCTION_BRANCH, readState, remoteProblem
 import { LOGIN_WALL, smoke } from './release-smoke.mjs'
 
 function runNpm(script) {
-  const { status } = spawnSync('npm', ['run', '--silent', script], { cwd: root, stdio: 'inherit' })
+  // 개발 셸에 남은 VITE_ENABLE_CAPTURE가 배포 번들에 자동 인식을 구워 넣지 않게 빼고 실행한다.
+  const env = { ...process.env }
+  delete env.VITE_ENABLE_CAPTURE
+  const { status } = spawnSync('npm', ['run', '--silent', script], { cwd: root, stdio: 'inherit', env })
   if (status !== 0) throw new Error(`npm run ${script}에 실패했습니다.`)
 }
 

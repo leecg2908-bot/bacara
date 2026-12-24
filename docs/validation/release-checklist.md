@@ -13,7 +13,7 @@
 | 누적 3,000판 자동 기록 오류 0건 | **1차 선출시에서 제외.** 자동 인식을 켜고 출시하기 전에 충족해야 함 | 2차 출시 전 H-08. 절차는 [recognition-3000.md](recognition-3000.md) |
 | Cloudflare 계정과 D1 2개 | **계정 생성 대기.** `wrangler.jsonc`에 가짜 ID가 있음 | H-05. `wrangler d1 create` 실행 후 ID 반영 |
 | 로그인 메일 서비스 | **발송기 구현 완료(Resend).** `functions/api/v1/_lib/email.ts`와 `EMAIL_SECRET = 'RESEND_API_KEY'` 연동 완료. 실제 배포 환경 시크릿(`RESEND_API_KEY`, `EMAIL_FROM`) 등록만 남음 | H-05. Pages 환경에 `RESEND_API_KEY`, `EMAIL_FROM` 등록 |
-| 미리보기 배포와 동작 확인 | **도구 준비 완료 (`release:smoke -- --verify-ip-limit`).** 실제 Cloudflare 계정 연결 후 실행 | 위 두 가지가 끝난 뒤 |
+| 미리보기 배포와 동작 확인 | **도구 준비 완료 (`release:smoke -- <주소> --verify-ip-limit`).** 실제 Cloudflare 계정 연결 후 실행 | 위 두 가지가 끝난 뒤 |
 | 서비스명, 도메인, 출시 국가 | **서비스명·도메인·출시 국가 미정.** 안드로이드 `applicationId`는 정식 기본값(`io.github.leecg2908.bacara`, `-PapplicationId`로 변경 가능)으로 교체 완료 | H-07. 스토어 등록 전 최종 도메인/ID 확정 |
 | 안드로이드 실제 기기 확인 | **안 됨.** 에뮬레이터로만 확인함 (물리 기기 미연결로 미확인 유지) | H-04. 절차는 [android-devices.md](android-devices.md) |
 | 안드로이드 앱 서명 및 R8 | **설정 완료.** R8 코드/리소스 축소(`minifyEnabled`, `shrinkResources`)와 환경변수 기반 `signingConfigs.release` 적용, CI `android:check`에서 릴리스 빌드까지 상시 검증. 실제 키스토어 파일만 저장소 밖에서 주입 | 배포 시 `ANDROID_KEYSTORE_*` 환경변수 주입 |

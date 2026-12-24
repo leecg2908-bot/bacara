@@ -1,4 +1,5 @@
-// 배포한 주소가 제대로 동작하는지 확인한다. 데이터를 만들지 않는다. 사용법: node scripts/release-smoke.mjs <주소>
+// 배포한 주소가 제대로 동작하는지 확인한다. 기본 검사는 데이터를 만들지 않는다. 사용법: node scripts/release-smoke.mjs <주소>
+// 단, --verify-ip-limit는 rate_limits 행을 만들고 실행한 IP의 verify 한도(15분에 30회)를 소진하므로, 직후 15분은 그 IP의 로그인 검증이 막힐 수 있다.
 // Cloudflare Access로 막은 주소는 서비스 토큰을 아래 두 환경 변수에 넣어야 확인할 수 있다. 이름은 wrangler와 같다.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,7 +8,14 @@ import { setTimeout as wait } from 'node:timers/promises'
 /** 배포가 잘못됐다는 뜻이 아니라서 다른 문제와 구별한다. */
 export const LOGIN_WALL = 'Cloudflare Access의 로그인 화면에 막혀 확인하지 못했습니다. CLOUDFLARE_ACCESS_CLIENT_ID와 CLOUDFLARE_ACCESS_CLIENT_SECRET 환경 변수에 서비스 토큰을 넣고 npm run release:smoke -- <주소>로 다시 확인하세요.'
 
-const policy = readFileSync(join(import.meta.dirname, '../apps/web/public/_headers'), 'utf8').match(/Content-Security-Policy: (.+)/)[1]
+/** 배포 응답이 저장소의 _headers와 같은 값을 줘야 하는 보안 헤더 */
+const SECURITY_HEADERS = ['Content-Security-Policy', 'Strict-Transport-Security', 'X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Permissions-Policy']
+const headersFile = readFileSync(join(import.meta.dirname, '../apps/web/public/_headers'), 'utf8')
+const securityHeaders = SECURITY_HEADERS.map((name) => {
+  const value = headersFile.match(new RegExp(`^\\s*${name}: (.+)$`, 'm'))?.[1]
+  if (!value) throw new Error(`_headers에 ${name}이 없습니다.`)
+  return [name, value]
+})
 
 async function request(url, init) {
   const { CLOUDFLARE_ACCESS_CLIENT_ID: id, CLOUDFLARE_ACCESS_CLIENT_SECRET: secret } = process.env
@@ -20,10 +28,7 @@ async function request(url, init) {
 const isLogin = ({ headers }) => URL.parse(headers.get('location'))?.hostname.endsWith('.cloudflareaccess.com')
 
 const isApp = ({ status, headers, body }) =>
-  status === 200 &&
-  headers.get('content-security-policy') === policy &&
-  headers.get('x-content-type-options') === 'nosniff' &&
-  body.includes('<div id="root">')
+  status === 200 && securityHeaders.every(([name, value]) => headers.get(name) === value) && body.includes('<div id="root">')
 
 /** 없는 파일에도 index.html이 200으로 오므로 종류까지 본다. */
 async function hasFiles({ url, body }) {
@@ -64,7 +69,8 @@ const checks = [
 
 /**
  * 미리보기 환경에서 클라이언트가 보낸 CF-Connecting-IP 헤더로 IP 요청 제한을 피할 수 없는지 확인한다.
- * 형식이 틀린 본문을 보내므로 메일은 발송되지 않고, verify 경로의 IP 제한(15분에 30회)이 걸리는지만 본다.
+ * 형식 검사가 제한 검사보다 먼저라, 형식은 맞지만 없는 코드의 본문을 보내 제한 검사까지 닿게 한다.
+ * verify 경로는 메일을 보내지 않으며, IP 제한(15분에 30회)이 걸리는지만 본다.
  */
 export async function verifyIpLimit(url, { maxRequests = 31 } = {}) {
   const { origin } = new URL(url)

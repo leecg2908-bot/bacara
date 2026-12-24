@@ -1,4 +1,4 @@
-// 안드로이드 앱의 단위 시험, 라이선스 검사, 디버그 빌드. 사용법: npm run android:check (옛 웹이 들어가지 않게 웹부터 새로 만든다)
+// 안드로이드 앱의 단위 시험, 라이선스 검사, 디버그·릴리스 빌드. 사용법: npm run android:check (옛 웹이 들어가지 않게 웹부터 새로 만든다)
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'

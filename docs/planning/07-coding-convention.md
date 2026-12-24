@@ -114,7 +114,7 @@ session.set({ ...IDLE, state: 'lost', lostReason: reason, profileId, lastSeenAt 
 **완료 기준**
 - [ ] 인수 조건을 충족하고 관련 테스트가 통과함
 - [ ] `npm run check` 통과
-- [ ] `apps/android`를 바꿨으면 `npm run android:check` 통과 (JDK 21 이상과 안드로이드 SDK 37 필요. CI에서는 돌지 않는다)
+- [ ] `apps/android`를 바꿨으면 `npm run android:check` 통과 (JDK 21 이상과 안드로이드 SDK 37 필요. CI의 android 작업에서도 돈다)
 - [ ] 문구가 3개 언어에 모두 있음
 - [ ] 키보드로 사용할 수 있음
 - [ ] 예측이나 베팅을 권하는 표현이 없음

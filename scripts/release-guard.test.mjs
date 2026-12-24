@@ -30,6 +30,8 @@ const ready = (change = {}) => ({
   features: { capture: true },
   captureGate: [],
   strayFiles: [],
+  dirtyMigrations: [],
+  captureEnvOn: false,
   ...change,
 })
 const preview = (change = {}) => ready({ branch: 'worktree-phase-6-release', ...change })
@@ -108,6 +110,17 @@ describe('사전 점검: 이 컴퓨터에서 알 수 있는 것', () => {
     expect(localProblems('preview', preview({ strayFiles }))).toEqual([expect.stringContaining('녹화.mp4')])
   })
 
+  it('셸에 VITE_ENABLE_CAPTURE가 켜져 있으면 어디에도 배포하지 않는다', () => {
+    expect(localProblems('production', ready({ captureEnvOn: true }))).toEqual([expect.stringContaining('VITE_ENABLE_CAPTURE')])
+    expect(localProblems('preview', preview({ captureEnvOn: true }))).toEqual([expect.stringContaining('VITE_ENABLE_CAPTURE')])
+  })
+
+  it('커밋하지 않은 DB 변경이 있으면 dirty를 허용하는 미리보기에도 배포하지 않는다', () => {
+    const dirtyMigrations = ['?? migrations/0009_test.sql']
+    expect(localProblems('preview', preview({ dirty: true, dirtyMigrations }))).toEqual([expect.stringContaining('migrations/0009_test.sql')])
+    expect(localProblems('production', ready({ dirtyMigrations }))).toEqual([expect.stringContaining('migrations/0009_test.sql')])
+  })
+
   it('준비한 것이 없으면 빠진 것을 모두 알린다', () => {
     const draft = { status: 'draft', effectiveDate: null }
     const documents = { terms: draft, privacy: draft }
@@ -129,6 +142,8 @@ describe('사전 점검: 이 컴퓨터에서 알 수 있는 것', () => {
       features: { capture: expect.any(Boolean) },
       captureGate: expect.any(Array),
       strayFiles: expect.any(Array),
+      dirtyMigrations: expect.any(Array),
+      captureEnvOn: expect.any(Boolean),
     })
   })
 })
@@ -145,9 +160,10 @@ describe('명령으로 부른 점검', { timeout: 60_000 }, () => {
     symlinkSync(repository, join(folder, 'link'))
   })
   afterAll(() => rmSync(folder, { recursive: true, force: true }))
-  const run = (path, args = []) =>
+  // vitest가 회귀 시험용으로 켜 둔 VITE_ENABLE_CAPTURE는 배포 셸에 없으므로 빼고 흉내 낸다. undefined 값은 자식에게 넘어가지 않는다.
+  const run = (path, args = [], env = {}) =>
     new Promise((done) =>
-      execFile(process.execPath, [join(folder, path), ...args], { env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32) } }, (error, stdout, stderr) => done({ status: error ? error.code : 0, output: stdout + stderr })),
+      execFile(process.execPath, [join(folder, path), ...args], { env: { ...process.env, VITE_ENABLE_CAPTURE: undefined, CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), ...env } }, (error, stdout, stderr) => done({ status: error ? error.code : 0, output: stdout + stderr })),
     )
 
   it.each(['release-guard', 'deploy-pages', 'release-smoke', 'check-p0-gate', 'android-check', 'android-assets'])('%s를 링크가 든 경로로 불러도 건너뛰지 않는다', async (name) => {
@@ -165,8 +181,11 @@ describe('명령으로 부른 점검', { timeout: 60_000 }, () => {
     execFileSync('git', ['add', 'apps/web/public'], { cwd: repository })
     // 맥이 만드는 이 파일은 wrangler가 올리지 않는다.
     writeFileSync(join(site, '.DS_Store'), '')
-    const guard = () => run('repository/scripts/release-guard.mjs', ['preview', '--local'])
+    const guard = (env) => run('repository/scripts/release-guard.mjs', ['preview', '--local'], env)
     expect(await guard()).toEqual({ status: 0, output: 'preview 사전 점검을 통과했습니다.\n' })
+
+    // 셸에 남은 VITE_ENABLE_CAPTURE도 readState가 읽어 막는다.
+    expect(await guard({ VITE_ENABLE_CAPTURE: 'true' })).toEqual({ status: 1, output: expect.stringContaining('VITE_ENABLE_CAPTURE') })
 
     writeFileSync(join(site, '녹화.mp4'), '')
     expect(await guard()).toEqual({ status: 1, output: expect.stringContaining('녹화.mp4') })
@@ -283,13 +302,29 @@ describe('동작 확인', () => {
     vi.unstubAllEnvs()
     vi.restoreAllMocks()
   })
-  const policy = readFileSync(join(root, 'apps/web/public/_headers'), 'utf8').match(/Content-Security-Policy: (.+)/)[1]
+  const headersFile = readFileSync(join(root, 'apps/web/public/_headers'), 'utf8')
+  const header = (name) => headersFile.match(new RegExp(`^\\s*${name}: (.+)$`, 'm'))[1]
+  const policy = header('Content-Security-Policy')
   const files = '<script type="module" crossorigin src="/assets/index-1.js"></script><link rel="stylesheet" crossorigin href="/assets/index-1.css">'
   const page = ({ csp = policy, head = files } = {}) => ({
     status: 200,
-    headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': csp, 'x-content-type-options': 'nosniff' },
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'content-security-policy': csp,
+      'strict-transport-security': header('Strict-Transport-Security'),
+      'x-content-type-options': header('X-Content-Type-Options'),
+      'x-frame-options': header('X-Frame-Options'),
+      'referrer-policy': header('Referrer-Policy'),
+      'permissions-policy': header('Permissions-Policy'),
+    },
     body: `<!doctype html>${head}<div id="root"></div>`,
   })
+  /** 정상 화면에서 보안 헤더 하나만 뺀 응답 */
+  const without = (name) => {
+    const response = page()
+    delete response.headers[name]
+    return response
+  }
   const file = (type) => ({ status: 200, headers: { 'content-type': type } })
 
   /** answer가 답하지 않은 요청에는 정상 배포처럼 답한다. */
@@ -322,6 +357,8 @@ describe('동작 확인', () => {
     ['/', '보안 헤더 없음', { 'GET /': { ...page(), headers: {} } }],
     ['/', '앱의 코드를 막는 정책', { 'GET /': page({ csp: "default-src 'none'; frame-ancestors 'none'" }) }],
     ['/', '아무 코드나 허용하는 정책', { 'GET /': page({ csp: `${policy}; script-src-elem *` }) }],
+    ['/', 'HSTS가 빠진 응답', { 'GET /': without('strict-transport-security') }],
+    ['/', '틀 안에 넣기 금지가 빠진 응답', { 'GET /': without('x-frame-options') }],
     // Cloudflare Pages는 없는 파일에 index.html을 200으로 준다.
     ['/', 'js 대신 온 화면', { 'GET /assets/index-1.js': page() }],
     ['/', '없는 css', { 'GET /assets/index-1.css': { status: 404 } }],
