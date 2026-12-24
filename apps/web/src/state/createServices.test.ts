@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { openDb, requestResult, transact } from '../storage/db.ts'
 import { createServices, UNDO_WINDOW_MS, type ServicesOptions } from './createServices.ts'
 import { createFakeChannels, createFakeLocks, createIds, createManualTimer, until } from './testing/fakes.ts'
@@ -41,6 +41,27 @@ describe('createServices', () => {
     expect(second.recorder.getSnapshot().shoe?.rounds).toHaveLength(1)
     expect(second.settings.getSnapshot().leftHanded).toBe(true)
     expect(second.device.getSnapshot()).toMatchObject({ saveState: 'saved', isWriter: true })
+  })
+
+  it.each([
+    ['받아들여도', async () => true],
+    ['거절해도', async () => false],
+    ['오류를 내도', async () => { throw new TypeError('broken') }],
+  ] as [string, () => Promise<boolean>][])('판을 처음 저장하면 기록을 지우지 말아 달라고 한 번만 부탁한다. 브라우저가 %s 기록은 그대로 이어진다', async (_, answer) => {
+    const persist = vi.fn(answer)
+    const { make } = world({ env: { navigator: { onLine: true, userAgent: 'x', storage: { persist } }, addEventListener: () => {}, removeEventListener: () => {} } })
+    const { recorder, device } = await make()
+    const save = async () => {
+      recorder.record(B)
+      await until(() => device.getSnapshot().saveState === 'saved')
+    }
+    // 지킬 기록이 없을 때 물으면 왜 묻는지 알 수 없다.
+    expect(persist).not.toHaveBeenCalled()
+    await save()
+    expect(persist).toHaveBeenCalledTimes(1)
+    await save()
+    expect(persist).toHaveBeenCalledTimes(1)
+    expect(recorder.getSnapshot().shoe?.rounds).toHaveLength(2)
   })
 
   it('시작할 때 되돌리기 시간이 지난 숨긴 슈를 지운다', async () => {
@@ -104,7 +125,7 @@ describe('동기화 연결', () => {
     const send: typeof fetch = async (input, init) => {
       const path = String(input)
       requests.push(`${init?.method} ${path.replace(/[0-9a-f-]{36}/, ':id')}`)
-      if (path.endsWith('/auth/verify')) return Response.json({ email: 'me@example.com', locale: 'ko', plan: 'free' })
+      if (path.endsWith('/auth/verify')) return Response.json({ id: 'a', email: 'me@example.com', locale: 'ko', plan: 'free' })
       if (init?.method === 'PUT') return Response.json({ revision: 1, updatedAt: 5 })
       return Response.json({ shoes: [], nextCursor: null, hasMore: false })
     }

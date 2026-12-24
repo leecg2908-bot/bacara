@@ -10,6 +10,7 @@ export interface DeviceEnvironment {
     userAgentData?: { mobile?: boolean }
     maxTouchPoints?: number
     mediaDevices?: { getDisplayMedia?: unknown }
+    storage?: { persist?(): Promise<boolean> }
   }
   documentPictureInPicture?: unknown
   Capacitor?: unknown

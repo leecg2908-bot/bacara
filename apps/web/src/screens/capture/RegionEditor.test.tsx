@@ -136,6 +136,15 @@ describe('손잡이', () => {
     expect(Element.prototype.setPointerCapture).toHaveBeenCalledWith(1)
   })
 
+  it('마우스로 놓은 손잡이는 바로 방향키로 이어서 옮길 수 있다', async () => {
+    const { user, edges } = show()
+    // fireEvent는 사파리처럼 누른 버튼에 초점을 주지 않는다.
+    fireEvent.pointerDown(bottomRight(), { pointerId: 1, button: 0, clientX: 0, clientY: 0 })
+    fireEvent.pointerUp(bottomRight(), { pointerId: 1 })
+    await user.keyboard('{ArrowRight}')
+    expect(edges()).toEqual([320, 360, 961, 540])
+  })
+
   it('안쪽을 끌면 크기를 그대로 두고 옮긴다. 오른쪽 단추로는 끌지 않는다', () => {
     const { edges } = show()
     fireEvent.pointerDown(whole(), { pointerId: 1, button: 2, clientX: 0, clientY: 0 })
@@ -226,7 +235,7 @@ describe('자동으로 맞추기', () => {
     expect(locate).toHaveBeenCalledOnce()
     await act(async () => finish(false))
     expect(button('자동으로 맞추기').disabled).toBe(false)
-    expect(screen.getByRole('status').textContent).toBe('로드 판을 찾지 못했어요. 모서리를 직접 옮겨 주세요.')
+    expect(screen.getByRole('status').textContent).toBe('로드 판을 찾지 못했어요. 작게 보이면 라이브 화면을 키워 주세요. 모서리를 직접 옮겨도 돼요.')
     await user.click(button('자동으로 맞추기'))
     await act(async () => finish(true))
     expect(screen.getByRole('status').textContent).toBe('로드 판을 찾아서 맞췄어요')

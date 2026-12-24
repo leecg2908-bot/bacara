@@ -141,8 +141,10 @@ function RegionFrame({ region, source, profile, view, selected, onSelect, onChan
     if (!drag || drag.pointerId !== event.pointerId) return
     onChange(moveHandle(drag.region, drag.handle, { x: (event.clientX - drag.x) * drag.scale, y: (event.clientY - drag.y) * drag.scale }, source))
   }
-  const release = (event: PointerEvent) => {
+  const release = (event: PointerEvent<HTMLButtonElement>) => {
     if (!drag || drag.pointerId !== event.pointerId) return
+    // 같은 까닭으로 여기서 초점을 준다. 누를 때 주면 브라우저가 이어서 다른 곳으로 옮긴다.
+    event.currentTarget.focus({ preventScroll: true })
     setDrag(null)
     onDrag(false)
   }

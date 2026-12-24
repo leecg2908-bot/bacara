@@ -87,6 +87,13 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
     env,
   })
 
+  // 공간이 모자라면 브라우저가 사이트의 기록을 통째로 지울 수 있다. 판을 처음 저장하면 지우지 말아 달라고 한 번 부탁한다.
+  const stopWaiting = recorder.saveState.subscribe(() => {
+    if (recorder.saveState.getSnapshot() !== 'saved' || !recorder.getSnapshot().shoe?.rounds.length) return
+    stopWaiting()
+    env.navigator.storage?.persist?.().catch(() => {})
+  })
+
   const send: typeof fetch = options.fetch ?? ((input, init) => fetch(input, init))
   const calibrations = await createCalibrationStore({ db, now, newId, createChannel })
   const profiles = createProfileStore({ fetch: send })
@@ -130,6 +137,7 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
       await calibrations.reload()
     },
     dispose() {
+      stopWaiting()
       capture.dispose()
       env.removeEventListener('online', wake)
       globalThis.document?.removeEventListener('visibilitychange', wake)
