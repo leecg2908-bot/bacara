@@ -71,14 +71,19 @@ describe('되짚기', () => {
     expect(fake.currentShoes()).toEqual(before)
   })
 
-  it('이전, 다음 버튼으로 한 판씩 옮긴다', async () => {
+  it('이전, 다음 버튼으로 한 판씩 옮기고 끝에 닿아도 초점을 잃지 않는다', async () => {
     show()
     await slider()
-    expect(button('다음 판').disabled).toBe(true)
+    expect(button('다음 판').getAttribute('aria-disabled')).toBe('true')
     await userEvent.click(button('이전 판'))
     expect((await slider()).value).toBe('42')
     await userEvent.click(button('다음 판'))
     expect((await slider()).value).toBe('43')
+    // 끝에 닿아 막힌 버튼은 초점을 지키고, 눌러도 넘어가지 않는다.
+    act(() => button('다음 판').focus())
+    await userEvent.keyboard('{Enter}')
+    expect((await slider()).value).toBe('43')
+    expect(document.activeElement).toBe(button('다음 판'))
   })
 
   it('구슬판의 판이나 표의 줄을 누르면 그 판으로 옮긴다', async () => {

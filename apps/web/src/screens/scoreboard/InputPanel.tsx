@@ -23,8 +23,10 @@ export function InputPanel() {
   }
   useShortcuts(disabled ? undefined : window, record, undo)
 
+  // 마지막 판을 되돌리면 버튼이 꺼지는데, disabled는 그때 초점을 잃으므로 aria-disabled를 쓴다.
+  const noUndo = disabled || !canUndo
   const undoButton = (
-    <button type="button" className="button" disabled={disabled || !canUndo} onClick={undo}>
+    <button type="button" className="button" aria-disabled={noUndo} onClick={() => !noUndo && undo()}>
       {t.common.undo}
     </button>
   )

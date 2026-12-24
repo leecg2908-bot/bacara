@@ -47,7 +47,8 @@ export function WriterBanner() {
   const { device } = useServices()
   if (useDevice().isWriter) return null
   return (
-    <div className="alert alert-warn">
+    // 버튼이 소리 없이 꺼지므로 읽기 전용이 된 것을 낭독기에도 알린다. 급한 오류는 아니라 status로 둔다.
+    <div className="alert alert-warn" role="status">
       <div>
         <strong>{t.common.writer.title}</strong>
         <p>{t.common.writer.body}</p>

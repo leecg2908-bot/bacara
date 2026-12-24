@@ -209,7 +209,7 @@ export const capture = defineMessages({
       hint: 'Ties in a row show as one mark on the screen. Raise the number where there was more than one. Only the bead plate depends on this; the big road and derived roads stay the same. If you do not remember, please connect from the next shoe.',
       before: 'Before the first result',
       after: 'After {winner} at column {col}, row {row}',
-      times: '{count}×',
+      times: '{count} times',
       less: '{place}: fewer ties',
       more: '{place}: more ties',
       left: 'Ties left to place: {count}',

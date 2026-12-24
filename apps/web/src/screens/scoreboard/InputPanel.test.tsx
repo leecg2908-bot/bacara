@@ -87,16 +87,31 @@ describe('결과 입력', () => {
     expect(names.filter((name) => ['플레이어', '타이', '뱅커'].includes(name ?? ''))).toEqual(['플레이어', '타이', '뱅커'])
   })
 
-  it('되돌리기는 여러 번 할 수 있고 되돌릴 것이 없으면 꺼진다', async () => {
+  it('되돌리기는 여러 번 할 수 있고 되돌릴 것이 없으면 막힌다', async () => {
     const { text, user } = open()
-    expect(button('되돌리기').disabled).toBe(true)
+    const isOff = () => button('되돌리기').getAttribute('aria-disabled') === 'true'
+    expect(isOff()).toBe(true)
     await user.click(button('뱅커'))
     await user.click(button('플레이어'))
+    expect(isOff()).toBe(false)
     await user.click(button('되돌리기'))
     expect(text()).toBe('B')
     await user.click(button('되돌리기'))
     expect(text()).toBe('')
-    expect(button('되돌리기').disabled).toBe(true)
+    expect(isOff()).toBe(true)
+    // 막힌 버튼은 눌러도 아무 일도 하지 않는다.
+    await user.click(button('되돌리기'))
+    expect(text()).toBe('')
+  })
+
+  it('키보드로 마지막 판을 되돌려도 초점이 되돌리기에 남는다', async () => {
+    const { text, user } = open()
+    await user.click(button('뱅커'))
+    act(() => button('되돌리기').focus())
+    await user.keyboard('{Enter}')
+    expect(text()).toBe('')
+    expect(document.activeElement).toBe(button('되돌리기'))
+    expect(button('되돌리기').getAttribute('aria-disabled')).toBe('true')
   })
 
   it('왼손 배치를 켜면 되돌리기의 위치만 바뀐다', () => {

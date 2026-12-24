@@ -17,14 +17,28 @@ export interface I18n {
   shoeName(shoe: Pick<Shoe, 'title' | 'startedAt'>): string
 }
 
+const SHORT = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const
+
+/** Intl.DateTimeFormat은 만들기가 비싸므로 언어마다 한 번만 만들어 같이 쓴다. */
+const formatters = new Map<Locale, { thisYear: Intl.DateTimeFormat; otherYear: Intl.DateTimeFormat; time: Intl.DateTimeFormat; clock: Intl.DateTimeFormat }>()
+function formattersOf(locale: Locale) {
+  let found = formatters.get(locale)
+  if (!found) {
+    found = {
+      thisYear: new Intl.DateTimeFormat(locale, SHORT),
+      otherYear: new Intl.DateTimeFormat(locale, { year: 'numeric', ...SHORT }),
+      time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }),
+      clock: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+    }
+    formatters.set(locale, found)
+  }
+  return found
+}
+
 export function createI18n(locale: Locale): I18n {
   const t = dictionaries[locale]
-  const short = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const
-  const thisYear = new Intl.DateTimeFormat(locale, short)
-  const otherYear = new Intl.DateTimeFormat(locale, { year: 'numeric', ...short })
+  const { thisYear, otherYear, time, clock } = formattersOf(locale)
   const dateTime = (ms: number) => (new Date(ms).getFullYear() === new Date().getFullYear() ? thisYear : otherYear).format(ms)
-  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
-  const clock = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   return {
     locale,
     t,

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../app/ServicesContext.ts'
 import { cancelAppUpdate } from '../appUpdate.ts'
 import { fakeServices, shoeOf } from '../testing/fakeServices.ts'
-import { SaveErrorAlert, UpdateNotice } from './Alerts.tsx'
+import { SaveErrorAlert, UpdateNotice, WriterBanner } from './Alerts.tsx'
 import { ToastProvider } from './Toast.tsx'
 
 vi.mock('../appUpdate.ts', () => ({ appUpdateReady: { getSnapshot: () => true, subscribe: () => () => {} }, applyAppUpdate: () => {}, cancelAppUpdate: vi.fn() }))
@@ -71,6 +71,18 @@ it('안드로이드에서 저장에 실패하면 창이나 내려받기 대신 �
   const alert = screen.getByRole('alert').textContent
   expect(alert).toContain('앱을 닫기 전에 다시 시도하거나 파일로 저장해 주세요.')
   expect(alert).not.toMatch(/내려받아/)
+})
+
+it('다른 탭이 기록을 가져가 읽기 전용이 되면 낭독기에도 알린다', () => {
+  const { services } = fakeServices({ device: { isWriter: false } })
+  render(
+    <ServicesContext value={services}>
+      <WriterBanner />
+    </ServicesContext>,
+  )
+  const banner = screen.getByRole('status')
+  expect(banner.textContent).toContain('다른 탭에서 기록하고 있어요')
+  expect(within(banner).getByRole('button', { name: '여기서 기록하기' })).toBeTruthy()
 })
 
 it('저장하지 못한 판을 쥔 채 기록 권한을 넘긴 탭에서는, 들지 않는 다시 시도 대신 여기서 기록하기를 누르면 저장한다고 알린다', () => {
