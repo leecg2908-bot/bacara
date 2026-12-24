@@ -33,6 +33,8 @@ export function decodeBigRoad(marks: readonly BigRoadMark[], { columns, mainCoun
   let steps = 0
   let overflowed = false
 
+  const isOpen = (col: number, row: number, winner: MainWinner) => board.get(keyOf(col, row)) === winner && !used.has(keyOf(col, row))
+
   /** from 열부터 winner의 줄을 놓을 수 있는 모든 길이로 놓아 본다. */
   const search = (from: number, winner: MainWinner, sequence: MainWinner[]): void => {
     if (overflowed) return
@@ -55,11 +57,11 @@ export function decodeBigRoad(marks: readonly BigRoadMark[], { columns, mainCoun
     let col = start
     let row = 0
     let turned = false
-    while (board.get(keyOf(col, row)) === winner && !used.has(keyOf(col, row))) {
+    while (isOpen(col, row, winner)) {
       used.add(keyOf(col, row))
       placed.push(keyOf(col, row))
       sequence.push(winner)
-      search(start + 1, winner === 'banker' ? 'player' : 'banker', sequence)
+      const [lastCol, lastRow] = [col, row]
       if (!turned && row + 1 < ROWS && !used.has(keyOf(col, row + 1))) {
         row += 1
       } else {
@@ -67,6 +69,10 @@ export function decodeBigRoad(marks: readonly BigRoadMark[], { columns, mainCoun
         do col += 1
         while (used.has(keyOf(col, row)))
       }
+      // 여기서 멈추면 이어질 칸은 다른 줄의 것이다. 뒤의 줄이 그 칸에 닿으려면 그 열의 맨 위에서 내려오는 수밖에 없다.
+      const isLeft = isOpen(col, row, winner)
+      const isReachable = col > lastCol && Array.from({ length: row }, (_, above) => above).every((above) => isOpen(col, above, winner))
+      if (!isLeft || (row === lastRow && isReachable)) search(start + 1, winner === 'banker' ? 'player' : 'banker', sequence)
     }
     for (const key of placed) used.delete(key)
     sequence.length -= placed.length
