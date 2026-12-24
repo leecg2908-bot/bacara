@@ -940,6 +940,30 @@ describe('드문 경우', () => {
     expect(await pc.list()).toEqual(['', 'B', 'BB', 'P', 'T'])
   })
 
+  it.each([
+    ['맞추기 전에', false],
+    ['받는 동안', true],
+  ])('%s 사이트 데이터가 지워지면, 쿠키가 남아 있어도 서버를 되풀이해 부르지 않고 로그아웃한 것으로 본다', async (_, isReceiving) => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('BP')
+    await phone.sync.syncNow()
+    const wipe = () =>
+      phone.shoes.change(async ({ tx }) => {
+        for (const name of ['shoes', 'outbox', 'settings']) tx.objectStore(name).clear()
+      })
+    if (!isReceiving) await wipe()
+    server.log.length = 0
+    server.interruptWith((_method, when) => {
+      if (when === 'before' && server.log.length > 5) throw new ApiError(0, 'NETWORK')
+      if (when === 'after' && isReceiving && server.log.length === 1) void wipe()
+    })
+    await phone.sync.syncNow()
+    expect(server.log).toHaveLength(isReceiving ? 1 : 0)
+    expect(phone.sync.account.getSnapshot()).toEqual({ status: 'signed-out' })
+    expect(phone.sync.getSnapshot().state).toBe('off')
+  })
+
   it('서버에서 완전히 지워진 슈를 고치면 새 슈로 올린다', async () => {
     const server = createFakeServer()
     const phone = await device(server)

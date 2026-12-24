@@ -185,9 +185,11 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     cancel?.()
     cancel = null
     running = (async () => {
-      await refresh()
       do {
         again = false
+        await refresh()
+        // 앱을 연 채로 사이트 데이터가 지워졌거나 다른 탭에서 로그아웃했다. 쿠키가 남아 있어도 맞추지 않는다.
+        if (account.getSnapshot().status !== 'signed-in') return
         await attempt()
       } while (again && !failed && !isPaced && !disposed)
     })()
