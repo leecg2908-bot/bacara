@@ -53,7 +53,8 @@ export const evolutionSpeedMobile: ScreenProfile = {
     tie: { h: 150, s: 0.45, v: 0.2, tolerance: 30 },
     empty: { v: 0.05, tolerance: 0.2 },
   },
-  countAreas: { total: count(22, 50), player: count(89, 122), banker: count(157, 190), tie: count(226, 250) },
+  // 판 수는 세 자리까지 커진다. 바로 뒤의 P 동그라미는 59.5부터다.
+  countAreas: { total: count(22, 58), player: count(89, 122), banker: count(157, 190), tie: count(226, 250) },
   digits: evolutionDigits,
   askMarks: {
     player: { eye: ask(378), small: ask(403), cockroach: ask(428) },
