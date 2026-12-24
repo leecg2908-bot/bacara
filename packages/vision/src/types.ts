@@ -108,26 +108,6 @@ export interface BoardSnapshot {
   minConfidence: number
 }
 
-/** 타이가 나왔을 수 있는 자리. 타이는 앞 판의 칸에 표시되고, 첫 결과 앞의 타이도 첫 칸에 표시된다. */
-export interface TieSpot {
-  /** 이 자리 앞에 있는 뱅커와 플레이어 판의 수 */
-  after: number
-  /** 타이가 표시된 칸과 그 칸의 결과 */
-  col: number
-  row: number
-  winner: MainWinner
-  /** 화면으로 확실한 타이 수 */
-  known: number
-}
-
-/** 타이를 뺀 순서는 정해졌지만 타이의 자리가 너무 여러 가지라 사용자에게 물을 것 */
-export interface TiePlan {
-  rounds: MainWinner[]
-  /** 집계의 타이 횟수. 자리마다 정한 수를 더하면 이 수가 되어야 한다. */
-  total: number
-  spots: TieSpot[]
-}
-
 export type HoldReason = 'mismatch' | 'ambiguous' | 'gap-too-large' | 'low-confidence'
 /** profile-off: 실행 중에 프로필이 꺼짐. not-writer: 다른 탭이 기록 권한을 가져감 */
 export type LostReason = FrameEndReason | 'profile-off' | 'not-writer'
@@ -168,8 +148,6 @@ export interface CaptureSession<Preview = unknown> {
   candidates: Winner[][]
   /** candidates가 비어 있는 이유 */
   problem?: ReadProblem
-  /** too-many-ties일 때 자리마다 타이가 몇 번 나왔는지 물어 순서를 정할 수 있으면 있다. */
-  tiePlan?: TiePlan
   minConfidence?: number
   diff: BoardDiff[]
   /** 내 기록을 유지했는데 다시 달라져서 영역을 다시 맞추기를 권한다. */

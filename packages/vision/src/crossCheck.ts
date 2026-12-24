@@ -158,37 +158,23 @@ function placeTies(sequence: readonly MainWinner[], marked: readonly number[], t
   })
 }
 
-type Decoded =
-  | { ok: true; readings: Array<{ sequence: MainWinner[]; marked: Array<{ index: number; col: number; row: number }> }> }
-  | { ok: false; reason: 'scrolled' | 'unreadable' }
-
-/** 대로에서 타이를 뺀 순서를 모두 구한다. marked는 타이 표시가 있는 칸과 그 칸에 놓인 판의 위치다. */
-export function decodeScreen({ cells, counts }: BoardSnapshot, { columns }: ScreenProfile): Decoded {
-  const marks = cells.flatMap((cell) => (cell.winner === 'tie' ? [] : [{ col: cell.col, row: cell.row, winner: cell.winner }]))
-  const decoded = decodeBigRoad(marks, { columns, mainCount: counts && counts.total - counts.tie })
-  if (!decoded.ok) return decoded
-  const tieCells = new Set(cells.filter((cell) => cell.tieMark).map((cell) => `${cell.col}:${cell.row}`))
-  const readings = decoded.sequences.map((sequence) => ({
-    sequence,
-    marked: buildBigRoad(toRounds(sequence)).flatMap(({ col, row }, index) => (tieCells.has(`${col}:${row}`) ? [{ index, col, row }] : [])),
-  }))
-  return { ok: true, readings }
-}
-
 /** 처음 연결: 대로에서 가능한 순서를 모두 구하고 타이를 넣은 뒤 집계와 중국점으로 거른다. */
 export function firstCandidates(screen: BoardSnapshot, profile: ScreenProfile): FirstResult {
   const { counts } = screen
   // 집계가 있는 화면에서 숫자를 못 읽었으면 연속 타이를 알 수 없다. 다시 읽을 때까지 기다린다.
   if (!counts && profile.parts.counts) return { ok: false, reason: 'unreadable' }
-  if (counts && counts.tie > 0 && counts.total === counts.tie && screen.cells.every((cell) => cell.winner === 'tie')) {
+  const marks = screen.cells.flatMap((cell) => (cell.winner === 'tie' ? [] : [{ col: cell.col, row: cell.row, winner: cell.winner }]))
+  if (marks.length === 0 && counts && counts.tie > 0 && counts.total === counts.tie) {
     return { ok: true, ...checkCandidates([Array.from({ length: counts.tie }, (): Winner => 'tie')], screen, profile) }
   }
-  const decoded = decodeScreen(screen, profile)
+  const decoded = decodeBigRoad(marks, { columns: profile.columns, mainCount: counts && counts.total - counts.tie })
   if (!decoded.ok) return decoded
 
+  const tieCells = new Set(screen.cells.filter((cell) => cell.tieMark).map((cell) => `${cell.col}:${cell.row}`))
   const candidates: Winner[][] = []
-  for (const { sequence, marked } of decoded.readings) {
-    const placed = placeTies(sequence, marked.map(({ index }) => index), counts?.tie ?? marked.length)
+  for (const sequence of decoded.sequences) {
+    const marked = buildBigRoad(toRounds(sequence)).flatMap((cell, index) => (tieCells.has(`${cell.col}:${cell.row}`) ? [index] : []))
+    const placed = placeTies(sequence, marked, counts?.tie ?? marked.length)
     if (!placed) return { ok: false, reason: 'too-many-ties' }
     candidates.push(...placed)
   }
