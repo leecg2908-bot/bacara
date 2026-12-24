@@ -14,8 +14,8 @@ const onBoard = async () => {
 
 describe('Field Coverage', () => {
   it('capture_session', async () => {
-    // 멈추거나 끊긴 이유와 읽지 못한 이유는 그 상태가 되어야 생긴다.
-    const reasons = ['lostReason', 'holdReason', 'problem']
+    // 멈추거나 끊긴 이유와 읽지 못한 이유, 물어볼 타이의 자리는 그 상태가 되어야 생긴다.
+    const reasons = ['lostReason', 'holdReason', 'problem', 'tiePlan']
     const always = ['state', 'profileId', 'preview', 'sourceSize', 'region', 'isBlack', 'isCovered', 'board', 'candidates', 'minConfidence', 'relation']
     expect(needs('capture_session').toSorted()).toEqual([...always, ...reasons].toSorted())
     const { services, user, frames } = await openApp('/capture')
@@ -30,6 +30,22 @@ describe('Field Coverage', () => {
     expect(screen.getByText('화면에서 4판을 읽었어요')).toBeTruthy()
     expect(screen.getByRole('button', { name: '1열 1행 뱅커' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '2열 2행 플레이어' })).toBeTruthy()
+  })
+
+  it('capture_session.tiePlan: 물은 자리를 모두 정하면 그 순서로 저장된다', async () => {
+    const code = 'BPPTTBTPPBBTTTPBPTBB'
+    const { services, user, frames } = await openApp('/capture')
+    await user.click(await press('화면 선택'))
+    await frames(code)
+    await user.click(await press('이 위치로 결과 확인'))
+    await frames(code)
+    const { tiePlan, problem } = services.capture.getSnapshot()
+    expect(problem).toBe('too-many-ties')
+    expect(tiePlan).toMatchObject({ total: 7 })
+    expect(screen.getAllByRole('button', { name: /타이 늘리기$/ })).toHaveLength(tiePlan!.spots.length)
+    for (const place of ['2열 2행 플레이어', '5열 2행 뱅커', '5열 2행 뱅커']) await user.click(await press(`${place} 다음: 타이 늘리기`))
+    await user.click(await press('자동 기록 시작'))
+    await waitFor(async () => expect((await services.shoes.getActive())?.rounds.map((round) => round.winner[0]!.toUpperCase()).join('')).toBe(code))
   })
 
   it('screen_profiles', async () => {
