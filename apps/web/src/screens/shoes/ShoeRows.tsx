@@ -17,7 +17,7 @@ interface ShoeRowsProps {
 export function ShoeRows({ shoes, canDelete, onDelete, focusId, onFocused }: ShoeRowsProps) {
   const { t } = useI18n()
   const [list, setList] = useState<HTMLUListElement | null>(null)
-  const { sample, rowHeight } = useRowHeight()
+  const { sample, rowHeight } = useRowHeight(list)
   const { start, end } = useRowWindow(list, shoes.length, rowHeight)
   const [held, setHeld] = useState<string | null>(null)
 

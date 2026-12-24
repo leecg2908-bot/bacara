@@ -254,6 +254,43 @@ test('슈 300개: 보이는 줄만 그리고 끝까지 스크롤하면 마지막
   expect(await rows(page).count()).toBeLessThan(20)
 })
 
+/** 휴대폰 폭에서 충돌 사본이 하나(46번째)뿐인 목록을 열고, 45번째 줄이 맨 위에 걸치게 내린다. */
+async function openAtRow45(page: Page) {
+  await page.setViewportSize({ width: 360, height: 740 })
+  const many = Array.from({ length: 60 }, (_, index) => shoe(index + 1, `슈 ${index + 1}`, 'BPBPBBPPTB', at(22) - index * 3_600_000))
+  await seed(page, many.map((item) => (item.id === id(46) ? { ...item, conflictOf: id(1) } : item)))
+  await page.goto('/shoes')
+  await rows(page).first().evaluate((row: HTMLElement) => window.scrollTo(0, 44 * row.offsetHeight))
+  const row = rows(page).filter({ has: page.getByRole('link', { name: '슈 45', exact: true }) })
+  await row.evaluate((element) => window.scrollTo(0, window.scrollY + element.getBoundingClientRect().top - 20))
+  await expect.poll(() => topRow(page)).toMatchObject({ name: '슈 45' })
+  return topRow(page)
+}
+
+/** 화면 맨 위에 걸친 줄 */
+const topRow = (page: Page) =>
+  page.evaluate(() => {
+    const row = [...document.querySelectorAll<HTMLElement>('.shoe-row')].find((item) => item.getBoundingClientRect().bottom > 60)
+    return row && { name: row.querySelector('a')!.textContent, height: row.offsetHeight }
+  })
+
+test('하나뿐인 충돌 사본을 지워 줄 높이가 줄어도 보던 줄이 그 자리에 있고 초점이 보인다', async ({ page }) => {
+  const before = await openAtRow45(page)
+  await page.getByRole('button', { name: '슈 46 삭제' }).click()
+  await expect.poll(async () => (await topRow(page))?.height).toBeLessThan(before!.height)
+  await expect.poll(async () => (await topRow(page))?.name).toBe('슈 45')
+  const next = page.getByRole('link', { name: '슈 47', exact: true })
+  await expect(next).toBeFocused()
+  await expect(next).toBeInViewport()
+})
+
+test('휴대폰을 돌려 줄 높이가 바뀌어도 보던 줄이 그 자리에 있다', async ({ page }) => {
+  const before = await openAtRow45(page)
+  await page.setViewportSize({ width: 740, height: 360 })
+  await expect.poll(async () => (await topRow(page))?.height).toBeLessThan(before!.height)
+  await expect.poll(async () => (await topRow(page))?.name).toBe('슈 45')
+})
+
 for (const [locale, title, listName] of [['ko', '슈 기록', '저장된 슈'], ['en', 'Shoes', 'Saved shoes'], ['zh-Hans', '靴记录', '已保存的靴']] as const) {
   test(`목록 접근성과 폭 (${locale})`, async ({ page }) => {
     const long = shoe(4, 'W'.repeat(60), 'BPTBPTBPTBPBPBPBPPPPPPPPPBBBBBBBBB', at(23))
