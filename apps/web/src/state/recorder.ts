@@ -216,13 +216,18 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
         // 그사이 다른 탭이 바꿨다. 저장하지 못한 판은 닫힌 사본으로 남긴다.
         const id = newId()
         let copied: number | null = current.ledger.rounds.length > 0 ? null : version
+        /** 이미 남긴 사본의 판. 남기는 사이에 다음 판을 적었으면 같은 사본에 이어 쓴다. */
+        let base: Shoe['rounds'] | null = null
         while (copied !== version) {
           // 읽는 사이에 권한을 잃었거나 토큰을 쓰지 못했다. 판을 그대로 두고 다음 기회에 남긴다.
           if (!fence) return readError()
           copied = version
           const copy: Shoe = { ...current.shoe, id, status: 'closed', revision: 0 }
           if (!current.isNew) copy.conflictOf = current.shoe.id
-          await shoes.saveRecorded(copy, { isNew: true, fence })
+          const saved = await shoes.saveRecorded(copy, base ? { isNew: false, fence, base } : { isNew: true, fence })
+          // 그사이 사본이 지워졌으면 처음부터 다시 남긴다.
+          if (!saved) copied = null
+          base = saved && copy.rounds
         }
         current = null
       }
