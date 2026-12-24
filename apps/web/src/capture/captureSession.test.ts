@@ -875,6 +875,22 @@ describe('확인 요청', () => {
     expect([record(), session().state]).toEqual(['P', 'tracking'])
   })
 
+  it.each(['edit', 'remove'] as const)('앞 슈의 가운데 판을 잘못 고친(%s) 뒤에 새 슈로 넘겨도, 앞 슈의 판을 새 슈로 옮기지 않는다', async (type) => {
+    const { track, play, record, rounds, recorder, capture, session } = await setup()
+    await track(SAMPLE)
+    await play(SAMPLE, 3)
+    const roundId = rounds()[4]!.id
+    expect(recorder.dispatch(type === 'edit' ? { type, roundId, patch: { winner: 'tie' } } : { type, roundId })).toBeNull()
+    await play(SAMPLE, 10)
+    expect(session().state).toBe('hold')
+    expect(await capture.resolveHold({ type: 'new-shoe', winners: winnersOf(SAMPLE) })).toBeNull()
+    await play(SAMPLE, 10)
+    expect([record(), session().state]).toEqual(['', 'tracking'])
+    await play('', 3)
+    await play('P', 3)
+    expect([record(), session().state]).toEqual(['P', 'tracking'])
+  })
+
   it('순서를 고르지 않고 새 슈로 넘겨도, 화면의 판이 앞 슈와 다르면 새 슈에서 바로 다시 묻는다', async () => {
     const { track, play, record, capture, session } = await setup()
     await track('BPPBPB')
@@ -1634,6 +1650,52 @@ describe('화면에 로드 판이 둘 이상 보일 때', () => {
       for (const other of ['BP', 'BPP', '']) await watch(null, other, 12, scrolled)
       expect([record(), session().state]).toEqual(['BPP', 'hold'])
       expect(told).not.toHaveBeenCalled()
+    })
+
+    describe.each([
+      ['정확히 같은 자리', LOCATED],
+      ['거의 같은 자리', { ...LOCATED, y: LOCATED.y + 0.004 }],
+    ])('%s로 오면', (_, other) => {
+      const places = { mine: FAR, other }
+
+      it('다르다고 물은 뒤 우연히 같아져도, 그다음 판을 넣거나 슈를 닫기 전에 묻는다', async () => {
+        for (const last of ['BPPB', '']) {
+          const { track, watch, record, session, capture } = await setupTables()
+          const told = vi.fn()
+          capture.onNewShoe(told)
+          await track('BPP')
+          for (const shown of ['BP', 'BPP', last]) await watch(null, shown, 12, places)
+          expect([record(), session().state]).toEqual(['BPP', 'hold'])
+          expect(told).not.toHaveBeenCalled()
+        }
+      })
+    })
+
+    it('기록을 물은 화면과 같게 고치면 내 테이블로 보고 더 묻지 않는다', async () => {
+      const { track, play, record, rounds, recorder, session } = await setupTables()
+      await track('BPP')
+      await play('BBP', 8)
+      expect(session().state).toBe('hold')
+      recorder.dispatch({ type: 'edit', roundId: rounds()[1]!.id, patch: { winner: 'banker' } })
+      await play('BBP', 2)
+      await play('BBPP', 3)
+      expect([record(), session().state]).toEqual(['BBPP', 'tracking'])
+    })
+
+    it('창이 움직인 뒤 묻는 판을 직접 입력하면 다음 판부터는 묻지 않는다', async () => {
+      const { track, watch, record, recorder, session } = await setupTables()
+      const moved = { mine: BESIDE, other: FAR }
+      await track('BPP')
+      // 화면보다 먼저 한 판을 입력해, 움직인 자리가 한동안 내 기록과 달라 보인다.
+      recorder.record(input('banker'))
+      await watch('BPP', null, 12, moved)
+      await watch('BPPB', null, 12, moved)
+      await watch('BPPBP', null, 8, moved)
+      expect([record(), session().state]).toEqual(['BPPB', 'hold'])
+      recorder.record(input('player'))
+      await watch('BPPBP', null, 4, moved)
+      await watch('BPPBPB', null, 4, moved)
+      expect([record(), session().state]).toEqual(['BPPBPB', 'tracking'])
     })
 
     it('슈 사이라 두 테이블이 모두 비어 있으면 그 자리의 첫 판부터 묻고, 맞다고 하면 이어서 기록한다', async () => {

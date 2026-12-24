@@ -56,10 +56,14 @@ interface Share {
    * isScrolled면 화면의 크기는 그대로이고 그 안에서 움직였다. 목록을 내렸으면 옆 테이블이 내 자리로 온다. clearFrames는 또렷하게 읽은 장면 수.
    */
   trial: { reconciler: Reconciler; framesLeft: number; clearFrames: number; isScrolled: boolean } | null
-  /** 또렷하게 읽었지만 내 기록과 이어지지 않아 돌아온 자리들. 나중에 같아져도 옆 테이블의 판이 늘다가 우연히 같아진 것일 수 있다. */
+  /** 또렷하게 읽었지만 내 기록과 이어지지 않던 자리들. 나중에 같아져도 옆 테이블의 판이 늘다가 우연히 같아진 것일 수 있다. */
   others: ReadonlyArray<{ region: Region; size: Size }>
   /** 판이 적은 기록이 우연히 이어진 새 자리라 옆 테이블일 수 있다. 화면과 기록이 같아질 때까지 스스로 넣지 않고 물어본다. */
   isUnsure: boolean
+  /** 마지막으로 화면과 같았던 기록. 그 뒤에 기록을 잘못 고쳤어도 화면에 남은 앞 슈를 알아본다. */
+  matched: readonly Round[]
+  /** 확인을 요청했을 때의 기록 */
+  asked: readonly Round[]
   /** 마지막으로 화면과 기록이 같았던 때 */
   settledAt: number
   /** 마지막으로 화면을 제대로 읽은 때 */
@@ -252,6 +256,7 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     mine.trial = null
     mine.others = []
     mine.isUnsure = false
+    mine.matched = rounds().slice(0, confirmed)
     mine.isUnderWindow = false
     mine.settledAt = mine.seenAt = mine.matchedAt = now()
     mine.kept = false
@@ -273,14 +278,34 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     mine.home = mine.region && { region: mine.region, size: mine.size }
   }
 
+  const isHere = ({ region, size }: Share, other: Share['others'][number]) =>
+    region !== null && size !== null && sameSize(other.size, size) && overlapOf(other.region, region) >= SAME_PLACE
   /** 전에 내 테이블이 아니었던 자리를 보고 있다. */
-  const isElsewhere = ({ region, size, others }: Share) =>
-    region !== null && size !== null && others.some((other) => sameSize(other.size, size) && overlapOf(other.region, region) >= SAME_PLACE)
+  const isElsewhere = (mine: Share) => mine.others.some((other) => isHere(mine, other))
+  /** 지금 자리의 로드 판은 내 기록과 이어지지 않는다. */
+  function remember(mine: Share) {
+    const { region, size } = mine
+    if (region && size && !isElsewhere(mine)) mine.others = [...mine.others, { region, size }]
+  }
+  /** 지금 자리의 로드 판이 내 테이블인 것이 확실하다. */
+  function trust(mine: Share) {
+    mine.others = mine.others.filter((other) => !isHere(mine, other))
+    mine.isUnsure = false
+  }
+
+  /** 확인을 요청한 뒤에 사용자가 기록을 물은 화면과 같게 고쳤다. */
+  function isAnswered(mine: Share) {
+    const own = rounds()
+    const isAsked = own.length === mine.asked.length && continues(mine.asked.map(({ winner }) => winner), own)
+    return !isAsked && session.getSnapshot().candidates.some((winners) => winners.length === own.length && continues(winners, own))
+  }
 
   /** 화면과 기록이 같다. */
   function settle(mine: Share) {
     mine.matchedAt = now()
+    mine.matched = rounds()
     stay(mine)
+    if (rounds().length >= ENOUGH_ROUNDS || isAnswered(mine)) trust(mine)
     // 둘 다 비어 있는 것만으로는 내 테이블인지 알 수 없다.
     if (rounds().length > 0 && !isElsewhere(mine)) mine.isUnsure = false
     mine.kept = false
@@ -294,6 +319,7 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     const keyOf = (value: Pick<Session, 'holdReason' | 'candidates' | 'diff' | 'isLastTyped'>) => JSON.stringify([value.holdReason, value.candidates, value.diff, value.isLastTyped])
     const shown = session.getSnapshot()
     if (shown.state === 'hold' && keyOf(shown) === keyOf({ holdReason: reason, candidates, diff, isLastTyped })) return
+    mine.asked = rounds()
     patch({ state: 'hold', holdReason: reason, candidates, diff, isLastTyped, board: mine.stable.at(-1), shouldRealign: mine.kept, lastSeenAt: mine.seenAt })
   }
 
@@ -368,8 +394,7 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
       mine.reconciler.reset()
     } else if (trial.framesLeft <= 0) {
       mine.trial = null
-      const { region, size } = mine
-      if (trial.clearFrames >= STABLE_FRAMES && region && size && !isElsewhere(mine)) mine.others = [...mine.others, { region, size }]
+      if (trial.clearFrames >= STABLE_FRAMES) remember(mine)
       if (mine.home) move(mine, mine.home.region, mine.home.size)
     }
   }
@@ -380,8 +405,10 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     mine.settledAt = mine.seenAt = time
     mine.reconciler.reset()
     // 앱을 보면서 화면과 같게 고쳤으면 더 확인할 것이 없다.
-    const { candidates } = session.getSnapshot()
-    if (candidates.some((winners) => winners.length === rounds().length && continues(winners, rounds()))) resume(mine)
+    if (isAnswered(mine)) {
+      trust(mine)
+      resume(mine)
+    }
     // 읽어 보러 간 자리가 가려져 있으면 다 읽어 보고 돌아올 수 없다.
     if (mine.trial && time - mine.searchedAt >= SEARCH_EVERY_MS) void search(mine)
   }
@@ -447,8 +474,16 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
           if (!failed && share === mine) resume(mine)
         })
         return
-      case 'hold':
+      case 'hold': {
+        const own = rounds()
+        const isOther = action.candidates.length > 0 && !action.candidates.some((winners) => winners.length >= own.length && continues(winners, own))
+        // 판이 적으면, 같은 자리에 온 옆 테이블의 판이 늘다가 내 기록과 우연히 같아질 수 있다.
+        if (isOther && own.length < ENOUGH_ROUNDS) {
+          remember(mine)
+          mine.isUnsure = true
+        }
         return hold(mine, action)
+      }
     }
   }
 
@@ -552,6 +587,8 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
         trial: null,
         others: [],
         isUnsure: false,
+        matched: [],
+        asked: [],
         settledAt: time,
         seenAt: time,
         matchedAt: time,
@@ -645,10 +682,11 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
       if (!mine || stateNow() !== 'hold') return { reason: 'ended' }
       if (choice.type === 'new-shoe') {
         const own = rounds()
-        const { reconciler } = mine
+        const { reconciler, matched } = mine
         const orders = choice.winners.length > 0 ? [choice.winners] : session.getSnapshot().candidates
+        const goesOn = (winners: readonly Winner[], before: readonly Round[]) => winners.length >= before.length && continues(winners, before)
         // 내 기록을 그대로 잇는 순서가 있거나 순서를 정하지 못했으면 화면에는 앞 슈가 남아 있을 수 있다. 앞 슈의 판을 새 슈로 옮기지 않고 화면이 바뀔 때까지 기다린다.
-        const isStale = orders.length === 0 || orders.some((winners) => winners.length === 0 || (winners.length >= own.length && continues(winners, own)))
+        const isStale = orders.length === 0 || orders.some((winners) => winners.length === 0 || goesOn(winners, own) || (matched.length > 0 && goesOn(winners, matched)))
         const imported = isStale ? [] : importRounds(mine, choice.winners)
         const failed = await startShoe(mine)
         if (failed) return failed
