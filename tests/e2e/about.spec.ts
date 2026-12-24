@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test as base } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { expectAccessible, openBoard } from './helpers.ts'
+import { expectAccessible, nextStep, openBoard } from './helpers.ts'
 
 const test = base.extend<{ noPageErrors: void }>({
   noPageErrors: [
@@ -46,6 +46,7 @@ test('탭을 바꾼 뒤에도 뒤로 버튼은 안내에 들어오기 전 화면
   await expect.poll(() => pathname(page)).toBe('/')
 
   await page.getByRole('button', { name: /시작하기$/ }).click()
+  await nextStep(page)
   await page.getByRole('contentinfo').getByRole('link', { name: '이용약관' }).click()
   await expect(h2(page, '이용약관')).toBeVisible()
   await tabs.getByRole('link', { name: '개인정보처리방침' }).click()
