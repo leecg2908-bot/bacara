@@ -7,7 +7,7 @@ export function PlacePanel() {
   const { t, format } = useI18n()
   const words = t.capture.place
   const { capture, android } = useServices()
-  const { region, board, candidates, problem, isCovered } = useCapture()
+  const { region, board, candidates, problem, tiePlan, isCovered } = useCapture()
   const id = useId()
   const counts = board?.counts
   return (
@@ -28,7 +28,7 @@ export function PlacePanel() {
                   {format(t.board.count, { count: counts.total })} · <CountsText counts={counts} />
                 </p>
               )}
-              <p>{problem ? t.capture.problem[problem] : candidates.length > 0 && words.readable}</p>
+              <p>{problem && !tiePlan ? t.capture.problem[problem] : (tiePlan || candidates.length > 0) && words.readable}</p>
             </>
           )}
         </div>

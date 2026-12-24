@@ -71,6 +71,31 @@ test('맞는 순서가 둘이면 고르기 전에는 시작할 수 없다', asyn
   expect(['BTBPBBPPBPPBP', 'TBBPBBPPBPPBP']).toContain(await recorded(page))
 })
 
+test('타이가 많으면 이어서 나온 곳을 정한 뒤 화면과 같은 순서로 시작한다', async ({ page }) => {
+  const code = 'BPPTTBTPPBBTTTPBPTBB'
+  const screen = await fakeScreenShare(page)
+  await openBoard(page)
+  await pickScreen(page, screen, code)
+  await checkResults(page)
+
+  await expect(page.getByText('자리를 정할 타이가 3번 남았어요.')).toBeVisible()
+  await expect(button(page, '자동 기록 시작')).toBeDisabled()
+  await expectAccessible(page)
+  await expectNoHorizontalOverflow(page)
+  await button(page, '2열 2행 플레이어 다음: 타이 늘리기').click()
+  await button(page, '5열 2행 뱅커 다음: 타이 늘리기').click()
+  // 막힌 버튼으로 바뀌어도 초점이 남아 키보드로 이어서 누를 수 있다.
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('타이의 자리를 모두 정했어요.')).toBeVisible()
+  await button(page, '자동 기록 시작').click()
+  await roundCount(page, code.length)
+  await saved(page)
+  expect(await recorded(page)).toBe(code)
+  // 시작한 뒤에는 다음 판을 스스로 이어서 기록한다.
+  await screen.show(`${code}P`)
+  await roundCount(page, code.length + 1)
+})
+
 test.describe('현재 슈와 다른 화면', () => {
   test('고르기 전에는 현재 슈가 바뀌지 않고, 바꾸면 되돌릴 수 있다', async ({ page }) => {
     const screen = await fakeScreenShare(page)

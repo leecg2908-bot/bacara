@@ -1,6 +1,6 @@
 // 화면 공유부터 자동 기록까지의 상태 (사용자 플로우 3, 5~7장). 화면 이미지는 이 파일에 오지 않는다.
 import type { Round, RoundSource, Winner } from '@scoreboard/core'
-import { MIN_CONFIDENCE, connectScreen, createReconciler, diffRounds, roundCells, screenRounds, signatureOf } from '@scoreboard/vision'
+import { MIN_CONFIDENCE, connectScreen, createReconciler, diffRounds, planTies, roundCells, screenRounds, signatureOf } from '@scoreboard/vision'
 import type { BoardSnapshot, CaptureSession, HoldAction, LostReason, Reconciler, Region, ScreenProfile, ScreenRound } from '@scoreboard/vision'
 import { findCalibration } from '../storage/calibrationStore.ts'
 import type { CalibrationStore, CaptureError, CaptureService, DeviceStatusStore, ProfileStore, Recorder } from '../state/types.ts'
@@ -234,9 +234,10 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     mine.shown = mine.stable
     const { region, size, profile } = mine
     const { problem, ...found } = connectScreen(board, rounds(), profile)
+    const tiePlan = (problem === 'too-many-ties' && planTies(board, profile)) || undefined
     const isMisread = problem === 'unreadable' || problem === 'no-match'
     const isSmall = region !== null && size !== null && region.width * size.width < profile.panelSize.width * LEAST_SCALE
-    patch({ board, minConfidence: board.minConfidence, relation: undefined, ...found, problem: isMisread && isSmall ? 'too-small' : problem })
+    patch({ board, minConfidence: board.minConfidence, relation: undefined, ...found, problem: isMisread && isSmall ? 'too-small' : problem, tiePlan })
   }
 
   /** 화면을 돌린 직후에는 로드 판이 아직 없을 수 있어 찾을 때까지 되풀이한다. 크기가 또 바뀌면 기다리지 않고 찾는다. */

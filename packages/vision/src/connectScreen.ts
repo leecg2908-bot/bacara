@@ -12,6 +12,10 @@ export interface Connection {
   problem?: ReadProblem
 }
 
+/** 화면의 판 순서가 내 기록에 이어지는지. 아직 화면에 나오지 않은 판을 몇 판 먼저 적었어도 이어진다. */
+export const continuesLedger = (candidate: readonly Winner[], mine: readonly Winner[]): boolean =>
+  startsWith(candidate, mine) || (mine.length - candidate.length <= MAX_AHEAD && startsWith(mine, candidate))
+
 const startsWith = (whole: readonly Winner[], part: readonly Winner[]) => part.every((winner, index) => whole[index] === winner)
 
 export function connectScreen(screen: BoardSnapshot, ledger: readonly Round[], profile: ScreenProfile): Connection {
@@ -29,8 +33,6 @@ export function connectScreen(screen: BoardSnapshot, ledger: readonly Round[], p
   // 집계는 읽었으므로 여기서 막히면 잘못 읽은 칸이 있는 것이다.
   if (!first.ok) return { candidates: [], problem: first.reason === 'unreadable' ? 'no-match' : first.reason }
   if (first.candidates.length === 0) return { candidates: [], problem: 'no-match' }
-  const joined = first.candidates.filter(
-    (candidate) => startsWith(candidate, mine) || (mine.length - candidate.length <= MAX_AHEAD && startsWith(mine, candidate)),
-  )
+  const joined = first.candidates.filter((candidate) => continuesLedger(candidate, mine))
   return joined.length > 0 ? { candidates: joined, relation: 'continues' } : { candidates: first.candidates, relation: 'differs' }
 }

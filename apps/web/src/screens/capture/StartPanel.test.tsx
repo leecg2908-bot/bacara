@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SCREEN_PROFILES, planTies } from '@scoreboard/vision'
 import type { CaptureSession } from '@scoreboard/vision'
 import { winnersOf } from '@scoreboard/vision/testing'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -163,6 +164,74 @@ describe('순서 후보가 둘 이상일 때', () => {
     expect(screen.queryByRole('group', { name: '맞는 순서를 골라 주세요' })).toBeNull()
     await user.click(button('자동 기록 시작'))
     expect(confirm).toHaveBeenCalledExactlyOnceWith(winnersOf('BTPB'), 'continue')
+  })
+})
+
+describe('타이의 자리가 너무 여러 가지일 때', () => {
+  const TIES = 'BTTPTTTBTPTB'
+  const readTies = (code: string): Partial<Session> => ({ ...read([code]), candidates: [], relation: undefined, problem: 'too-many-ties', tiePlan: planTies(boardOf(code), SCREEN_PROFILES[0]!)! })
+  const more = (place: string) => button(`${place}: 타이 늘리기`)
+  const less = (place: string) => button(`${place}: 타이 줄이기`)
+  const times = () => screen.getAllByRole('status').filter((element) => element.tagName === 'OUTPUT').map((element) => element.textContent)
+  const isOff = (element: Element) => element.getAttribute('aria-disabled') === 'true'
+  const FIRST = '1열 1행 뱅커 다음'
+  const SECOND = '2열 1행 플레이어 다음'
+
+  it('자리마다 나온 횟수를 모두 정하면 그 순서로 시작한다', async () => {
+    const { user, confirm } = open(readTies(TIES))
+    expect(screen.getByText('화면에서 12판을 읽었어요')).toBeTruthy()
+    expect(screen.queryByText(/다음 슈부터 연결해 주세요\.$/)?.closest('.alert') ?? null).toBeNull()
+    // 표시가 있는 칸에는 적어도 한 번 나왔다. 첫 칸은 첫 결과의 앞인지 다음인지 몰라 비워 둔다.
+    expect(times()).toEqual(['0번', '0번', '1번', '1번', '1번'])
+    expect(screen.getByText('자리를 정할 타이가 4번 남았어요.')).toBeTruthy()
+    expect(button('자동 기록 시작').disabled).toBe(true)
+    expect(describedBy(button('자동 기록 시작'))).toContain('타이의 자리를 모두 정하면')
+
+    for (const place of [FIRST, FIRST, SECOND, SECOND]) await user.click(more(place))
+    expect(screen.getByText('타이의 자리를 모두 정했어요.')).toBeTruthy()
+    await user.click(button('자동 기록 시작'))
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(winnersOf(TIES), 'continue')
+  })
+
+  it('확실한 횟수보다 줄이거나 집계보다 늘릴 수 없고, 첫 칸의 몫은 남겨 둔다', async () => {
+    const { user } = open(readTies(TIES))
+    expect(isOff(less(SECOND))).toBe(true)
+    await user.click(less(SECOND))
+    expect(times()[2]).toBe('1번')
+    for (let count = 0; count < 5; count += 1) await user.click(more(SECOND))
+    expect(times()).toEqual(['0번', '0번', '4번', '1번', '1번'])
+    expect(isOff(more(SECOND))).toBe(true)
+    expect(screen.getByText('첫 칸의 타이가 첫 결과의 앞인지 다음인지 정해 주세요.')).toBeTruthy()
+    await user.click(more('첫 결과보다 앞'))
+    // 막힌 버튼에도 초점이 남아 키보드로 이어서 고칠 수 있다.
+    expect(document.activeElement).toBe(more('첫 결과보다 앞'))
+    expect(button('자동 기록 시작').disabled).toBe(false)
+    await user.click(less('첫 결과보다 앞'))
+    expect(button('자동 기록 시작').disabled).toBe(true)
+  })
+
+  it('정하는 사이에 새 판이 나와도 정한 자리는 남고, 다른 슈로 바뀌면 처음부터 정한다', async () => {
+    const { user, set, confirm } = open(readTies(TIES))
+    for (const place of [FIRST, FIRST, SECOND]) await user.click(more(place))
+    set(readTies(`${TIES}P`))
+    expect(times()).toEqual(['0번', '2번', '2번', '1번', '1번'])
+    set(readTies('PTTPTTTBTPTB'))
+    expect(times()).toEqual(['0번', '0번', '1번', '1번', '1번'])
+    // 잠깐 다른 화면이 보였다가 돌아오면 정해 둔 자리가 그대로 남아 있다.
+    set(readTies(`${TIES}P`))
+    expect(times()).toEqual(['0번', '2번', '2번', '1번', '1번'])
+    await user.click(more(SECOND))
+    await user.click(button('자동 기록 시작'))
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(winnersOf(`${TIES}P`), 'continue')
+  })
+
+  it('지금 슈와 다르면 다 정하기 전에도 다르다고 알린다', async () => {
+    const { user, confirm } = open(readTies(TIES), 'PPP')
+    expect(screen.getByText('지금 슈의 3판과 화면이 달라요. 어떻게 할지 골라 주세요.')).toBeTruthy()
+    expect(button('새 슈로 시작').disabled).toBe(true)
+    for (const place of [FIRST, FIRST, SECOND, SECOND]) await user.click(more(place))
+    await user.click(button('새 슈로 시작'))
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(winnersOf(TIES), 'new-shoe')
   })
 })
 

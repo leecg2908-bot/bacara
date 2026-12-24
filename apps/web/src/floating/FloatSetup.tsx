@@ -21,7 +21,7 @@ export function FloatSetup() {
   const errorText = useCaptureErrorText()
   /** 시작하지 못한 이유와 그때의 판 순서 */
   const [failed, setFailed] = useState<{ error: CaptureError; rounds: string } | null>(null)
-  const { state, sourceSize, region, isHandPlaced, isBlack, isCovered, board, candidates, problem, relation } = useCapture()
+  const { state, sourceSize, region, isHandPlaced, isBlack, isCovered, board, candidates, problem, tiePlan, relation } = useCapture()
   const [winners] = candidates
   const isPlacing = state === 'calibrating'
   const isWaiting = !sourceSize || (isCovered && !region)
@@ -30,7 +30,8 @@ export function FloatSetup() {
   const isUnread = isPlacing ? !winners && problem !== 'scrolled' && problem !== 'too-many-ties' : problem === 'unreadable' || problem === 'too-small'
   const failures = useSearch(isUnread && region !== undefined && !isWaiting && !isBlack && !isHandPlaced)
 
-  const isPlaced = isPlacing && winners !== undefined && !isCovered && !isBlack
+  // 타이의 자리는 앱에서 정한다. 앱을 열었을 때 바로 정할 수 있게 결과 확인으로 넘긴다.
+  const isPlaced = isPlacing && (winners !== undefined || tiePlan !== undefined) && !isCovered && !isBlack
   useEffect(() => {
     if (isPlaced) capture.confirmRegion()
   }, [isPlaced, capture])
@@ -39,7 +40,7 @@ export function FloatSetup() {
   if (isWaiting) return <Note text={words.waiting} />
   // 처음 한 번은 세션이 찾았으므로 여기서 한 번 더 못 찾으면 두 번째다. 찾았지만 작거나 잘못 읽힌 칸이 있으면 창을 옮겨도 같다.
   if (region && (isCovered || (failures > 0 && problem !== 'no-match' && problem !== 'too-small'))) return <Note text={words.hidden} action={<MoveButton />} />
-  if (problem && (isHandPlaced || !isUnread || failures > 0)) return <Note text={words.problem[problem]} action={<OpenApp />} />
+  if (problem && (isHandPlaced || !isUnread || failures > 0)) return <Note text={tiePlan ? words.askTies : words.problem[problem]} action={<OpenApp />} />
   if (isPlacing || !winners || !board) return <Note text={t.capture.place.searching} />
   if (relation === 'differs') return <Note text={words.differs} action={<OpenApp />} />
   if (candidates.length > 1) return <Note text={words.ambiguous} action={<OpenApp />} />

@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Settings } from '@scoreboard/core'
-import { SCREEN_PROFILES, connectScreen } from '@scoreboard/vision'
+import { SCREEN_PROFILES, connectScreen, planTies } from '@scoreboard/vision'
 import type { BoardSnapshot } from '@scoreboard/vision'
 import { ServicesContext } from '../../app/ServicesContext.ts'
 import { AppShell } from '../../layout/AppShell.tsx'
 import { ToastProvider } from '../../layout/Toast.tsx'
 import { BoardReview } from '../../screens/capture/BoardReview.tsx'
+import { StartPanel } from '../../screens/capture/StartPanel.tsx'
 import { RegionEditor } from '../../screens/capture/RegionEditor.tsx'
 import type { FakeSession } from '../../testing/fakeCapture.ts'
 import { fakeServices } from '../../testing/fakeServices.ts'
@@ -14,6 +15,7 @@ import type { Demo } from '../DemoScreen.tsx'
 import { sampleScreen, type SampleScreen } from '../sampleScreen.ts'
 
 const SHORT = 'BbPPTBBPpBPPPPpBTTBBPBPPBBB'
+const TIES = 'BTTPPTBBPBTTPPPBTBPPTTBPBBTPPBPBTPP'
 const LONG = 'BbPPTBBPBPPPPpBTTBBPBPPBBBPBPPPPPPPBBPBTPPBbpPBBBBPPBPBPTBPPBBPBB'
 
 /** 읽은 칸 몇 개를 흐리게 읽힌 것으로 바꾼다. */
@@ -86,6 +88,11 @@ export const demo: Demo = {
     searching: () => <Parts key="searching" change={() => ({ region: undefined, board: undefined, candidates: [] })}><RegionEditor /></Parts>,
     review: () => <Parts key="review"><BoardReview /></Parts>,
     reviewUnsure: () => <Parts key="reviewUnsure" change={hardToRead}><BoardReview /></Parts>,
+    tooManyTies: () => (
+      <Parts key="tooManyTies" code={TIES} change={({ board }) => ({ state: 'syncing', tiePlan: planTies(board, SCREEN_PROFILES[0]!) ?? undefined })}>
+        <StartPanel onStarted={() => {}} />
+      </Parts>
+    ),
     reviewLong: () => <Parts key="reviewLong" code={LONG}><BoardReview /></Parts>,
     english: () => <Parts key="english" settings={{ locale: 'en' }} change={hardToRead}>{both}</Parts>,
     chinese: () => <Parts key="chinese" settings={{ locale: 'zh-Hans', markStyle: 'hanzi' }} change={hardToRead}>{both}</Parts>,

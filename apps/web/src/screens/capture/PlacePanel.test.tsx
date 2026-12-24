@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SCREEN_PROFILES, planTies } from '@scoreboard/vision'
 import type { CaptureSession } from '@scoreboard/vision'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -51,6 +52,13 @@ describe('위치 맞추기 안내', () => {
     open({ region, board: { ...boardOf('BPPT'), counts: null }, problem })
     expect(screen.getByText(new RegExp(message))).toBeTruthy()
     expect(screen.queryByText('로드 판이 읽혀요')).toBeNull()
+  })
+
+  it('타이의 자리를 다음 단계에서 정할 수 있으면 읽힌다고 알린다', () => {
+    const board = boardOf('BTTPTTTBTPTB')
+    open({ region, board, problem: 'too-many-ties', tiePlan: planTies(board, SCREEN_PROFILES[0]!)! })
+    expect(screen.getByText('로드 판이 읽혀요')).toBeTruthy()
+    expect(screen.queryByText(/타이가 나온 자리를 정할 수 없어요/)).toBeNull()
   })
 
   it('같은 결과가 다시 와도 화면 낭독기가 되풀이하지 않게 그대로 두고, 바뀐 문구만 바꾼다', async () => {

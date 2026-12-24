@@ -1,7 +1,9 @@
 import { useId, useState } from 'react'
-import type { Round } from '@scoreboard/core'
+import type { MainWinner, Round } from '@scoreboard/core'
+import { completeTies, continuesLedger } from '@scoreboard/vision'
 import { useCapture, useDevice, useRecorder, useServices } from '../../app/ServicesContext.ts'
 import { CandidateList } from '../../components/CandidateList.tsx'
+import { TiePicker } from '../../components/TiePicker.tsx'
 import { useCaptureErrorText } from '../../components/useCaptureErrorText.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { returnFocus } from '../../layout/keepFocus.ts'
@@ -20,7 +22,7 @@ export function StartPanel({ onStarted }: StartPanelProps) {
   const { capture } = useServices()
   const { isWriter } = useDevice()
   const { status, shoe } = useRecorder()
-  const { board, candidates, problem, relation } = useCapture()
+  const { board, candidates, tiePlan, ...read } = useCapture()
   const errorText = useCaptureErrorText()
   const [isBusy, setBusy] = useState(false)
   const [error, setError] = useState<CaptureError | null>(null)
@@ -31,12 +33,26 @@ export function StartPanel({ onStarted }: StartPanelProps) {
   const [choice, setChoice] = useState<{ content: string; index: number | null }>({ content, index: null })
   if (choice.content !== content) setChoice({ content, index: null })
 
-  const isRead = relation !== undefined && !problem
-  const mustChoose = candidates.length > 1 && choice.index === null
-  const winners = mustChoose ? undefined : candidates[choice.index ?? 0]
-  const count = (winners ?? candidates[0])?.length ?? 0
+  // 정하는 사이에 새 판이 나와도 이미 정한 자리는 남긴다. 다른 슈로 바뀌었으면 처음부터 정한다.
+  const [placed, setPlaced] = useState<{ rounds: readonly MainWinner[]; ties: ReadonlyMap<number, number> }>({ rounds: [], ties: new Map() })
+  const kept = tiePlan && placed.rounds.every((winner, index) => winner === tiePlan.rounds[index]) ? placed.ties : new Map<number, number>()
+  const chosen = tiePlan?.spots.map(({ after, known }) => Math.max(known, kept.get(after) ?? 0))
+  // 잘못 읽은 화면에서 정한 수라 집계보다 많으면 버린다.
+  const isTooMany = tiePlan && chosen && chosen.reduce((sum, count) => sum + count, 0) > tiePlan.total
+  const ties = isTooMany ? tiePlan.spots.map(({ known }) => known) : chosen
+  const completed = tiePlan && ties && completeTies(tiePlan, ties)
+
   const before = shoe?.rounds ?? []
   const mine = before.length
+  const own = before.map((round) => round.winner)
+  const problem = tiePlan ? undefined : read.problem
+  // 타이의 자리를 다 정하기 전에도 뱅커와 플레이어의 순서가 다르면 다른 화면이다.
+  const isJoined = tiePlan && (completed ? continuesLedger(completed, own) : continuesLedger(tiePlan.rounds, own.filter((winner) => winner !== 'tie')))
+  const relation = tiePlan ? (isJoined ? 'continues' : 'differs') : read.relation
+  const isRead = relation !== undefined && !problem
+  const mustChoose = tiePlan ? !completed : candidates.length > 1 && choice.index === null
+  const winners = mustChoose ? undefined : (completed ?? candidates[choice.index ?? 0])
+  const count = tiePlan ? tiePlan.rounds.length + tiePlan.total : ((winners ?? candidates[0])?.length ?? 0)
 
   const start = async (mode: StartMode) => {
     if (!winners) return
@@ -85,10 +101,13 @@ export function StartPanel({ onStarted }: StartPanelProps) {
       {isRead && (
         <>
           {candidates.length > 1 && <CandidateList candidates={candidates} value={choice.index} onChange={(index) => setChoice({ content, index })} />}
+          {tiePlan && ties && (
+            <TiePicker plan={tiePlan} ties={ties} onChange={(index, next) => setPlaced({ rounds: tiePlan.rounds, ties: new Map([...kept, [tiePlan.spots[index]?.after ?? 0, next]]) })} />
+          )}
           <p>{relation === 'differs' ? format(words.differs, { mine }) : effect()}</p>
           {mustChoose && (
             <p id={`${id}-choose`} className="muted">
-              {t.auto.candidates.chooseFirst}
+              {tiePlan ? t.capture.ties.placeFirst : t.auto.candidates.chooseFirst}
             </p>
           )}
         </>

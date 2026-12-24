@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { SCREEN_PROFILES } from '@scoreboard/vision'
+import { SCREEN_PROFILES, planTies } from '@scoreboard/vision'
 import type { BoardSnapshot, CaptureSession } from '@scoreboard/vision'
 import { look, winnersOf } from '@scoreboard/vision/testing'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -62,6 +62,17 @@ const button = (name: string) => screen.queryByRole('button', { name })
 const press = (name: string) => act(async () => void fireEvent.click(screen.getByRole('button', { name })))
 const SEARCHING = '화면에서 로드 판을 찾고 있어요'
 const HIDDEN = '로드 판이 보이게 해 주세요. 창이 가리면 옮겨 주세요'
+
+it('타이의 자리를 정해야 하면 결과 확인으로 넘기고 앱에서 정하게 한다', async () => {
+  const code = 'BTTPTTTBTPTB'
+  const board = boardOf(code)
+  const { confirmRegion, locate, pass } = show({ ...NOT_READ, board, problem: 'too-many-ties', tiePlan: planTies(board, SCREEN_PROFILES[0]!)! })
+  expect(confirmRegion).toHaveBeenCalledOnce()
+  await pass(10_000)
+  expect(locate).not.toHaveBeenCalled()
+  expect(screen.getByText('타이가 나온 자리를 앱에서 정해 주세요')).toBeTruthy()
+  expect(button('앱에서 확인')).toBeTruthy()
+})
 
 describe('라이브 화면을 기다릴 때', () => {
   it.each([

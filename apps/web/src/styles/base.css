@@ -82,11 +82,12 @@ a.button {
   color: var(--text);
 }
 
-.button:hover:not(:disabled) {
+.button:hover:not(:disabled, [aria-disabled='true']) {
   border-color: var(--text-muted);
 }
 
-.button:disabled {
+.button:disabled,
+.button[aria-disabled='true'] {
   color: var(--text-muted);
   border-style: dashed;
   cursor: not-allowed;

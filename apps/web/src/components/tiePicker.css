@@ -1,0 +1,41 @@
+.ties {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ties legend {
+  padding: 0;
+  font: var(--heading);
+}
+
+.ties ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ties li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--touch) 3.5em var(--touch);
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ties li .button {
+  padding: 0;
+  font: var(--action);
+}
+
+.ties output {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ties [role='status'] {
+  font-weight: 700;
+}
