@@ -266,7 +266,8 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
           deletedAtVersion ??= seen
           return
         }
-        if ((await shoes.get(current.shoe.id))?.deletedAt === undefined) return
+        // 저장하는 사이에 완전히 지워졌으면 이미 내려놓았다.
+        if (current && (await shoes.get(current.shoe.id))?.deletedAt === undefined) return
       }
       const active = await shoes.getActive()
       // 읽는 동안 입력이 있었으면 그 저장의 알림에서 다시 읽는다. 그사이 숨긴 슈에 적은 것이면 사라지지 않게 다시 보여 준다.
