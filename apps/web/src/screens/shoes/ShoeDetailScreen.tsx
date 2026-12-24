@@ -50,8 +50,9 @@ function Detail({ shoeId }: { shoeId: string }) {
   const { t } = useI18n()
   const { result, failed, retry } = useShoe(shoeId)
   const { shoe: recording, isOvertaken } = useRecorder()
-  const recorded = recording?.id === shoeId ? recording : null
-  const shown = useMemo(() => withRecorded(result?.data, recorded, isOvertaken), [result, recorded, isOvertaken])
+  const stored = result?.data
+  const isKnown = stored !== undefined || recording?.id === shoeId
+  const shown = useMemo(() => (isKnown ? withRecorded(stored, recording, isOvertaken) : undefined), [isKnown, stored, recording, isOvertaken])
   const deleteShoe = useDeleteShoe()
   /** 삭제해 화면을 떠나는 동안에는 '찾을 수 없음'을 보이지 않는다. */
   const [leaving, setLeaving] = useState<Shoe | null>(null)

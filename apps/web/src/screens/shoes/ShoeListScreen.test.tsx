@@ -88,6 +88,22 @@ describe('목록', () => {
     expect(rows()[0]!.textContent).toContain('8판')
   })
 
+  it('저장하지 못하는 동안 새 슈를 시작해도 기록 중인 슈는 하나다', async () => {
+    const recordingNames = () => rows().flatMap((row) => (row.textContent!.includes('기록 중') ? [within(row).getByRole('link').textContent] : []))
+    const shoes = [shoeOf('BPBPP', { id: id(1), title: '첫째' })]
+    const shoe = shoeOf('BB', { id: id(2), title: '둘째' })
+    show({ shoes, recorder: { shoe }, device: { saveState: 'failed' } })
+    await loaded()
+    expect(names()).toEqual(['둘째', '첫째'])
+    expect(recordingNames()).toEqual(['둘째'])
+    cleanup()
+    // 권한을 넘겼으면 다른 탭이 저장된 슈에 이어 적는다.
+    show({ shoes, recorder: { shoe, isOvertaken: true }, device: { saveState: 'failed', isWriter: false } })
+    await loaded()
+    expect(names()).toEqual(['둘째', '첫째'])
+    expect(recordingNames()).toEqual(['첫째'])
+  })
+
   it('불러오지 못하면 알리고 다시 시도한다', async () => {
     const fake = fakeServices({ shoes: three() })
     const list = vi.spyOn(fake.services.shoes, 'list').mockRejectedValueOnce(new Error('broken'))
