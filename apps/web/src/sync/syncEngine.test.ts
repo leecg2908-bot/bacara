@@ -616,6 +616,46 @@ describe('삭제', () => {
     expect(other.server.visible()).toContain('BPT')
   })
 
+  it('다른 기기가 열고 닫기만 한 슈는 그 소식을 받기 전에 지워도 되살아나지 않고, 이름을 바꾼 슈는 되살아난다', async () => {
+    const { server, phone, pc, id } = await shared()
+    await phone.recorder.openShoe(id)
+    await phone.sync.syncNow()
+    await phone.recorder.startNewShoe()
+    await phone.sync.syncNow()
+    await pc.shoes.hide(id)
+    await pc.shoes.purge(id)
+    for (const target of [pc, phone]) await target.sync.syncNow()
+    expect([server.visible(), await pc.list(), await phone.list()]).toEqual([[''], [''], ['']])
+
+    const other = await shared()
+    await other.phone.shoes.rename(other.id, '저녁')
+    await other.phone.sync.syncNow()
+    await other.pc.shoes.hide(other.id)
+    await other.pc.shoes.purge(other.id)
+    for (const target of [other.pc, other.phone]) await target.sync.syncNow()
+    expect([other.server.visible(), await other.pc.list(), await other.phone.list()]).toEqual([['', 'BP'], ['', 'BP'], ['', 'BP']])
+  })
+
+  it('올린 뒤 응답을 잃고 지웠어도, 그사이 다른 기기에서 이름을 바꿨으면 되살린다', async () => {
+    const { server, phone, pc, id } = await shared()
+    await phone.recorder.openShoe(id)
+    await phone.record('T')
+    server.interruptWith((method, when) => {
+      if (method !== 'PUT' || when !== 'after') return
+      if (server.visible().includes('BPT')) throw new ApiError(0, 'NETWORK')
+    })
+    await phone.sync.syncNow()
+    server.interruptWith(null)
+    await pc.sync.syncNow()
+    await pc.shoes.rename(id, '저녁')
+    await pc.sync.syncNow()
+    await phone.shoes.hide(id)
+    await phone.shoes.purge(id)
+    await phone.sync.syncNow()
+    expect(server.visible()).toContain('BPT')
+    expect((await phone.shoes.get(id))?.title).toBe('저녁')
+  })
+
   describe('되돌리기를 기다리는 동안 다른 기기가 바꾼 것을 받아도', () => {
     /** 휴대폰에는 아직 올리지 않은 판이 있는 슈를 지우고, 되돌릴 수 있는 동안 동기화가 돈다. */
     async function hidden(change: (pc: Awaited<ReturnType<typeof device>>, id: string) => Promise<unknown>) {

@@ -43,7 +43,6 @@ export interface ShoeWriter {
   remove(id: string): Promise<void>
   /** 이 기기에서 지운 것으로 하고, 서버에 있을 수 있으면 삭제를 보낼 목록에 넣는다. */
   removeAndQueue(shoe: Shoe): Promise<void>
-  queue(id: string, op: OutboxEntry['op'], revision: number): Promise<void>
   /** 모든 슈를 서버에 올린 적이 없는 상태로 되돌리고 다시 보낼 목록에 넣는다. */
   detachAll(): Promise<void>
 }
@@ -204,11 +203,12 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
 
   /** 서버에 있을 수 있는 슈만 삭제를 남긴다. */
   async function remove(tx: IDBTransaction, id: string, revision: unknown, changed: () => void) {
+    const before = await load(tx, id)
     await requestResult(tx.objectStore('shoes').delete(id))
     const entry = (await requestResult(tx.objectStore('outbox').get(id))) as OutboxEntry | undefined
     const known = typeof revision === 'number' && revision > 0 ? revision : 0
     // 보냈지만 응답을 못 받은 슈도 서버에 있을 수 있다.
-    if (known > 0 || entry?.sent !== undefined) await queue(tx, id, 'delete', known)
+    if (known > 0 || entry?.sent !== undefined) await queue(tx, id, 'delete', known, before)
     else await requestResult(tx.objectStore('outbox').delete(id))
     changed()
   }
@@ -229,7 +229,6 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
           changed()
         },
         removeAndQueue: (shoe) => remove(tx, shoe.id, shoe.revision, changed),
-        queue: (id, op, revision) => queue(tx, id, op, revision),
         async detachAll() {
           await requestResult(tx.objectStore('outbox').clear())
           for (const value of await rawAll(tx)) {

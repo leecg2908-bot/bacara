@@ -103,8 +103,8 @@ export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncSto
 
     if (!local) {
       if (entry?.op === 'delete' && remote.deletedAt === undefined) {
-        // 내가 보낸 뒤 응답을 못 받고 지운 슈면 삭제를 이어 간다. 다른 기기가 고친 슈면 되살린다.
-        if (entry.sent?.rounds === theirs.rounds) {
+        // 마지막으로 같았던 판과 이름 그대로면 다른 기기는 열거나 닫기만 했다. 삭제를 이어 간다. 고친 슈면 되살린다.
+        if (basesOf(entry, remote, theirs).every((base) => base && isSame(base, theirs))) {
           await putEntry(tx, { ...entry, revision: remote.revision })
           return true
         }
@@ -221,14 +221,14 @@ export function createSyncStore({ db, shoes, now, newId, undoWindowMs }: SyncSto
         const { tx } = writer
         const local = await writer.load(sent.id)
         const entry = await entryOf(tx, sent.id)
+        const base = contentOf(sent)
         if (!local) {
           // 보내는 동안 이 슈를 지웠으면 방금 저장된 것을 지운다. 기기 기록을 모두 지운 것이면 서버에는 남긴다.
-          if (entry?.op === 'delete') await writer.queue(sent.id, 'delete', revision)
+          if (entry?.op === 'delete') await putEntry(tx, { ...entry, revision, base })
           return
         }
         await writer.putOnly({ ...local, revision: Math.max(local.revision, revision) })
         if (entry?.op !== 'put') return
-        const base = contentOf(sent)
         if (local.status === sent.status && isSame(contentOf(local), base)) await deleteEntry(tx, sent.id)
         // 보내는 동안 더 바꿨다. 서버와 같은 것은 보낸 것까지다.
         else await putEntry(tx, { ...entry, revision, base })
