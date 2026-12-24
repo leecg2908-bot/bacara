@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { androidShell, floatWindow, goLive } from './androidShell.ts'
-import { button, expectAccessible, letters, openBoard, record, roundCount, saved, storedShoes } from './helpers.ts'
+import { button, expectAccessible, letters, nextStep, openBoard, record, roundCount, saved, storedShoes } from './helpers.ts'
 
 test.skip(({ viewport }) => viewport?.width !== 360, '휴대폰에서만 쓰는 앱이다')
 
@@ -109,6 +109,7 @@ test('창에서 앱으로 돌아오면 마지막 라이브 화면으로 위치�
   await expect.poll(() => page.locator('video').evaluate(countColors)).toBeGreaterThan(20)
   await expectAccessible(page)
   await button(page, '이 위치로 결과 확인').click()
+  await nextStep(page)
   await button(page, '자동 기록 시작').click()
   await roundCount(page, 5)
   await button(page, '라이브 앱으로').click()
@@ -145,6 +146,19 @@ test('휴대폰을 잠가 끊기면 이유를 알리고, 다시 연결할 때 �
   await expect(floatWindow(page).getByText('화면에서 7판을 읽었어요')).toBeVisible({ timeout: 20_000 })
   await inWindow(page, '자동 기록 시작').click()
   await recorded(page).toBe('BPPTBBP')
+})
+
+test('자동 기록 중에 앱이 꺼졌으면 다시 열 때 끊긴 것을 알린다', async ({ page }) => {
+  const android = await androidShell(page)
+  android.cutBefore()
+  await openBoard(page)
+  await expect(page.getByText('화면 연결이 끊겼어요')).toBeVisible()
+  await expect(page.getByText('안드로이드가 화면 공유를 끝냈어요.')).toBeVisible()
+  await expectAccessible(page)
+  await button(page, '수동으로 계속').click()
+  await expect(page.getByText('화면 연결이 끊겼어요')).toBeHidden()
+  await record(page, 'B')
+  await roundCount(page, 1)
 })
 
 test('화면을 고르지 않으면 기록판으로 돌아가 직접 입력할 수 있다', async ({ page }) => {

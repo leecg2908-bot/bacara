@@ -6,6 +6,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createServices, type ServicesOptions } from '../state/createServices.ts'
 import { createFakeChannels, createFakeLocks, createIds, createManualTimer, until } from '../state/testing/fakes.ts'
+import { fakeServices } from '../testing/fakeServices.ts'
 import { createCaptureSession } from './captureSession.ts'
 import { COVERED, LOCATED, PROFILE_ID, boardOf, createFakeScreen, type Shown } from './testing/fakeScreen.ts'
 
@@ -163,6 +164,20 @@ describe('화면 선택', () => {
     await share('B')
     expect(screen.stopped).toBe(1)
     expect(session().preview).toEqual({ id: 'stream-3' })
+  })
+})
+
+describe('안드로이드 앱이 읽던 중에 꺼졌으면', () => {
+  it('끊긴 것을 알리며 시작하고, 다시 연결하거나 직접 입력할 수 있다', async () => {
+    const screen = createFakeScreen()
+    const createAndroidApp = async () => ({ ...fakeServices({ android: {} }).services.android!, openScreen: screen.open, wasCut: true })
+    const { capture, session } = await setup('BP', { createAndroidApp })
+    expect(session()).toMatchObject({ state: 'lost', lostReason: 'system' })
+    await capture.selectScreen(PROFILE_ID)
+    expect(session()).toMatchObject({ state: 'calibrating' })
+    expect(session().lostReason).toBeUndefined()
+    capture.stop()
+    expect(session().state).toBe('idle')
   })
 })
 

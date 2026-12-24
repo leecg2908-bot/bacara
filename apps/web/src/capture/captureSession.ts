@@ -12,6 +12,8 @@ import type { OpenScreen, ScreenReader } from './screenReader.ts'
 
 export interface CaptureSessionOptions {
   openScreen: OpenScreen
+  /** 앱이 화면을 읽던 중에 꺼졌다. 말없이 처음부터 시작하면 사용자는 계속 기록된 줄 안다. */
+  wasCut?: boolean
   recorder: Recorder
   device: DeviceStatusStore
   calibrations: CalibrationStore
@@ -101,8 +103,8 @@ const LEAST_SCALE = 0.6
 const TRIAL_FRAMES = 2 * STABLE_FRAMES + 1
 
 export function createCaptureSession(options: CaptureSessionOptions): CaptureService & { dispose(): void } {
-  const { openScreen, recorder, device, calibrations, profiles, now, newId } = options
-  const session = createValue<Session>(IDLE)
+  const { openScreen, wasCut, recorder, device, calibrations, profiles, now, newId } = options
+  const session = createValue<Session>(wasCut ? { ...IDLE, state: 'lost', lostReason: 'system' } : IDLE)
   const newShoeListeners = new Set<NewShoeListener>()
   let share: Share | null = null
   /** 선택 창이 열린 사이에 그만두었는지 알아내는 번호 */

@@ -55,6 +55,41 @@ class FrameTest {
         assertFalse(shown { _, _ -> true })
     }
 
+    /** 우리 창이 떠 있는 화면. 바탕과 테두리의 색은 paint가 정한 대로 바뀌어 찍힌다. */
+    private fun windowUnder(paint: (color: Int) -> Int) = rowsWith(120, 200) { x, y ->
+        paint(
+            when {
+                x !in 20 until 80 || y !in 40 until 90 -> 0xF4F4F4
+                x < 24 || x >= 76 || y < 44 || y >= 86 -> EDGE_COLOR
+                y < 56 -> 0x18211F
+                else -> 0x0E1413
+            },
+        )
+    }
+
+    private fun Int.channels(change: (value: Int, channel: Int) -> Double) = (0..2).fold(0) { color, it -> (color shl 8) + change(this shr (16 - it * 8) and 0xFF, it).toInt() }
+
+    @Test
+    fun `다른 앱이 화면에 색을 덮어도 창의 자리를 안다`() {
+        // 화면을 어둡게 하거나 청색광을 줄이는 앱. 덮는 색과 그 불투명도
+        for ((color, share) in listOf(0x000000 to 0.25, 0x000000 to 0.6, 0xFF8C00 to 0.2, 0xFF3C00 to 0.5)) {
+            val scene = windowUnder { it.channels { value, channel -> value * (1 - share) + (color shr (16 - channel * 8) and 0xFF) * share } }
+            assertEquals("덮은 색 ${Integer.toHexString(color)} $share", window, scene.coveredBy(app = null, window, screen, 4, mayHide = false))
+        }
+        // 색 온도를 바꾸는 휴대폰은 파랑과 초록만 줄인다.
+        assertTrue(windowUnder { it.channels { value, channel -> value * listOf(1.0, 0.8, 0.55)[channel] } }.shows(window, 4))
+    }
+
+    @Test
+    fun `창의 자리에 다른 네모가 있어도 우리 창으로 보지 않는다`() {
+        fun framed(border: Int, inside: Int) = rowsWith(120, 200) { x, y -> if (x in 24 until 76 && y in 44 until 86) inside else border }.shows(window, 4)
+        assertFalse(framed(border = 0xFFFFFF, inside = 0x101010))
+        assertFalse(framed(border = 0x6E6E6E, inside = 0x000000))
+        assertFalse(framed(border = 0x101010, inside = 0xFFFFFF))
+        assertFalse(framed(border = 0x2A3FC0, inside = 0x0A0A12))
+        assertFalse(framed(border = 0xC8C8C8, inside = 0xFFFFFF))
+    }
+
     @Test
     fun `장면마다 우리 창이 가린 자리를 알린다`() {
         val framed = rowsWith(120, 200) { x, y -> if (x in 20 until 80 && y in 40 until 90 && (x < 24 || x >= 76 || y < 44 || y >= 86)) EDGE_COLOR else 0 }

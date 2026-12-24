@@ -1,5 +1,6 @@
 package com.example.scoreboard
 
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -8,7 +9,13 @@ import com.getcapacitor.BridgeWebViewClient
 import java.io.ByteArrayInputStream
 
 /** 웹 화면의 Worker가 장면을 달라고 하면 가장 최근 것 한 장을 건넨다. 어디에도 저장하지 않는다. */
-class FrameClient(bridge: Bridge, private val take: (share: String?) -> Frame?) : BridgeWebViewClient(bridge) {
+class FrameClient(bridge: Bridge, private val onGone: () -> Unit, private val take: (share: String?) -> Frame?) : BridgeWebViewClient(bridge) {
+    /** 메모리가 모자라면 시스템이 웹 화면의 프로세스만 끝낸다. 맡지 않으면 앱도 함께 죽는다. */
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        onGone()
+        return true
+    }
+
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         if (request.url.path != "/_screen/frame") return super.shouldInterceptRequest(view, request)
         if (CaptureService.capture == null) return reply(410, "Gone")

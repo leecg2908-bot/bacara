@@ -20,9 +20,10 @@
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
 
+        <!-- 적지 않은 설정이 바뀌면 시스템이 화면을 새로 만들어 캡처가 끝난다. 그래서 굵은 글자(fontWeightAdjustment)와 배경화면의 색(assetsPaths)까지 모두 적는다. -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density|fontScale"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density|fontScale|fontWeightAdjustment|assetsPaths|layoutDirection|colorMode|touchscreen|grammaticalGender"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>

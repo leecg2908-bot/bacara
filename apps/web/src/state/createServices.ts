@@ -31,7 +31,7 @@ export interface ServicesOptions {
   fetch?: typeof fetch
   openScreen?: OpenScreen
   /** 안드로이드 앱에서만 준다. 알림에 쓸 언어를 설정에서 읽는다. */
-  createAndroidApp?: (settings: SettingsStore) => Promise<AndroidApp & { openScreen: OpenScreen }>
+  createAndroidApp?: (settings: SettingsStore) => Promise<AndroidApp & { openScreen: OpenScreen; wasCut?: boolean }>
 }
 
 function browserSchedule(callback: () => void, ms: number): () => void {
@@ -106,7 +106,16 @@ export async function createServices(options: ServicesOptions = {}): Promise<Ser
   const calibrations = await createCalibrationStore({ db, now, newId, createChannel })
   const profiles = createProfileStore({ fetch: send })
   const android = (await options.createAndroidApp?.(settings)) ?? null
-  const capture = createCaptureSession({ openScreen: android?.openScreen ?? options.openScreen ?? openBrowserScreen, recorder, device, calibrations, profiles, now, newId })
+  const capture = createCaptureSession({
+    openScreen: android?.openScreen ?? options.openScreen ?? openBrowserScreen,
+    wasCut: android?.wasCut,
+    recorder,
+    device,
+    calibrations,
+    profiles,
+    now,
+    newId,
+  })
 
   const api = createApiClient(send)
   const isVisible = () => globalThis.document?.visibilityState !== 'hidden'

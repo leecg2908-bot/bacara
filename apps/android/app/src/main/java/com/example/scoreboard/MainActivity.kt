@@ -10,6 +10,8 @@ import com.getcapacitor.BridgeWebChromeClient
 
 class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 저장할 곳을 고르던 중에 앱이 꺼졌으면 상태를 되살려 마저 저장한다. 되살릴 것이 없으면 기록이 든 임시 파일을 남기지 않는다.
+        if (savedInstanceState == null) draftFile(this).delete()
         registerPlugin(ScreenPlugin::class.java)
         super.onCreate(savedInstanceState)
         bridge.webView.webChromeClient = object : BridgeWebChromeClient(bridge) {

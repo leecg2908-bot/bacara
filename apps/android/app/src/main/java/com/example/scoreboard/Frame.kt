@@ -5,6 +5,8 @@ import kotlin.math.abs
 
 /** 떠 있는 창의 테두리 색. 캡처한 장면에 우리 창이 찍혔는지 이 색으로 알아낸다. */
 const val EDGE_COLOR = 0x7FD1B9
+/** 창의 바탕색(tokens.css의 --bg). 머리줄의 색도 이와 거의 같다. */
+private const val WINDOW_COLOR = 0x0E1413
 
 /** 화면 한 장에서 읽을 부분. RGBA를 줄 사이 여백 없이 담는다. cover는 우리 창이 가린 자리 */
 class Frame(val width: Int, val height: Int, val area: Box, val pixels: ByteArray, val cover: Box?)
@@ -28,6 +30,21 @@ class WindowSight {
     }
 }
 
+private fun Int.channels() = (0..2).map { this shr (16 - it * 8) and 0xFF }
+
+private fun Int.isNear(other: Int) = channels().zip(other.channels()).all { (one, two) -> abs(one - two) <= 24 }
+
+/**
+ * 화면을 어둡게 하거나 청색광을 줄이는 앱이 색을 덮은 우리 창의 테두리와 안쪽인지. 그런 화면에서는 테두리가 정해 둔 색으로 찍히지 않는다.
+ * 덮은 색이 무엇이든 테두리와 바탕의 차이는 빨강, 초록, 파랑이 같은 비율로 준다. 색 온도를 바꾸면 파랑, 초록, 빨강 순서로 더 준다.
+ */
+private fun isTinted(border: Int, inside: Int): Boolean {
+    val (red, green, blue) = (0..2).map {
+        (border.channels()[it] - inside.channels()[it]).toDouble() / (EDGE_COLOR.channels()[it] - WINDOW_COLOR.channels()[it])
+    }
+    return red <= 1.1 && red >= green - 0.05 && green >= blue - 0.05 && blue >= 0.15
+}
+
 /** 캡처한 이미지의 화소. 줄마다 끝에 여백이 있을 수 있다. */
 class Rows(val width: Int, val height: Int, private val stride: Int, private val bytes: ByteBuffer) {
     fun cut(area: Box): ByteArray {
@@ -40,10 +57,10 @@ class Rows(val width: Int, val height: Int, private val stride: Int, private val
         return pixels
     }
 
-    private fun isEdge(x: Int, y: Int): Boolean {
-        if (x !in 0 until width || y !in 0 until height) return false
+    private fun color(x: Int, y: Int): Int? {
+        if (x !in 0 until width || y !in 0 until height) return null
         val at = y * stride + x * 4
-        return (0..2).all { abs((bytes.get(at + it).toInt() and 0xFF) - (EDGE_COLOR shr (16 - it * 8) and 0xFF)) <= 24 }
+        return (0..2).fold(0) { color, it -> (color shl 8) + (bytes.get(at + it).toInt() and 0xFF) }
     }
 
     /** 장면에 우리 창이 찍혔는지. 한 앱만 공유하면 창은 찍히지 않는다. edge는 테두리의 굵기 */
@@ -51,9 +68,13 @@ class Rows(val width: Int, val height: Int, private val stride: Int, private val
         fun ring(inset: Int) = listOf(0.25, 0.5, 0.75).flatMap {
             val x = window.left + (window.width * it).toInt()
             val y = window.top + (window.height * it).toInt()
-            listOf(isEdge(x, window.top + inset), isEdge(x, window.bottom - 1 - inset), isEdge(window.left + inset, y), isEdge(window.right - 1 - inset, y))
-        }.count { it }
-        return ring(edge / 2) >= 10 && ring(edge * 3) <= 4
+            listOfNotNull(color(x, window.top + inset), color(x, window.bottom - 1 - inset), color(window.left + inset, y), color(window.right - 1 - inset, y))
+        }
+        val border = ring(edge / 2)
+        val inside = ring(edge * 3)
+        if (border.count { it.isNear(EDGE_COLOR) } >= 10 && inside.count { it.isNear(EDGE_COLOR) } <= 4) return true
+        val tinted = border.firstOrNull { one -> border.count(one::isNear) >= 10 } ?: return false
+        return inside.count { isTinted(tinted, it) } >= 7
     }
 
     /**

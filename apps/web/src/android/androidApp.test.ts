@@ -57,6 +57,11 @@ describe('안드로이드 앱의 창과 권한', () => {
     expect([app.isFloating.getSnapshot(), app.canOverlay.getSnapshot()]).toEqual([true, true])
   })
 
+  it('앞의 화면이 읽던 중에 없어졌는지 알려 준다', async () => {
+    expect((await setup()).app.wasCut).toBe(false)
+    expect((await setup({ status: { isFloating: false, canOverlay: true, name: '앱', wasCut: true } })).app.wasCut).toBe(true)
+  })
+
   it('비켜 갈 로드 판의 자리를 비율로 알려 준다', async () => {
     const { app, calls } = await setup()
     app.moveWindow({ x: 0, y: 0.5, width: 1, height: 0.25 })

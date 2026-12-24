@@ -41,6 +41,19 @@ class ManifestTest {
     }
 
     @Test
+    fun `자동 기록 중에 휴대폰의 설정을 바꿔도 화면을 새로 만들지 않는다`() {
+        // 여기에 없는 설정이 바뀌면 시스템이 웹 화면을 없애고 다시 만들어 캡처가 끝난다. 굵은 글자와 배경화면의 색도 그렇다.
+        // 통신사(mcc, mnc)는 8부터 적지 않아도 다시 만들지 않는다.
+        assertEquals(
+            setOf(
+                "assetsPaths", "colorMode", "density", "fontScale", "fontWeightAdjustment", "grammaticalGender", "keyboard", "keyboardHidden", "layoutDirection",
+                "locale", "navigation", "orientation", "screenLayout", "screenSize", "smallestScreenSize", "touchscreen", "uiMode",
+            ),
+            all("activity").single().android("configChanges").split("|").toSet(),
+        )
+    }
+
+    @Test
     fun `기록을 클라우드 백업에 보내지 않고 암호화하지 않은 통신을 막는다`() {
         val app = all("application").single()
         assertEquals("false", app.android("allowBackup"))

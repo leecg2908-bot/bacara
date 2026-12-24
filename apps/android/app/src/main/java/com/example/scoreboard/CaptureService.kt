@@ -15,6 +15,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import androidx.core.content.edit
 
 /** 화면을 읽는 동안에만 떠 있는 서비스. 동의 하나로 캡처를 한 번만 시작하고, 휴대폰을 잠그면 끝낸다. */
 class CaptureService : Service() {
@@ -58,10 +59,14 @@ class CaptureService : Service() {
         val old = capture
         capture = ScreenCapture(this, projection) { ended -> main.post { if (capture === ended) finish("system") } }
         old?.stop()
+        mark(this, true)
     }
 
-    /** 앱을 최근 목록에서 지우면 웹 화면도 없어지므로 함께 끝낸다. */
-    override fun onTaskRemoved(rootIntent: Intent?) = finish("user")
+    /** 앱을 최근 목록에서 지우면 웹 화면도 없어지므로 함께 끝낸다. 스스로 끝낸 것이라 다음에 끊겼다고 알리지 않는다. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        finish("user")
+        mark(this, false)
+    }
 
     override fun onDestroy() {
         finish("system")
@@ -76,7 +81,9 @@ class CaptureService : Service() {
         ended.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
-        onEnd?.invoke(reason)
+        val tell = onEnd ?: return
+        mark(this, false)
+        tell(reason)
     }
 
     private fun notification(request: Request): Notification {
@@ -100,6 +107,7 @@ class CaptureService : Service() {
         /** 장면을 건네는 스레드에서도 읽는다. */
         @Volatile var capture: ScreenCapture? = null
             private set
+        /** 끝난 것을 들을 웹 화면. 없으면 다음 웹 화면이 takeCut으로 안다. */
         var onEnd: ((reason: String) -> Unit)? = null
 
         fun start(context: Context, request: Request) {
@@ -116,5 +124,13 @@ class CaptureService : Service() {
         fun stop(id: Int?) {
             if (id == null || capture?.id == id) running?.finish("user")
         }
+
+        /** 캡처하는 동안 켜 두는 표시. 앱이 꺼지거나 웹 화면이 없어져 끝난 것을 알리지 못하면 켜진 채 남는다. */
+        private fun mark(context: Context, isOn: Boolean) = marks(context).edit { putBoolean("isOn", isOn) }
+
+        private fun marks(context: Context) = context.getSharedPreferences("capture", Context.MODE_PRIVATE)
+
+        /** 알리지 못하고 끝난 캡처가 있었는지. 새로 시작한 웹 화면이 한 번만 묻는다. */
+        fun takeCut(context: Context) = marks(context).getBoolean("isOn", false).also { if (it) mark(context, false) }
     }
 }

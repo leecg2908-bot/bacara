@@ -2,10 +2,12 @@ package com.example.scoreboard
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AppOpsManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
+import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewConfiguration
@@ -20,8 +22,8 @@ import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** 웹 화면 하나를 앱과 다른 앱 위의 창 사이에서 옮긴다. 같은 화면이라 기록과 상태가 하나로 이어진다. */
-class FloatingHost(activity: Activity, private val web: WebView, private val onChange: () -> Unit) {
+/** 웹 화면 하나를 앱과 다른 앱 위의 창 사이에서 옮긴다. 같은 화면이라 기록과 상태가 하나로 이어진다. onBlocked는 창이 떠 있는데 권한을 껐을 때 부른다. */
+class FloatingHost(activity: Activity, private val web: WebView, private val onChange: () -> Unit, private val onBlocked: () -> Unit) {
     /** 앱이 뒤에 있으면 액티비티의 화면 정보는 휴대폰을 돌려도 바뀌지 않는다. 그래서 창의 것을 따로 만든다. */
     private val context: Context =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) activity.createWindowContext(LayoutParams.TYPE_APPLICATION_OVERLAY, null) else activity.applicationContext
@@ -46,6 +48,11 @@ class FloatingHost(activity: Activity, private val web: WebView, private val onC
     val edge = ceil(2 * context.resources.displayMetrics.density).toInt()
     @Volatile private var place: Box? = null
     private val spots = Spots()
+    private val permissions = context.getSystemService(AppOpsManager::class.java)
+    /** 권한을 끄면 시스템은 창을 숨기기만 하고 알리지 않는다. */
+    private val onPermission = AppOpsManager.OnOpChangedListener { _, _ ->
+        context.mainExecutor.execute { if (isShown && !Settings.canDrawOverlays(context)) onBlocked() }
+    }
     val isShown get() = frame != null
 
     /** 화면에서 창이 차지한 자리. 휴대폰을 돌리면 알림 없이 바뀌므로 볼 때마다 다시 잰다. 다른 스레드에서도 부른다. */
@@ -64,6 +71,7 @@ class FloatingHost(activity: Activity, private val web: WebView, private val onC
         fit()
         windows.addView(next, params)
         frame = next
+        permissions.startWatchingMode(AppOpsManager.OPSTR_SYSTEM_ALERT_WINDOW, context.packageName, onPermission)
         onChange()
     }
 
@@ -71,11 +79,17 @@ class FloatingHost(activity: Activity, private val web: WebView, private val onC
         val shown = frame ?: return
         frame = null
         place = null
+        permissions.stopWatchingMode(onPermission)
         shown.removeView(web)
         windows.removeViewImmediate(shown)
-        web.settings.textZoom = (context.resources.configuration.fontScale * 100).roundToInt()
+        matchFont(context.resources.configuration)
         home?.addView(web, 0, homeParams)
         onChange()
+    }
+
+    /** 앱에서는 시스템의 글자 크기를 그대로 쓴다. 웹뷰는 만들어질 때의 크기만 알고 그 뒤에 바뀐 것은 모른다. */
+    fun matchFont(config: Configuration) {
+        if (!isShown) web.settings.textZoom = (config.fontScale * 100).roundToInt()
     }
 
     /** 끌지 않고도 옮길 수 있게, 읽을 로드 판을 가리지 않는 다음 구석으로 보낸다. */

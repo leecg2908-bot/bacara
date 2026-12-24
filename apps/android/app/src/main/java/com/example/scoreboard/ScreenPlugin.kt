@@ -1,7 +1,10 @@
 package com.example.scoreboard
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.provider.Settings
@@ -16,6 +19,9 @@ import java.io.File
 import java.io.IOException
 import kotlin.concurrent.thread
 
+/** 저장할 곳을 고르는 동안 파일의 내용을 두는 곳 */
+fun draftFile(context: Context) = File(context.cacheDir, "draft")
+
 /** 화면 캡처와 떠 있는 창을 웹 화면에 이어 준다. 로드를 읽거나 기록을 판단하지 않는다. */
 @CapacitorPlugin(name = "Screen")
 class ScreenPlugin : Plugin() {
@@ -24,13 +30,13 @@ class ScreenPlugin : Plugin() {
     @Volatile private var place: Box? = null
     /** 캡처하지 않을 때도 떠 있는 창을 쓰겠다고 했다. */
     private var wantsFloating = false
-    /** 저장할 곳을 고르는 동안 파일의 내용을 두는 곳 */
-    private val draft by lazy { File(context.cacheDir, "draft") }
+    private val draft by lazy { draftFile(context) }
     private val tellEnd = { reason: String -> notifyListeners("ended", JSObject().put("reason", reason)) }
 
     override fun load() {
-        floating = FloatingHost(activity, bridge.webView, ::surface)
-        bridge.webViewClient = FrameClient(bridge, ::frame)
+        floating = FloatingHost(activity, bridge.webView, ::surface, ::close)
+        // 웹 화면이 죽으면 앱의 화면을 새로 만든다. 끊긴 캡처는 새 웹 화면이 알린다.
+        bridge.webViewClient = FrameClient(bridge, activity::recreate, ::frame)
         CaptureService.onEnd = tellEnd
         activity.window.decorView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> look() }
     }
@@ -41,9 +47,16 @@ class ScreenPlugin : Plugin() {
         return CaptureService.capture?.take(share, place, floating.place(), floating.edge)
     }
 
-    /** name은 휴대폰의 앱 목록에 나오는 이름. 앱에서 고른 언어와 다를 수 있다. */
+    /**
+     * 웹 화면이 시작할 때 한 번 묻는다. name은 휴대폰의 앱 목록에 나오는 이름. 앱에서 고른 언어와 다를 수 있다.
+     * wasCut이면 앞의 웹 화면이 캡처하던 중에 없어졌다. 그 캡처가 아직 돌고 있어도 읽을 화면이 없으므로 끝낸다.
+     */
     @PluginMethod
-    fun status(call: PluginCall) = call.resolve(surfaceNow().put("name", context.applicationInfo.loadLabel(context.packageManager).toString()))
+    fun status(call: PluginCall) {
+        val wasCut = CaptureService.takeCut(context)
+        if (wasCut) activity.runOnUiThread { CaptureService.stop(null) }
+        call.resolve(surfaceNow().put("name", context.applicationInfo.loadLabel(context.packageManager).toString()).put("wasCut", wasCut))
+    }
 
     /** 다른 앱 위에 표시하는 권한의 설정을 연다. 앱으로 돌아오면 surface로 결과를 알린다. */
     @PluginMethod
@@ -92,15 +105,17 @@ class ScreenPlugin : Plugin() {
         call.resolve()
     }
 
-    /** 떠 있는 창을 닫고 캡처도 끝낸다. 보이지 않는 채로 기록하지 않는다. 앱은 뒤에 그대로 있다. */
     @PluginMethod
     fun closeWindow(call: PluginCall) {
-        wantsFloating = false
-        activity.runOnUiThread {
-            CaptureService.stop(null)
-            floating.hide()
-        }
+        activity.runOnUiThread(::close)
         call.resolve()
+    }
+
+    /** 떠 있는 창을 닫고 캡처도 끝낸다. 보이지 않는 채로 기록하지 않는다. 앱은 뒤에 그대로 있다. */
+    private fun close() {
+        wantsFloating = false
+        CaptureService.stop(null)
+        floating.hide()
     }
 
     @PluginMethod
@@ -123,7 +138,13 @@ class ScreenPlugin : Plugin() {
         }
         call.data.remove("content")
         val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(call.getString("type") ?: "text/plain").putExtra(Intent.EXTRA_TITLE, call.getString("name"))
-        startActivityForResult(call, picker, "picked")
+        try {
+            startActivityForResult(call, picker, "picked")
+        } catch (error: ActivityNotFoundException) {
+            // 파일을 고르는 시스템 앱을 꺼 둔 휴대폰이 있다.
+            draft.delete()
+            call.reject("failed", "failed", error)
+        }
     }
 
     @ActivityCallback
@@ -155,6 +176,8 @@ class ScreenPlugin : Plugin() {
     /** 앱을 떠난 사이에 설정에서 권한을 바꿨을 수 있다. */
     override fun handleOnResume() = surface()
 
+    override fun handleOnConfigurationChanged(newConfig: Configuration) = floating.matchFont(newConfig)
+
     override fun handleOnStop() {
         place = null
         CaptureService.capture?.drop()
@@ -162,14 +185,14 @@ class ScreenPlugin : Plugin() {
     }
 
     override fun handleOnDestroy() {
-        floating.hide()
-        CaptureService.stop(null)
         // 앱을 새로 열면 새 화면이 먼저 만들어지고 이 화면은 나중에 없어진다. 새 화면이 받을 알림을 지우지 않는다.
         if (CaptureService.onEnd === tellEnd) CaptureService.onEnd = null
+        close()
     }
 
+    /** 창을 띄울 수 없으면 캡처도 끝낸다. */
     private fun float() {
-        if (Settings.canDrawOverlays(context)) floating.show()
+        if (Settings.canDrawOverlays(context)) floating.show() else CaptureService.stop(null)
     }
 
     private fun surface() = notifyListeners("surface", surfaceNow())

@@ -27,6 +27,7 @@ export async function androidShell(page: Page) {
     canOverlay: true,
     answer: 'share' as 'share' | 'cancel',
     saving: 'save' as 'save' | 'cancel' | 'fail',
+    wasCut: false,
     pixels: NOTHING,
     window: AWAY,
     calls: [] as { method: string; options: Record<string, unknown> }[],
@@ -46,7 +47,7 @@ export async function androidShell(page: Page) {
     if (method !== 'status') native.calls.push({ method, options })
     switch (method) {
       case 'status':
-        return { value: { ...surface(), name: '바카라 스코어보드' } }
+        return { value: { ...surface(), name: '바카라 스코어보드', wasCut: native.wasCut } }
       case 'start':
         return native.answer === 'share' ? { value: { id: 1 } } : { code: 'cancelled' }
       case 'saveFile':
@@ -113,6 +114,8 @@ export async function androidShell(page: Page) {
     },
     answerNext: (answer: 'share' | 'cancel') => void (native.answer = answer),
     saveNext: (saving: 'save' | 'cancel' | 'fail') => void (native.saving = saving),
+    /** 자동 기록 중에 앱이 꺼진 뒤다. 앱을 열기 전에 부른다. */
+    cutBefore: () => void (native.wasCut = true),
     /** 휴대폰을 잠그거나 알림에서 끝내 캡처가 끝났다. 앱은 다시 앞에 있다. */
     async endCapture(reason: 'locked' | 'system') {
       await tell('ended', { reason })

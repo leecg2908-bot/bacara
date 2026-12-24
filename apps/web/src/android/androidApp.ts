@@ -13,6 +13,7 @@ interface Surface {
 
 interface Status extends Surface {
   name: string
+  wasCut?: boolean
 }
 
 /** Capacitor가 화면에 넣어 주는 것 가운데 쓰는 부분. 웹 라이브러리는 따로 싣지 않는다. */
@@ -25,7 +26,14 @@ export interface NativeBridge {
 /** 앱이 거절한 이유. 사용자가 그만두면 cancelled다. */
 const codeOf = (error: unknown) => (error as { code?: string } | null)?.code
 
-export async function createAndroidApp(bridge: NativeBridge, settings: SettingsStore): Promise<AndroidApp & { openScreen: OpenScreen }> {
+/** 화면을 읽는 데 쓰는 것 */
+export interface AndroidScreen {
+  openScreen: OpenScreen
+  /** 앞의 웹 화면이 읽던 중에 없어졌다. 앱이 꺼졌거나 시스템이 웹 화면만 끝냈다. */
+  wasCut: boolean
+}
+
+export async function createAndroidApp(bridge: NativeBridge, settings: SettingsStore): Promise<AndroidApp & AndroidScreen> {
   const call = (method: string, options: object = {}) => bridge.nativePromise('Screen', method, options)
   const status = (await call('status')) as Status
   const isFloating = createValue(status.isFloating)
@@ -40,6 +48,7 @@ export async function createAndroidApp(bridge: NativeBridge, settings: SettingsS
 
   return {
     name: status.name,
+    wasCut: status.wasCut ?? false,
     isFloating,
     canOverlay,
     allowOverlay: () => void call('allowOverlay'),
