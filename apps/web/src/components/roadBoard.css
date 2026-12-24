@@ -1,5 +1,6 @@
 .road {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   min-width: 0;
 }
@@ -9,14 +10,18 @@
   align-items: center;
   justify-content: space-between;
   min-height: 18px;
-  white-space: nowrap;
 }
 
 .road-header :is(h2, h3) {
-  overflow: hidden;
   color: var(--text-muted);
   font: var(--label);
+}
+
+/* 버튼이 나타날 때 이름이 꺾여 아래의 로드가 밀리지 않게 한다. */
+.road-header:has(.road-latest) :is(h2, h3) {
+  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 누르는 영역은 위아래로 넓히되 줄 높이는 늘리지 않는다. */
