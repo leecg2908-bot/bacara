@@ -7,7 +7,8 @@ import ts from 'typescript'
 const root = resolve(process.argv[2] ?? join(import.meta.dirname, '..'))
 
 const sourcePattern = /\.[cm]?[jt]sx?$/
-const testPattern = /\.(test|spec|verify)(\.[cm]?[jt]sx?)?$/
+/** 배포되지 않는 것: 시험과 시험 준비 파일(vitest의 setupFiles) */
+const testPattern = /(\.(test|spec|verify)|\/testing\/setup)(\.[cm]?[jt]sx?)?$/
 /** 어디에 있든 .gitignore에 걸리는 폴더 */
 const skippedNames = new Set(['node_modules', 'dist', 'coverage', '.wrangler'])
 /** 안드로이드의 빌드 결과와 복사한 웹. 다른 곳에 있는 같은 이름의 폴더는 소스다. */
@@ -85,7 +86,7 @@ function sourceFiles(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name)
     if (entry.isDirectory()) return skippedNames.has(entry.name) || skippedPaths.has(path) ? [] : sourceFiles(path)
-    return sourcePattern.test(entry.name) && !testPattern.test(entry.name) ? [path] : []
+    return sourcePattern.test(entry.name) && !testPattern.test(path) ? [path] : []
   })
 }
 
@@ -98,7 +99,7 @@ function importProblem(layer, file, specifier) {
     const bare = specifier.replace(/[?#].*$/, '')
     // Vite에서 '/'로 시작하는 경로는 앱 폴더 기준이다.
     const target = bare.startsWith('/') ? join(home, bare) : resolve(dirname(file), bare)
-    if (testPattern.test(bare)) return '테스트 파일은 가져올 수 없다'
+    if (testPattern.test(target)) return '테스트 파일은 가져올 수 없다'
     if (isInside(target, home)) return null
     const otherArea = ['packages', 'apps', 'functions', 'migrations', 'node_modules']
       .some((area) => isInside(target, join(root, area)))

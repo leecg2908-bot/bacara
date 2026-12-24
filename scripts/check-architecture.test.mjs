@@ -145,7 +145,17 @@ describe.concurrent('check-architecture', () => {
   it('테스트 파일은 검사하지 않는다', async () => {
       const { write, run } = project()
     write('packages/core/src/a.test.ts', "import 'vitest'\nexport const a = Math.random()\n")
+    write('apps/web/src/testing/setup.ts', "import 'vitest'\n")
     expect(await run()).toMatchObject({ status: 0 })
+  })
+
+  it('배포되는 코드는 시험 준비 파일을 가져올 수 없다', async () => {
+      const { write, run } = project()
+    write('apps/web/src/testing/setup.ts', "import 'vitest'\n")
+    write('apps/web/src/testing/fake.ts', "import './setup.ts'\n")
+    const { status, output } = await run()
+    expect(status).toBe(1)
+    expect(output).toContain('apps/web/src/testing/fake.ts:1')
   })
 
   it('core의 package.json에 의존성을 넣으면 실패한다', async () => {
