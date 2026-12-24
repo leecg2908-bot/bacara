@@ -8,6 +8,10 @@ import com.getcapacitor.Bridge
 import com.getcapacitor.BridgeWebViewClient
 import java.io.ByteArrayInputStream
 
+/** 앱 안에 실린 웹 화면(https://localhost)이 장면을 요청했는지 확인한다. 다른 출처의 요청에는 장면을 건네지 않는다. */
+fun isLocalFrameRequest(scheme: String?, host: String?, path: String?): Boolean =
+    scheme == "https" && host?.lowercase() == "localhost" && path == "/_screen/frame"
+
 /** 웹 화면의 Worker가 장면을 달라고 하면 가장 최근 것 한 장을 건넨다. 어디에도 저장하지 않는다. */
 class FrameClient(bridge: Bridge, private val onGone: () -> Unit, private val take: (share: String?) -> Frame?) : BridgeWebViewClient(bridge) {
     /** 메모리가 모자라면 시스템이 웹 화면의 프로세스만 끝낸다. 맡지 않으면 앱도 함께 죽는다. */
@@ -17,7 +21,8 @@ class FrameClient(bridge: Bridge, private val onGone: () -> Unit, private val ta
     }
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-        if (request.url.path != "/_screen/frame") return super.shouldInterceptRequest(view, request)
+        val url = request.url
+        if (!isLocalFrameRequest(url.scheme, url.host, url.path)) return super.shouldInterceptRequest(view, request)
         if (CaptureService.capture == null) return reply(410, "Gone")
         val frame = take(request.url.getQueryParameter("area")) ?: return reply(204, "No Content")
         val headers = buildMap {

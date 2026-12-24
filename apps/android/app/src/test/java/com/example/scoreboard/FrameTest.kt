@@ -140,4 +140,14 @@ class FrameTest {
         assertEquals(screen, frame.cover)
         assertEquals(0, frame.pixels.size)
     }
+
+    @Test
+    fun `앱 안의 로컬 출처가 요청할 때만 장면을 건넨다`() {
+        assertTrue(isLocalFrameRequest("https", "localhost", "/_screen/frame"))
+        assertTrue(isLocalFrameRequest("https", "LOCALHOST", "/_screen/frame"))
+        assertFalse(isLocalFrameRequest("http", "localhost", "/_screen/frame"))
+        assertFalse(isLocalFrameRequest("https", "evil.example", "/_screen/frame"))
+        assertFalse(isLocalFrameRequest("https", null, "/_screen/frame"))
+        assertFalse(isLocalFrameRequest("https", "localhost", "/_screen/frame/extra"))
+    }
 }
