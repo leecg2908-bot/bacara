@@ -5,14 +5,17 @@ import { createValue } from './state/value.ts'
 interface AppUpdate {
   ready: Readable<boolean>
   apply(): void
+  /** 눌러 둔 적용을 그만둔다. */
+  cancel(): void
 }
 
 export async function watchForUpdate(container: ServiceWorkerContainer, reload: () => void, ready = createValue(false)): Promise<AppUpdate> {
   const registration = await container.register('/sw.js', { updateViaCache: 'none' })
+  let { controller } = container
   let applying = false
 
   // 처음 설치할 때는 지금 화면이 이미 최신이다.
-  const announce = () => container.controller && ready.set(true)
+  const announce = () => controller && ready.set(true)
   if (registration.waiting) announce()
   registration.addEventListener('updatefound', () => {
     const { installing } = registration
@@ -21,14 +24,21 @@ export async function watchForUpdate(container: ServiceWorkerContainer, reload: 
     })
   })
   container.addEventListener('controllerchange', () => {
-    // 다른 탭에서 적용한 경우에는 이 탭을 다시 열지 않는다.
     if (applying) reload()
+    // 다른 탭에서 적용한 경우에는 이 탭을 다시 열지 않고 알리기만 한다.
+    else announce()
+    controller = container.controller
   })
   return {
     ready,
     apply() {
+      // 기다리는 것이 없으면 다른 탭이 이미 적용해 이 탭만 옛 버전이다.
+      if (!registration.waiting) return reload()
       applying = true
-      registration.waiting?.postMessage('skip-waiting')
+      registration.waiting.postMessage('skip-waiting')
+    },
+    cancel() {
+      applying = false
     },
   }
 }
@@ -38,6 +48,7 @@ let update: AppUpdate | null = null
 
 export const appUpdateReady: Readable<boolean> = ready
 export const applyAppUpdate = () => update?.apply()
+export const cancelAppUpdate = () => update?.cancel()
 
 export function startAppUpdate(): void {
   if (!('serviceWorker' in navigator)) return

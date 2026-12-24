@@ -2,11 +2,12 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../app/ServicesContext.ts'
+import { cancelAppUpdate } from '../appUpdate.ts'
 import { fakeServices } from '../testing/fakeServices.ts'
 import { SaveErrorAlert, UpdateNotice } from './Alerts.tsx'
 import { ToastProvider } from './Toast.tsx'
 
-vi.mock('../appUpdate.ts', () => ({ appUpdateReady: { getSnapshot: () => true, subscribe: () => () => {} }, applyAppUpdate: () => {} }))
+vi.mock('../appUpdate.ts', () => ({ appUpdateReady: { getSnapshot: () => true, subscribe: () => () => {} }, applyAppUpdate: () => {}, cancelAppUpdate: vi.fn() }))
 afterEach(cleanup)
 
 function show(options: Parameters<typeof fakeServices>[0] = {}) {
@@ -36,6 +37,26 @@ it('화면을 공유하는 동안에는 새로고침하면 끊기므로 권하�
   }
   act(() => capture.session.set({ ...session, state: 'lost' }))
   expect(notice()).toBeTruthy()
+})
+
+it('누른 뒤에 저장하지 못하거나 화면을 공유하거나 다른 화면으로 가면 적용을 그만둔다', () => {
+  const { device, screen: capture } = show()
+  const cancelled = () => {
+    const { length } = vi.mocked(cancelAppUpdate).mock.calls
+    vi.mocked(cancelAppUpdate).mockClear()
+    return length > 0
+  }
+  expect(cancelled(), '알림이 보이는 동안').toBe(false)
+  act(() => device.set({ ...device.getSnapshot(), saveState: 'failed' }))
+  expect(cancelled(), '저장 실패').toBe(true)
+  act(() => device.set({ ...device.getSnapshot(), saveState: 'saved' }))
+  cancelled()
+  act(() => capture.session.set({ ...capture.session.getSnapshot(), state: 'calibrating' }))
+  expect(cancelled(), '화면 공유').toBe(true)
+  act(() => capture.session.set({ ...capture.session.getSnapshot(), state: 'idle' }))
+  cancelled()
+  cleanup()
+  expect(cancelled(), '다른 화면').toBe(true)
 })
 
 it('안드로이드에서 저장에 실패하면 창이나 내려받기 대신 앱과 파일 저장으로 안내한다', () => {

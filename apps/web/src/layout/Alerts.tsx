@@ -1,7 +1,7 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { shoesToJson } from '@scoreboard/core'
 import { useCapture, useDevice, useReadable, useRecorder, useServices } from '../app/ServicesContext.ts'
-import { applyAppUpdate, appUpdateReady } from '../appUpdate.ts'
+import { applyAppUpdate, appUpdateReady, cancelAppUpdate } from '../appUpdate.ts'
 import { CaptureStatus } from '../components/CaptureStatus.tsx'
 import { fileName } from '../downloadFile.ts'
 import { useI18n } from '../i18n/useI18n.ts'
@@ -82,7 +82,10 @@ export function UpdateNotice() {
   const { state } = useCapture()
   const isReady = useReadable(appUpdateReady)
   const isSharing = state !== 'idle' && state !== 'lost'
-  if (!isReady || saveState !== 'saved' || isSharing) return null
+  const isShown = isReady && saveState === 'saved' && !isSharing
+  // 누른 뒤 새 버전이 켜지기 전에 알림이 사라지면 그만둔다. 나중에 기록하는 중에 새로고침되면 안 된다.
+  useEffect(() => cancelAppUpdate, [isShown])
+  if (!isShown) return null
   return (
     <div className="alert">
       <p>{t.common.update.ready}</p>

@@ -7,18 +7,25 @@ const worker = self as unknown as ServiceWorkerGlobalScope
 const APP_CACHE = `app-${__VERSION__}`
 /** 글꼴 조각은 많아서 미리 받지 않고 쓴 것만 남긴다. */
 const FONT_CACHE = 'fonts-v1'
+/** 마지막으로 켠 버전의 캐시 이름을 적는다. 받기만 하고 켜지 않은 버전도 캐시가 있어 캐시의 순서로는 알 수 없다. */
+const STATE_CACHE = 'state-v1'
+const LAST_USED = '/last-used'
 
 worker.addEventListener('install', (event) => {
   // skipWaiting을 부르지 않는다. 기록 중인 화면이 갑자기 새 버전으로 바뀌면 안 된다.
-  event.waitUntil(caches.open(APP_CACHE).then((cache) => cache.addAll(__PRECACHE__.map((path) => new Request(path, { cache: 'reload' })))))
+  event.waitUntil(caches.open(APP_CACHE).then((cache) => Promise.all(__PRECACHE__.map((path) => save(cache, path)))))
 })
 
 worker.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      for (const name of await caches.keys()) {
-        if (name.startsWith('app-') && name !== APP_CACHE) await caches.delete(name)
-      }
+      const state = await caches.open(STATE_CACHE)
+      // 새로고침하지 않은 탭은 아직 바로 앞 버전이다. 처음 여는 화면을 찾을 수 있게 그 캐시는 남긴다.
+      const previous = await (await state.match(LAST_USED))?.text()
+      const names = (await caches.keys()).filter((name) => name.startsWith('app-'))
+      // 이 버전보다 뒤에 만든 캐시는 지금 받고 있는 더 새 버전일 수 있어 두고, 다음에 정리한다.
+      for (const name of names.slice(0, names.indexOf(APP_CACHE))) if (name !== previous) await caches.delete(name)
+      await state.put(LAST_USED, new Response(APP_CACHE))
       await worker.clients.claim()
     })(),
   )
@@ -38,10 +45,22 @@ worker.addEventListener('fetch', (event) => {
   else event.respondWith(fromCache(request, request))
 })
 
+/** 없는 파일에도 서버가 index.html을 200으로 준다. */
+const isPage = (response: Response) => (response.headers.get('content-type') ?? '').startsWith('text/html')
+
+/** 배포가 퍼지는 사이 파일 대신 온 index.html을 저장하면 새로고침해도 앱이 열리지 않는다. 설치를 그만두고 쓰던 버전을 쓴다. */
+async function save(cache: Cache, path: string): Promise<void> {
+  const response = await fetch(path, { cache: 'reload' })
+  if (!response.ok || isPage(response) !== (path === '/')) throw new Error(`${path}: ${response.status}`)
+  await cache.put(path, response)
+}
+
 async function fromCache(key: string | Request, request: Request): Promise<Response> {
   const cache = await caches.open(APP_CACHE)
   // 서버가 Vary: Origin을 보내면 저장할 때와 읽을 때의 헤더가 달라 찾지 못한다. 같은 주소의 내용은 하나뿐이다.
-  return (await cache.match(key, { ignoreVary: true })) ?? fetch(request)
+  const options = { ignoreVary: true }
+  // 새로고침하지 않은 탭의 파일은 앞 버전의 캐시에 있다. 이름에 내용의 해시가 있어 섞이지 않는다.
+  return (await cache.match(key, options)) ?? (await caches.match(key, options)) ?? fetch(request)
 }
 
 async function font(request: Request): Promise<Response> {
@@ -50,6 +69,6 @@ async function font(request: Request): Promise<Response> {
   if (stored) return stored
   const response = await fetch(request)
   // 저장 공간이 부족해도 글꼴은 보여 준다.
-  if (response.ok) await cache.put(request, response.clone()).catch(() => {})
+  if (response.ok && !isPage(response)) await cache.put(request, response.clone()).catch(() => {})
   return response
 }

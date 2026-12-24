@@ -1,0 +1,136 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, extname, join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { serviceWorkerPlugin } from '../serviceWorkerPlugin.ts'
+
+type Files = Record<string, string>
+const ORIGIN = 'https://scoreboard.example'
+const TYPES: Files = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.woff2': 'font/woff2' }
+
+const folders: string[] = []
+afterAll(() => folders.forEach((folder) => rmSync(folder, { recursive: true, force: true })))
+
+/** 배포할 때처럼 빌드 결과로 sw.js를 만든다. */
+async function buildWorker(files: Files) {
+  const dir = mkdtempSync(join(tmpdir(), 'service-worker-'))
+  folders.push(dir)
+  for (const [path, text] of Object.entries({ _headers: '', ...files })) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true })
+    writeFileSync(join(dir, path), text)
+  }
+  const { writeBundle } = serviceWorkerPlugin(join(import.meta.dirname, 'sw.ts'))
+  await (writeBundle as unknown as (options: { dir: string }) => Promise<void>)({ dir })
+  return readFileSync(join(dir, 'sw.js'), 'utf8')
+}
+
+/** 서버와 브라우저 한 대. 저장한 것은 버전이 바뀌어도 남는다. */
+function openBrowser() {
+  type Key = string | { url: string }
+  type Worker = (type: string, event?: object) => Promise<unknown>
+  const pathOf = (key: Key) => new URL(typeof key === 'string' ? key : key.url, ORIGIN).pathname
+  const stores = new Map<string, Map<string, Response>>()
+  let site: Files = {}
+  let active: Worker
+
+  // Cloudflare Pages는 없는 주소에도 index.html을 200으로 준다.
+  const fetch = async (key: Key) => {
+    const path = pathOf(key).slice(1)
+    const file = path in site ? path : 'index.html'
+    return new Response(site[file], { headers: { 'content-type': TYPES[extname(file)]! } })
+  }
+  const cacheOf = (store: Map<string, Response>) => ({
+    match: async (key: Key) => store.get(pathOf(key))?.clone(),
+    put: async (key: Key, response: Response) => void store.set(pathOf(key), response),
+  })
+  const caches = {
+    keys: async () => [...stores.keys()],
+    delete: async (name: string) => stores.delete(name),
+    match: async (key: Key) => cacheOf([...stores.values()].find((store) => store.has(pathOf(key))) ?? new Map()).match(key),
+    open: async (name: string) => cacheOf(stores.get(name) ?? stores.set(name, new Map()).get(name)!),
+  }
+
+  return {
+    serve: (files: Files) => void (site = files),
+    /** 새 버전을 받아 둔다. served는 그때 서버에 있는 파일이다. */
+    async install(release: Files, served = release): Promise<Worker> {
+      site = served
+      const handlers: Record<string, (event: object) => void> = {}
+      const self = {
+        location: new URL('/sw.js', ORIGIN),
+        clients: { claim: async () => {} },
+        addEventListener: (type: string, handler: (event: object) => void) => void (handlers[type] = handler),
+      }
+      new Function('self', 'caches', 'fetch', await buildWorker(release))(self, caches, fetch)
+      const worker: Worker = async (type, event = {}) => {
+        let result: unknown
+        const keep = (value: unknown) => void (result = value)
+        handlers[type]!({ ...event, waitUntil: keep, respondWith: keep })
+        return result
+      }
+      await worker('install')
+      return worker
+    },
+    async activate(worker: Worker) {
+      active = worker
+      await worker('activate')
+    },
+    /** 열어 둔 탭이 파일이나 화면을 찾는다. */
+    async open(path: string) {
+      const request = { url: ORIGIN + path, method: 'GET', mode: extname(path) ? 'cors' : 'navigate' }
+      return ((await active('fetch', { request })) as Response).text()
+    },
+  }
+}
+
+const release = (name: string): Files => ({ 'index.html': `첫 화면 ${name}`, [`assets/index-${name}.js`]: `앱 ${name}`, [`assets/Settings-${name}.js`]: `설정 ${name}` })
+
+it.each([
+  { name: '새 버전을 잇달아 적용', releases: ['1', '2', '3'], kept: '2', gone: '1' },
+  // 기록판에서는 새 버전을 권하지 않아, 적용하기 전에 그다음 버전이 나오는 일이 흔하다.
+  { name: '받기만 하고 적용하지 않은 버전이 사이에 있음', releases: ['1', '2', '3'], skipped: '2', kept: '1', gone: '2' },
+  { name: '되돌렸다가 새로 배포', releases: ['1', '2', '1', '3'], kept: '1', gone: '2' },
+])('새 버전을 켜도 새로고침하지 않은 탭은 바로 앞 버전의 화면을 연다. 더 오래된 것은 지운다 ($name)', async ({ releases, skipped, kept, gone }) => {
+  const browser = openBrowser()
+  for (const name of releases) {
+    const worker = await browser.install(release(name))
+    if (name !== skipped) await browser.activate(worker)
+  }
+  expect(await browser.open('/settings')).toBe('첫 화면 3')
+  expect(await browser.open('/assets/Settings-3.js')).toBe('설정 3')
+  expect(await browser.open(`/assets/Settings-${kept}.js`)).toBe(`설정 ${kept}`)
+  // 저장한 것이 없으면 서버에 묻고, 서버에도 없어 index.html이 온다.
+  expect(await browser.open(`/assets/Settings-${gone}.js`)).toBe('첫 화면 3')
+})
+
+it('적용하는 사이에 받고 있던 더 새 버전은 지우지 않는다', async () => {
+  const browser = openBrowser()
+  await browser.activate(await browser.install(release('1')))
+  const second = await browser.install(release('2'))
+  const third = await browser.install(release('3'))
+  await browser.activate(second)
+  await browser.activate(third)
+  expect(await browser.open('/settings')).toBe('첫 화면 3')
+})
+
+describe('배포가 퍼지는 사이 없는 파일 대신 온 index.html', () => {
+  it('앱 파일로 저장하지 않는다. 쓰던 버전을 그대로 쓰고 서버가 정상이 되면 다시 받는다', async () => {
+    const browser = openBrowser()
+    await browser.activate(await browser.install(release('1')))
+    const early = release('2')
+    delete early['assets/Settings-2.js']
+    await expect(browser.install(release('2'), early)).rejects.toThrow('/assets/Settings-2.js')
+    expect(await browser.open('/assets/Settings-1.js')).toBe('설정 1')
+
+    await browser.activate(await browser.install(release('2')))
+    expect(await browser.open('/assets/Settings-2.js')).toBe('설정 2')
+  })
+
+  it('글꼴로 저장하지 않는다', async () => {
+    const browser = openBrowser()
+    await browser.activate(await browser.install(release('1')))
+    expect(await browser.open('/assets/font.woff2')).toBe('첫 화면 1')
+    browser.serve({ ...release('1'), 'assets/font.woff2': '글꼴' })
+    expect(await browser.open('/assets/font.woff2')).toBe('글꼴')
+  })
+})
