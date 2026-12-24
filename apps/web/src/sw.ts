@@ -14,13 +14,17 @@ const LAST_USED = '/last-used'
 worker.addEventListener('install', (event) => {
   // skipWaiting을 부르지 않는다. 기록 중인 화면이 갑자기 새 버전으로 바뀌면 안 된다.
   event.waitUntil(
-    caches
-      .open(APP_CACHE)
-      .then((cache) => Promise.all(__PRECACHE__.map((path) => save(cache, path))))
-      .catch(async (error: unknown) => {
-        await caches.delete(APP_CACHE)
+    (async () => {
+      // 되돌린 배포는 지금 쓰는 버전을 다시 받는다. 그때는 실패해도 쓰던 파일을 지우지 않는다.
+      const isKept = (await caches.keys()).includes(APP_CACHE)
+      const cache = await caches.open(APP_CACHE)
+      try {
+        await Promise.all(__PRECACHE__.map((path) => save(cache, path)))
+      } catch (error) {
+        if (!isKept) await caches.delete(APP_CACHE)
         throw error
-      }),
+      }
+    })(),
   )
 })
 
