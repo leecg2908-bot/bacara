@@ -83,6 +83,8 @@ test('타이가 많으면 이어서 나온 곳을 정한 뒤 화면과 같은 �
   await expectAccessible(page)
   await expectNoHorizontalOverflow(page)
   await button(page, '2열 2행 플레이어 다음: 타이 늘리기').click()
+  // 휴대폰에서는 화면이 굴러가 다음 버튼이 방금 누른 자리에 온다.
+  await nextStep(page)
   await button(page, '5열 2행 뱅커 다음: 타이 늘리기').click()
   // 막힌 버튼으로 바뀌어도 초점이 남아 키보드로 이어서 누를 수 있다.
   await page.keyboard.press('Enter')

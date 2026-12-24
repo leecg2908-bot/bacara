@@ -9,3 +9,7 @@ iteration	commit	metric	delta	guard	status	description
 7	6e41aea	77.01	4.0	pass	keep	기록기: 완전히 지운 슈를 저장 실패로 알리지 않음
 8	9640018	85.01	8.0	pass	keep	화면대로 고치기: 밀린 기록은 같은 판끼리 이은 뒤 페어를 옮김
 9	9640018	79.79	0	pass	baseline	가중치를 바꾼 뒤의 기준
+10	39c6985	85.19	5.4	pass	keep	집계: 판 수를 읽는 범위를 세 자리까지 넓힘
+11	e3ec5ab	86.14	0.95	pass	keep	판독: 작은 화면의 흐린 타이를 빗금 방향의 초록 세기로 읽음
+12	cf9ab93	99.65	13.51	fail	discard	중간 연결: 타이가 많으면 자리마다 횟수를 물어 순서를 정함
+13	f31db4d	99.65	13.51	pass	keep	중간 연결: 타이가 많으면 자리마다 횟수를 물어 순서를 정함(명세와 시험 보완)

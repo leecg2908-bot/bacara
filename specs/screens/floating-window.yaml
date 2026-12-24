@@ -12,7 +12,7 @@ screen:
 
 data_requirements:
   - resource: capture_session
-    needs: [state, holdReason, lostReason, isCovered, isBlack, sourceSize, region, isHandPlaced, board, candidates, problem, relation]
+    needs: [state, holdReason, lostReason, isCovered, isBlack, sourceSize, region, isHandPlaced, board, candidates, problem, tiePlan, relation]
   - resource: ask_road
     needs: [banker, player]
   - resource: shoe_stats
