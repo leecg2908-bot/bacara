@@ -252,7 +252,8 @@ test('키보드만으로 모든 기능을 쓴다', async ({ page }) => {
   }
   await press(button(page, '삭제'))
   await expect(page.getByRole('listitem').getByRole('link')).toHaveCount(1)
-  await press(button(page, '되돌리기'))
+  // 앞에서 새 슈를 시작한 알림이 아직 남아 있을 수 있다.
+  await press(page.locator('.toast').filter({ hasText: '삭제했어요: 키보드 슈' }).getByRole('button', { name: '되돌리기' }))
   await expect(page.getByRole('listitem').getByRole('link')).toHaveCount(2)
   await press(page.getByRole('listitem').filter({ hasText: '5판' }).getByRole('link'))
   await press(button(page, '이어서 기록'))

@@ -1,7 +1,7 @@
 // S-03 슈 기록. 시나리오와 기대값은 specs/screens/shoe-list.yaml의 tests를 따른다.
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { expectAccessible, openBoard, roundCount, saved, record } from './helpers.ts'
+import { expectAccessible, openBoard, record, roundCount, saved } from './helpers.ts'
 import { newEmail, openDevice, signIn, syncNow, useServer } from './server.ts'
 
 let errors: string[]
@@ -193,6 +193,8 @@ for (const outcome of ['지워진 뒤에도', '되돌린 뒤에도'] as const) {
     // 화면만 옮긴다. 알림은 남아 있다.
     await page.getByRole('link', { name: '기록판' }).filter({ visible: true }).click()
     await roundCount(page, 0)
+    // 휴대폰에서는 메뉴와 입력 버튼의 자리가 같다. 시계가 멈춰 있으면 두 번 누른 것으로 보고 막는다.
+    await page.clock.runFor(600)
     await record(page, 'P')
     await saved(page)
     await roundCount(page, 1)

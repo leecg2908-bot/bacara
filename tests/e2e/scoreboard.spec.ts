@@ -137,6 +137,7 @@ test('지난 판 수정: 5번째 판을 바꾸면 다시 계산되고, 되돌리
   const storedBefore = (await storedShoes(page))[0]!.rounds
 
   await button(page, '5판 뱅커 고치기').click()
+  await nextStep(page)
   const dialog = page.getByRole('dialog', { name: '5판 고치기' })
   await dialog.getByRole('radio', { name: '플레이어', exact: true }).check()
   await dialog.getByRole('button', { name: '저장', exact: true }).click()

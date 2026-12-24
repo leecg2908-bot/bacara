@@ -26,7 +26,7 @@ const isWelcomeSaved = () =>
 
 export const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-/** 화면 연결은 단계마다 다음 버튼의 자리가 같다. 사람보다 빨리 누르면 앱이 두 번 누른 것으로 보고 막으므로 띄운다. */
+/** 다음에 누를 것이 방금 누른 자리에 나타날 때 띄운다. 사람보다 빨리 누르면 앱이 두 번 누른 것으로 보고 막는다. */
 export const nextStep = (page: Page) => page.waitForTimeout(600)
 
 const NAMES = { B: '뱅커', P: '플레이어', T: '타이' } as const

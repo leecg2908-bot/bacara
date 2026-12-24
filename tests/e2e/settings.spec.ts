@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { parseShoeExport } from '../../packages/core/src/index.ts'
-import { expectAccessible, record, saved } from './helpers.ts'
+import { expectAccessible, nextStep, record, saved } from './helpers.ts'
 
 let errors: string[]
 const watch = (page: Page) => {
@@ -191,6 +191,7 @@ test('전체 내보내기: JSON 파일 하나에 슈 3개와 모든 판이 들�
 test('기록판에서 방금 넣은 판도 전체 내보내기에 들어 있다', async ({ page }) => {
   await seed(page, three())
   await nav(page, '기록판')
+  await nextStep(page)
   await record(page, 'PP')
   await saved(page)
   // 휴대폰의 기록판은 메뉴 버튼 안에 링크가 있다.
