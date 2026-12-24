@@ -165,11 +165,151 @@ describe('백업 가져오기', () => {
     expect(await pc.shoes.importShoes(file)).toBe(1)
     await pc.sync.syncNow()
     expect(server.visible()).toEqual(['BPB'])
+    // 충돌로 갈라진 것이 아니므로 충돌 사본 표시가 붙지 않는다.
+    expect(await pc.list()).toEqual(['BPB'])
     // 서버가 새 ID로 받았어도 같은 파일을 또 넣지 않는다.
     expect(await pc.shoes.importShoes(file)).toBe(0)
     await pc.sync.syncNow()
     expect(await pc.shoes.list()).toHaveLength(1)
     expect(server.visible()).toEqual(['BPB'])
+  })
+
+  it('이름만 있고 판이 없는 슈도 서버 삭제 뒤 백업에서 복원하면 사라지지 않고 올라간다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    const empty = await phone.shoes.create()
+    await phone.shoes.rename(empty.id, '저녁 예약')
+    await phone.sync.syncNow()
+    const file = await phone.shoes.list()
+    await phone.shoes.hide(empty.id)
+    await phone.shoes.purge(empty.id)
+    await phone.sync.syncNow()
+    phone.pass(10_000)
+
+    expect(await phone.shoes.importShoes(file)).toBe(1)
+    await phone.sync.syncNow()
+    expect((await phone.shoes.list()).map((shoe) => shoe.title)).toEqual(['저녁 예약'])
+    expect([...server.rows.values()].filter((row) => row.deletedAt === undefined).map((row) => row.title)).toEqual(['저녁 예약'])
+  })
+
+  it('409로 거절당한 직후 다른 기기가 그 슈를 지워도 백업에서 복원한 슈가 사라지지 않는다', async () => {
+    const { server, phone, file } = await backedUp()
+    const pc = await device(server)
+    await pc.sync.syncNow()
+    // 커서를 OVERLAP_MS(5000ms)보다 충분히 앞으로 옮겨 첫 pull에서는 옛 슈가 내려오지 않게 한다.
+    await phone.recorder.startNewShoe()
+    await phone.record('T')
+    await phone.sync.syncNow()
+    for (const [key, row] of server.rows) {
+      if (key !== file[0]!.id) server.rows.set(key, { ...row, updatedAt: row.updatedAt + 20_000 })
+    }
+    await pc.sync.syncNow()
+    await pc.shoes.change((writer) => writer.remove(file[0]!.id))
+    expect(await pc.shoes.importShoes(file)).toBe(1)
+
+    let deleted = false
+    server.interruptWith((method, when) => {
+      if (method !== 'PUT' || when !== 'before' || deleted) return
+      deleted = true
+      // 첫 PUT이 409로 거절되고 그 직후 다른 기기가 삭제한 상황을 만든다.
+      const row = server.rows.get(file[0]!.id)!
+      server.rows.set(row.id, { ...row, revision: row.revision + 1, updatedAt: 40_000, deletedAt: 40_000 })
+      throw new ApiError(409, 'REVISION_CONFLICT')
+    })
+    await pc.sync.syncNow()
+    server.interruptWith(null)
+    await pc.sync.syncNow()
+    expect(await pc.list()).toContain('BPB')
+    expect(server.visible()).toContain('BPB')
+  })
+
+  it('커서보다 오래전에 올라간 살아 있는 서버 슈를 가져와도 사본이 둘로 늘지 않는다', async () => {
+    const { server, phone, file } = await backedUp()
+    const pc = await device(server)
+    await pc.sync.syncNow()
+    await phone.recorder.startNewShoe()
+    await phone.record('T')
+    await phone.sync.syncNow()
+    for (const [key, row] of server.rows) {
+      if (key !== file[0]!.id) server.rows.set(key, { ...row, updatedAt: row.updatedAt + 20_000 })
+    }
+    await pc.sync.syncNow()
+    await pc.shoes.change((writer) => writer.remove(file[0]!.id))
+
+    expect(await pc.shoes.importShoes(file)).toBe(1)
+    await pc.sync.syncNow()
+    expect((await pc.list()).filter((item) => item.startsWith('BPB'))).toEqual(['BPB'])
+    expect(server.visible().filter((item) => item === 'BPB')).toEqual(['BPB'])
+  })
+
+  it('저장 한도에 막힌 새 슈가 많이 쌓여 있어도 분당 요청 한도를 쓰지 않고 기존 슈의 수정과 삭제를 먼저 올린다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('BP')
+    await phone.recorder.startNewShoe()
+    await phone.record('TT')
+    await phone.sync.syncNow()
+    const existing = await phone.shoes.list()
+    const edited = existing.find((item) => letters(item) === 'BP')!
+    const removed = existing.find((item) => letters(item) === 'TT')!
+
+    const many = Array.from({ length: 130 }, (_, index) =>
+      shoeOf('P', { id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`, status: 'closed' }),
+    )
+    await phone.shoes.importShoes(many)
+    await phone.shoes.rename(edited.id, '고친 이름')
+    await phone.shoes.hide(removed.id)
+    await phone.shoes.purge(removed.id)
+
+    let writes = 0
+    const { putShoe, deleteShoe } = server.api
+    server.api.putShoe = async (shoe) => {
+      if (++writes > 120) throw new ApiError(429, 'RATE_LIMITED', { retryAfterMs: 60_000 })
+      if (shoe.revision === 0) throw new ApiError(403, 'SHOE_LIMIT')
+      return putShoe(shoe)
+    }
+    server.api.deleteShoe = async (id, revision) => {
+      if (++writes > 120) throw new ApiError(429, 'RATE_LIMITED', { retryAfterMs: 60_000 })
+      return deleteShoe(id, revision)
+    }
+    await phone.sync.syncNow()
+    expect(writes).toBe(3)
+    expect(server.rows.get(edited.id)?.title).toBe('고친 이름')
+    expect(server.rows.get(removed.id)?.deletedAt).toBeDefined()
+    expect(phone.sync.getSnapshot().state).toBe('failed')
+  })
+
+  it('서버에서 지운 슈 70개를 한꺼번에 복원할 때 분당 한도(120회)에 걸려도 멈추지 않고 다음 차례에 모두 올린다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    for (let index = 0; index < 70; index += 1) {
+      await phone.record(index % 2 === 0 ? 'BP' : 'PT')
+      if (index < 69) await phone.recorder.startNewShoe()
+    }
+    await phone.sync.syncNow()
+    const file = await phone.shoes.list()
+    for (const shoe of file) {
+      await phone.shoes.hide(shoe.id)
+      await phone.shoes.purge(shoe.id)
+    }
+    await phone.sync.syncNow()
+    await phone.shoes.create()
+    await phone.sync.syncNow()
+
+    expect(await phone.shoes.importShoes(file)).toBe(70)
+    let left = 120
+    server.interruptWith((method, when) => {
+      if (method === 'GET' || when !== 'before') return
+      if (left === 0) throw new ApiError(429, 'RATE_LIMITED', { retryAfterMs: 60_000 })
+      left -= 1
+    })
+    await phone.sync.syncNow()
+    // 1분 한도가 풀린 다음 차례에 나머지가 모두 올라간다.
+    left = 120
+    phone.timer.fire()
+    await phone.sync.syncNow()
+    expect(server.visible()).toHaveLength(71)
+    expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
   })
 
   it('서버에 그대로 있는 슈를 새 기기에서 먼저 가져와도 둘이 되지 않는다', async () => {

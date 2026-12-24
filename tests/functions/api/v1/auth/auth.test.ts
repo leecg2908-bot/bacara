@@ -183,9 +183,12 @@ describe('POST /api/v1/auth/code', () => {
     await useUp(db, 'ip:2001:db8:0:a', 'code-request', 20)
     for (const ip of ['2001:db8:0:a::1', '2001:0DB8:0000:000a:ffff::9', '2001:db8:0:a:1:2:3:4']) expect((await send(EMAIL, { ip })).status, ip).toBe(429)
     for (const ip of ['2001:db8:0:b::1', '2001:db8::a', '::ffff:203.0.113.7']) expect((await send(`u${ip.length}@example.com`, { ip })).status, ip).toBe(200)
-    // IPv4를 IPv6로 적은 주소는 IPv4와 같은 사람이다.
+    // IPv4를 IPv6로 적은 주소(점 표기와 16진수 표기 모두)는 IPv4와 같은 사람이다.
+    expect((await send('hex7@example.com', { ip: '::ffff:cb00:7107' })).status).toBe(200)
     await useUp(db, 'ip:203.0.113.8', 'code-request', 20)
     expect((await send(EMAIL, { ip: '::ffff:203.0.113.8' })).status).toBe(429)
+    expect((await send(EMAIL, { ip: '::ffff:cb00:7108' })).status).toBe(429)
+    expect((await send(EMAIL, { ip: '0:0:0:0:0:ffff:cb00:7108' })).status).toBe(429)
   })
 })
 

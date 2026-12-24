@@ -45,9 +45,19 @@ export async function enforceLimit(
 export function clientIp(request: Request): string {
   const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
   if (!ip.includes(':')) return ip
-  // IPv4를 IPv6로 적은 주소(::ffff:203.0.113.7)
+  // IPv4를 IPv6로 적은 주소(::ffff:203.0.113.7 또는 ::ffff:cb00:7107)
   if (ip.includes('.')) return ip.slice(ip.lastIndexOf(':') + 1)
   const [left = [], right = []] = ip.split('::').map((part) => part.split(':').filter(Boolean))
   const groups = [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
+  const parsed = groups.map((group) => Number.parseInt(group, 16))
+  if (
+    parsed.length === 8 &&
+    parsed.every((value) => Number.isInteger(value) && value >= 0 && value <= 0xffff) &&
+    parsed.slice(0, 5).every((value) => value === 0) &&
+    parsed[5] === 0xffff
+  ) {
+    const [hi = 0, lo = 0] = [parsed[6], parsed[7]]
+    return [(hi >> 8) & 255, hi & 255, (lo >> 8) & 255, lo & 255].join('.')
+  }
   return groups.slice(0, 4).map((group) => Number.parseInt(group, 16).toString(16)).join(':')
 }

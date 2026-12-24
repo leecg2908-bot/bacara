@@ -82,7 +82,7 @@ describe('SQL', () => {
   })
 
   it('소스의 모든 슈 쿼리가 user_id로 제한된다', () => {
-    expect(onShoes).toHaveLength(6)
+    expect(onShoes).toHaveLength(7)
     for (const { file, sql } of onShoes) {
       const limited = /INSERT INTO/i.test(sql) ? /\(user_id, id, .*ON CONFLICT \(user_id, id\)/i : /WHERE user_id = \?/i
       expect(sql, file).toMatch(limited)
@@ -115,6 +115,7 @@ describe('SQL', () => {
     ] as [string, string, CallOptions][]) {
       expect((await request({ ...env, DB }, method, path, { ...options, cookie })).ok, `${method} ${path}`).toBe(true)
     }
+    expect((await request({ ...env, DB }, 'PUT', `/shoes/${ID}`, { body: shoe(), cookie })).status).toBe(409)
     const used = ran.filter(({ sql }) => /\bshoes\b/.test(sql))
     expect(new Set(used.map(({ sql }) => sql)).size).toBe(onShoes.length)
     for (const { sql, values } of used) expect(values, sql).toContain(userId)

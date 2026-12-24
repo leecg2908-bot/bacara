@@ -35,10 +35,10 @@ export type ErrorCode = keyof typeof errors
 
 export class ApiError extends Error {
   readonly code: ErrorCode
-  readonly details: Record<string, number>
+  readonly details: Record<string, unknown>
   readonly headers: Record<string, string>
 
-  constructor(code: ErrorCode, details: Record<string, number> = {}, extraHeaders: Record<string, string> = {}) {
+  constructor(code: ErrorCode, details: Record<string, unknown> = {}, extraHeaders: Record<string, string> = {}) {
     super(code)
     this.code = code
     this.details = details

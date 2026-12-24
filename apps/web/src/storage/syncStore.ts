@@ -26,6 +26,8 @@ export interface SyncStore {
   refusePut(id: string): Promise<void>
   finishPut(sent: Shoe, revision: number): Promise<void>
   finishDelete(id: string): Promise<void>
+  /** 서버가 409와 함께 돌려준 슈를 바로 반영한다. 서버에 원래 슈가 없으면(null) 새 ID로 옮긴다. */
+  resolveConflict(id: string, remote: unknown): Promise<void>
   /** 서버에 원래 슈가 없거나 받을 수 없을 때. 기기 슈를 새 ID로 옮겨 처음부터 올린다. */
   detach(id: string): Promise<void>
   /**
@@ -64,11 +66,11 @@ function pickRounds(mine: string, theirs: string, base = '[]'): 'mine' | 'theirs
  * 저장됐는지 알 수 없으면 보내기 전의 것과 보낸 것을 모두 돌려준다.
  */
 function basesOf({ sent, base, revision }: OutboxEntry, remote: Shoe, theirs: ShoeContent): (ShoeContent | undefined)[] {
-  if (!sent) return [base]
+  if (!sent || sent.isRefused) return [base]
   const hasNewRounds = !onlyGrew(sent.rounds, base?.rounds ?? '[]')
   if (isSame(sent, theirs) || (hasNewRounds && onlyGrew(sent.rounds, theirs.rounds))) return [sent]
   // 저장됐다면 번호가 하나 올랐을 때의 내용은 보낸 것과 같다.
-  return sent.isRefused || remote.revision <= revision + 1 ? [base] : [base, sent]
+  return remote.revision <= revision + 1 ? [base] : [base, sent]
 }
 
 export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncStore {
@@ -82,10 +84,15 @@ export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncSto
   }
   const putRecord = (tx: IDBTransaction, value: SyncRecord) => requestResult(tx.objectStore('settings').put({ key: SYNC_KEY, value }))
 
-  /** 기기 슈를 새 ID의 사본으로 옮긴다. 기록 중이던 슈면 사본이 기록을 이어받는다. */
-  async function moveToCopy(writer: ShoeWriter, local: Shoe) {
-    // 빈 슈는 남길 판이 없다.
-    if (local.rounds.length > 0) await writer.putAndQueue({ ...local, id: newId(), revision: 0, conflictOf: local.id })
+  /** 기기 슈를 새 ID로 옮긴다. 판이 갈라진 충돌이거나 기록 중이던 슈면 원래 ID와의 관계를 남긴다. */
+  async function moveToCopy(writer: ShoeWriter, local: Shoe, isConflict = true) {
+    // 판도 이름도 없는 빈 슈는 남길 것이 없다.
+    if (local.rounds.length === 0 && local.title === '') return
+    const conflictOf = isConflict || local.status === 'active' ? local.id : local.conflictOf
+    const next: Shoe = { ...local, id: newId(), revision: 0 }
+    if (conflictOf !== undefined) next.conflictOf = conflictOf
+    else delete next.conflictOf
+    await writer.putAndQueue(next)
   }
 
   /**
@@ -129,7 +136,7 @@ export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncSto
 
     if (isDeleted || isSplit) {
       const isEdited = bases.some((base) => !base || !isSame(mine, base))
-      if (isEdited || local.status === 'active') await moveToCopy(writer, local)
+      if (isEdited || local.status === 'active') await moveToCopy(writer, local, isSplit)
       await deleteEntry(tx, id)
       if (isDeleted) await writer.remove(id)
       else await writer.putOnly(received)
@@ -241,13 +248,29 @@ export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncSto
         if ((await entryOf(writer.tx, id))?.op === 'delete') await deleteEntry(writer.tx, id)
       }),
 
+    resolveConflict: (id, remote) =>
+      shoes.change(async (writer) => {
+        if (remote === null) {
+          const local = await writer.load(id)
+          if (local?.deletedAt !== undefined) return
+          if (local) {
+            await moveToCopy(writer, local, false)
+            await writer.remove(id)
+          }
+          await deleteEntry(writer.tx, id)
+          return
+        }
+        const decoded = decodeSyncShoe(remote)
+        if (decoded.ok) await applyOne(writer, decoded.value)
+      }),
+
     detach: (id) =>
       shoes.change(async (writer) => {
         const local = await writer.load(id)
         // 그사이 지우려고 숨겼으면 되돌릴지 정해진 뒤에 한다.
         if (local?.deletedAt !== undefined) return
         if (local) {
-          await moveToCopy(writer, local)
+          await moveToCopy(writer, local, false)
           await writer.remove(id)
         }
         await deleteEntry(writer.tx, id)

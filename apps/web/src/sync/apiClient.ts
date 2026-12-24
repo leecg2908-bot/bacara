@@ -8,14 +8,21 @@ export class ApiError extends Error {
   readonly code: string
   readonly retryAfterMs: number | undefined
   readonly attemptsRemaining: number | undefined
+  /** 409일 때 서버에 있는 내 슈. 서버에 내 슈가 없으면 null, 알 수 없으면 undefined */
+  readonly conflictShoe: unknown
 
-  constructor(status: number, code: string, detail: { retryAfterMs?: number | undefined; attemptsRemaining?: number | undefined } = {}) {
+  constructor(
+    status: number,
+    code: string,
+    detail: { retryAfterMs?: number | undefined; attemptsRemaining?: number | undefined; conflictShoe?: unknown } = {},
+  ) {
     super(code)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.retryAfterMs = detail.retryAfterMs
     this.attemptsRemaining = detail.attemptsRemaining
+    this.conflictShoe = detail.conflictShoe
   }
 }
 
@@ -65,6 +72,7 @@ export function createApiClient(fetcher: typeof fetch): SyncApi & AccountApi {
     throw new ApiError(response.status, typeof error.code === 'string' ? error.code : 'UNKNOWN', {
       retryAfterMs: seconds > 0 ? seconds * 1000 : undefined,
       attemptsRemaining: numberOf(error.attemptsRemaining),
+      ...(response.status === 409 && { conflictShoe: 'shoe' in error ? error.shoe : null }),
     })
   }
   /** 약속과 다른 응답은 서버 오류로 다룬다. 형식을 모르는 값을 저장하지 않는다. */

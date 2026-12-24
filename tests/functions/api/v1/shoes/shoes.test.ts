@@ -74,7 +74,7 @@ describe('PUT /api/v1/shoes/:id', () => {
     expect(await rows(db, 'SELECT round_count FROM shoes')).toEqual([{ round_count: 1 }])
   })
 
-  it('이전 revision이 맞으면 갱신하고, 다르거나 0인데 이미 있으면 409이며 바뀌지 않는다', async () => {
+  it('이전 revision이 맞으면 갱신하고, 다르거나 0인데 이미 있으면 409와 서버의 현재 내 슈를 돌려주며 바뀌지 않는다', async () => {
     await put(shoe())
     vi.setSystemTime(NOW + 1000)
     const updated = await put(shoe({ revision: 1, title: '둘', status: 'closed' }))
@@ -84,9 +84,18 @@ describe('PUT /api/v1/shoes/:id', () => {
     for (const revision of [0, 1, 3]) {
       const response = await put(shoe({ revision, title: '덮어쓰기' }))
       expect(response.status).toBe(409)
-      expect(await codeOf(response)).toBe('REVISION_CONFLICT')
+      const body = (await response.json()) as { error: { code: string; shoe?: SyncShoe } }
+      expect(body.error.code).toBe('REVISION_CONFLICT')
+      expect(body.error.shoe).toMatchObject({ id: ID, revision: 2, title: '둘', status: 'closed' })
     }
     expect(await stored()).toEqual(before)
+  })
+
+  it('대문자 UUID로 보내도 소문자로 저장되어 같은 슈가 둘이 되지 않는다', async () => {
+    const upper = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA'
+    expect((await put(shoe({ id: upper }), {}, upper)).status).toBe(200)
+    expect((await put(shoe({ id: upper.toLowerCase() }), {}, upper.toLowerCase())).status).toBe(409)
+    expect((await get()).shoes.map((item) => item.id)).toEqual([upper.toLowerCase()])
   })
 
   it('같은 revision으로 동시에 저장하면 하나만 성공한다', async () => {

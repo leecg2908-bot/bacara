@@ -300,6 +300,29 @@ describe('importShoes', () => {
     expect((await outbox()).map(({ shoeId, op }) => [shoeId === id(1), op]).sort()).toEqual([[false, 'put'], [true, 'delete']])
   })
 
+  it('이름만 있는 슈가 새 ID로 들어간 뒤 같은 파일을 다시 넣어도 복제되지 않고, 공백 제목은 다듬거나 거른다', async () => {
+    const { store, put } = await setup()
+    await put(backup(1, [], { title: '저녁', revision: 2 }))
+    await store.hide(id(1))
+    const file = [backup(1, [], { title: '  저녁  ' }), backup(2, [], { title: '   ' })]
+    expect(await store.importShoes(file)).toBe(1)
+    expect(await store.importShoes(file)).toBe(0)
+    await store.purge(id(1))
+    expect(await store.list()).toEqual([expect.objectContaining({ title: '저녁', rounds: [] })])
+  })
+
+  it('아직 저장하지 못한 새 활성 슈와 같은 ID가 백업으로 먼저 들어왔어도 기록 중 상태를 잃지 않는다', async () => {
+    const { store } = await setup()
+    const fence = await store.takeFence()
+    await store.importShoes([backup(1, [round('a')])])
+    const saved = await store.saveRecorded(
+      { ...backup(1, [round('a'), round('b')]), status: 'active' },
+      { isNew: true, fence },
+    )
+    expect(saved).toMatchObject({ status: 'active', conflictOf: id(1), rounds: [round('a'), round('b')] })
+    expect((await store.getActive())?.id).toBe(saved?.id)
+  })
+
   it('하나라도 저장하지 못하면 아무것도 넣지 않는다', async () => {
     const { store, outbox } = await setup()
     const bad = backup(2, [round('b'), round('b')])

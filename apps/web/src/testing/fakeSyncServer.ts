@@ -11,7 +11,7 @@ export function createFakeServer({ pageSize = 50 } = {}) {
   let interrupt: ((method: string, when: 'before' | 'after') => void) | null = null
   const log: string[] = []
 
-  const conflict = () => new ApiError(409, 'REVISION_CONFLICT')
+  const conflict = (row?: SyncShoe) => new ApiError(409, 'REVISION_CONFLICT', { conflictShoe: row ? structuredClone(row) : null })
   async function handle<T>(method: string, detail: string, job: () => T): Promise<T> {
     log.push(`${method} ${detail}`)
     interrupt?.(method, 'before')
@@ -34,7 +34,7 @@ export function createFakeServer({ pageSize = 50 } = {}) {
     putShoe: (shoe: Shoe) =>
       handle('PUT', shoe.id, () => {
         const row = rows.get(shoe.id)
-        if (row ? row.deletedAt !== undefined || row.revision !== shoe.revision : shoe.revision !== 0) throw conflict()
+        if (row ? row.deletedAt !== undefined || row.revision !== shoe.revision : shoe.revision !== 0) throw conflict(row)
         clock += 10
         const next = { ...structuredClone(toSyncShoe(shoe)), revision: shoe.revision + 1, updatedAt: clock }
         rows.set(shoe.id, next)
@@ -44,7 +44,7 @@ export function createFakeServer({ pageSize = 50 } = {}) {
       handle('DELETE', id, () => {
         const row = rows.get(id)
         if (!row || row.deletedAt !== undefined) return
-        if (row.revision !== revision) throw conflict()
+        if (row.revision !== revision) throw conflict(row)
         clock += 10
         rows.set(id, { ...row, revision: row.revision + 1, updatedAt: clock, deletedAt: clock })
       }),

@@ -1,5 +1,5 @@
 // 슈 기기 저장 (DB 설계 6장, G-05). shoes와 outbox는 항상 한 트랜잭션으로 기록한다.
-import { decodeShoeExport, encodeRounds, MAX_TITLE_LENGTH, planImport, toSyncShoe, type Round, type Shoe } from '@scoreboard/core'
+import { cleanTitle, decodeShoeExport, encodeRounds, planImport, toSyncShoe, type Round, type Shoe } from '@scoreboard/core'
 import type { ShoeStore } from '../state/types.ts'
 import type { LockManagerLike } from '../state/writerLock.ts'
 import { browserChannel, requestResult, transact, type ChannelFactory } from './db.ts'
@@ -87,10 +87,7 @@ export const SYNC_KEY = 'sync'
 /** 판이 같은지 비교하는 값 */
 const roundsKey = ({ rounds }: { rounds: readonly Readonly<Round>[] }) => JSON.stringify(encodeRounds(rounds).rounds)
 export const contentOf = (shoe: Shoe): ShoeContent => ({ rounds: roundsKey(shoe), title: shoe.title })
-
-export function cleanTitle(title: string): string {
-  return [...title.replaceAll('\u0000', '').trim()].slice(0, MAX_TITLE_LENGTH).join('').trimEnd()
-}
+export { cleanTitle }
 
 /** 저장 형식에 맞으면 슈를, 아니면 undefined. 서버, 내보내기와 같은 검증을 쓴다. */
 function readShoe(value: unknown): Shoe | undefined {
@@ -380,6 +377,7 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
           const next = readShoe({
             ...shoe,
             id: isTaken ? newId() : shoe.id,
+            title: cleanTitle(shoe.title),
             status: 'closed',
             updatedAt: now(),
             // 백업한 뒤에 계정을 바꿨거나 서버에서 지웠을 수 있다. 처음 올리는 슈로 두면 동기화가 서버의 것과 견준다.
@@ -415,6 +413,20 @@ export function createShoeStore(options: ShoeStoreOptions): RecorderShoeStore {
           return upsert(tx, { ...shoe, revision: 0 }, changed)
         }
         if (held.value !== fence) throw new NotWriterError()
+        if (isNew) {
+          // 저장하기 전에 백업 가져오기 등이 같은 ID로 닫힌 슈를 먼저 넣었으면 판을 덮어쓰지 않고 기록 중인 상태를 지킨다.
+          const existing = await load(tx, shoe.id)
+          if (existing) {
+            if (roundsKey(existing) !== roundsKey(shoe)) {
+              return upsert(tx, { ...shoe, id: newId(), revision: 0, status: 'active', conflictOf: shoe.id }, changed)
+            }
+            await closeOthers(tx, existing.id, changed)
+            const reopened: Shoe = { ...existing, status: 'active', updatedAt: now(), ...(isRevived && { deletedAt: undefined }) }
+            if (isRevived) delete reopened.deletedAt
+            await put(tx, reopened, changed)
+            return reopened
+          }
+        }
         const moved = !isNew && base ? await saveMoved(tx, shoe, base, changed) : undefined
         if (moved) return moved
         return isNew || (await rawGet(tx, shoe.id)) !== undefined ? upsert(tx, shoe, changed, isRevived) : null

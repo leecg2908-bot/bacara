@@ -4,6 +4,7 @@ import { requireSecret } from '../_lib/crypto.ts'
 import { ApiError, json, noContent, readObject, route, type Context } from '../_lib/http.ts'
 import { enforceLimit, limits } from '../_lib/rateLimit.ts'
 import { requireSession } from '../_lib/session.ts'
+import { toShoe, type ShoeRow } from '../_lib/shoeRow.ts'
 
 const SHOE_BODY_BYTES = 128 * 1024
 /** 하루 10슈씩 2년 반을 넘게 남길 수 있다. 한 계정이 모두가 함께 쓰는 저장 공간을 채우지 못하게 한다. */
@@ -12,7 +13,7 @@ const MAX_SHOES = 10_000
 async function writer({ request, env, params }: Context) {
   const { userId, shoeCount } = await requireSession(env.DB, request)
   await enforceLimit(env.DB, requireSecret(env), `user:${userId}`, limits.syncWritePerUser)
-  return { userId, shoeCount, id: String(params.id) }
+  return { userId, shoeCount, id: String(params.id).toLowerCase() }
 }
 
 export const onRequest = route({
@@ -44,7 +45,15 @@ export const onRequest = route({
              WHERE user_id = ? AND id = ? AND revision = ? AND deleted_at IS NULL RETURNING revision`,
           ).bind(title, status, roundsJson, rounds.length, updatedAt, userId, id, revision)
     const saved = await statement.first<{ revision: number }>()
-    if (!saved) throw new ApiError('REVISION_CONFLICT')
+    if (!saved) {
+      const current = await env.DB.prepare(
+        `SELECT id, title, status, rounds_json, revision, started_at, updated_at, deleted_at
+         FROM shoes WHERE user_id = ? AND id = ?`,
+      )
+        .bind(userId, id)
+        .first<ShoeRow>()
+      throw new ApiError('REVISION_CONFLICT', current ? { shoe: toShoe(current) } : {})
+    }
     return json({ revision: saved.revision, updatedAt })
   },
 
@@ -64,10 +73,13 @@ export const onRequest = route({
     if (deleted) return noContent()
 
     // 이미 지웠거나 내 슈에 없으면 성공이다.
-    const live = await env.DB.prepare('SELECT 1 FROM shoes WHERE user_id = ? AND id = ? AND deleted_at IS NULL')
+    const live = await env.DB.prepare(
+      `SELECT id, title, status, rounds_json, revision, started_at, updated_at, deleted_at
+       FROM shoes WHERE user_id = ? AND id = ? AND deleted_at IS NULL`,
+    )
       .bind(userId, id)
-      .first()
-    if (live) throw new ApiError('REVISION_CONFLICT')
+      .first<ShoeRow>()
+    if (live) throw new ApiError('REVISION_CONFLICT', { shoe: toShoe(live) })
     return noContent()
   },
 })

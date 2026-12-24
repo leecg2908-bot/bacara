@@ -108,12 +108,16 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   /** 서버가 더 새것을 갖고 있어 거절한 슈와, 받지 않은 슈가 있으면 그 까닭을 돌려준다. */
-  async function push(): Promise<{ conflicts: string[]; rejected: ApiError | null }> {
+  async function push(only?: readonly string[]): Promise<{ conflicts: string[]; resolved: boolean; rejected: ApiError | null }> {
     const conflicts: string[] = []
+    let resolved = false
     let rejected: ApiError | null = null
-    for (const id of await store.pendingIds()) {
+    let limitReached = false
+    for (const id of only ?? (await store.pendingIds())) {
       const item = await store.preparePush(id)
       if (!item) continue
+      // 저장 한도에 닿았으면 새 슈는 더 보내지 않고, 이미 서버에 있는 슈의 수정과 삭제만 마저 올린다.
+      if (limitReached && item.op === 'put' && item.shoe.revision === 0) continue
       try {
         if (item.op === 'put') await store.finishPut(item.shoe, (await api.putShoe(item.shoe)).revision)
         else {
@@ -124,31 +128,41 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
         if (!(error instanceof ApiError)) throw error
         if (error.status === 409) {
           if (item.op === 'put') await store.refusePut(id)
-          conflicts.push(id)
+          if (error.conflictShoe !== undefined) {
+            await store.resolveConflict(id, error.conflictShoe)
+            resolved = true
+          } else {
+            conflicts.push(id)
+          }
         }
         // 이 슈만의 문제다. 나머지를 모두 맞춘 뒤 실패로 알린다.
-        else if (error.status === 400 || error.status === 413 || error.code === 'SHOE_LIMIT') rejected = error
-        else throw error
+        else if (error.status === 400 || error.status === 413 || error.code === 'SHOE_LIMIT') {
+          if (error.code === 'SHOE_LIMIT') limitReached = true
+          rejected = error
+        } else throw error
       }
     }
-    return { conflicts, rejected }
+    return { conflicts, resolved, rejected }
   }
 
   async function run(): Promise<void> {
     await store.purgeExpired()
     await pull()
     let sent = await push()
-    // 거절된 것은 받아서 사본으로 나눈 뒤 다시 보낸다.
-    if (sent.conflicts.length > 0) {
-      await pull()
-      sent = await push()
+    let rejected = sent.rejected
+    // 서버가 409 응답에 현재 슈를 담아 주면 바로 풀어 다시 보내고, 없으면 받아서 푼다.
+    if (sent.resolved || sent.conflicts.length > 0) {
+      if (sent.conflicts.length > 0) await pull()
+      sent = await push(sent.resolved ? undefined : sent.conflicts)
+      rejected ??= sent.rejected
       if (sent.conflicts.length > 0) {
         // 받아도 풀리지 않으면 서버에 원래 슈가 없는 것이다. 새 슈로 올린다.
         for (const id of sent.conflicts) await store.detach(id)
         sent = await push()
+        rejected ??= sent.rejected
       }
     }
-    if (sent.rejected) throw sent.rejected
+    if (rejected) throw rejected
     await store.writeRecord({ lastSyncedAt: now() })
   }
 
@@ -160,17 +174,27 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   /** 여러 탭이 동시에 보내면 자기 자신과 충돌한다. 다른 탭이 맞추는 중이면 맡긴다. */
-  async function exclusive(job: () => Promise<void>): Promise<void> {
-    if (!locks) return job()
-    await locks.request(lockName, { ifAvailable: true }, (lock) => (lock ? job() : undefined))
+  async function exclusive(job: () => Promise<void>): Promise<boolean> {
+    if (!locks) {
+      await job()
+      return true
+    }
+    let ran = false
+    await locks.request(lockName, { ifAvailable: true }, async (lock) => {
+      if (!lock) return
+      ran = true
+      await job()
+    })
+    return ran
   }
 
   async function attempt(): Promise<void> {
     let wait = POLL_MS
     try {
-      await exclusive(run)
-      failed = false
-      failures = 0
+      if (await exclusive(run)) {
+        failed = false
+        failures = 0
+      }
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         await store.writeRecord({ expired: true })
