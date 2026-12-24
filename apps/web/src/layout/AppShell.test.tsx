@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useRef } from 'react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../app/ServicesContext.ts'
+import { Dialog } from '../dialogs/Dialog.tsx'
 import { fakeServices, shoeOf } from '../testing/fakeServices.ts'
 import { AppShell } from './AppShell.tsx'
 import { ToastProvider, useToast } from './Toast.tsx'
@@ -12,6 +14,7 @@ beforeEach(() => window.history.replaceState(null, '', '/'))
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 function show(children: ReactNode, options: Parameters<typeof fakeServices>[0] = {}) {
@@ -48,6 +51,31 @@ describe('AppShell', () => {
     await user.keyboard('{Escape}')
     expect(button.getAttribute('aria-expanded')).toBe('false')
     expect(document.activeElement).toBe(button)
+  })
+
+  it('메뉴 밖을 누르거나 지금 화면의 링크를 눌러도 메뉴가 닫힌다', async () => {
+    show(<AppShell title="기록판" variant="board"><p>본문</p></AppShell>)
+    const user = userEvent.setup()
+    const button = () => screen.getByRole('button', { name: /^메뉴/ })
+    const length = window.history.length
+    await user.click(button())
+    // 사파리는 버튼을 눌러도 초점을 주지 않아 초점이 빠지는 것으로는 알 수 없다.
+    fireEvent.pointerDown(screen.getByText('본문'))
+    expect(button().getAttribute('aria-expanded')).toBe('false')
+    await user.click(button())
+    const menu = document.getElementById(button().getAttribute('aria-controls')!)!
+    await user.click(within(menu).getByRole('link', { name: '기록판' }))
+    expect(button().getAttribute('aria-expanded')).toBe('false')
+    expect(window.history.length).toBe(length)
+  })
+
+  it('본문으로 건너뛰어도 주소와 방문 기록이 바뀌지 않는다', async () => {
+    window.history.replaceState({ fromApp: true }, '', '/about')
+    show(<AppShell title="안내">본문</AppShell>)
+    await userEvent.click(screen.getByRole('link', { name: '본문으로 건너뛰기' }))
+    expect(document.activeElement?.id).toBe('content')
+    expect(window.location.hash).toBe('')
+    expect(window.history.state).toEqual({ fromApp: true })
   })
 
   it('저장에 실패하면 알리고 다시 시도와 내보내기를 준다', async () => {
@@ -153,13 +181,60 @@ describe('되돌리기 알림', () => {
     expect(onExpire).toHaveBeenCalledOnce()
   })
 
-  it('새 알림이 뜨면 앞 알림은 바로 만료 처리한다', async () => {
-    const onExpire = vi.fn()
-    show(<Trigger onUndo={vi.fn()} onExpire={onExpire} />)
-    await userEvent.click(screen.getByRole('button', { name: '삭제' }))
-    await userEvent.click(screen.getByRole('button', { name: '삭제' }))
+  it('새 알림이 떠도 앞 알림은 제 시간이 끝날 때까지 되돌릴 수 있다', () => {
+    vi.useFakeTimers()
+    const [onUndo, onExpire] = [vi.fn(), vi.fn()]
+    show(<Trigger onUndo={onUndo} onExpire={onExpire} />)
+    const remove = () => act(() => screen.getByRole('button', { name: '삭제' }).click())
+    remove()
+    act(() => vi.advanceTimersByTime(5000))
+    remove()
+    expect(onExpire).not.toHaveBeenCalled()
+    expect(screen.getAllByText('슈를 삭제했어요')).toHaveLength(2)
+    act(() => vi.advanceTimersByTime(3100))
     expect(onExpire).toHaveBeenCalledOnce()
     expect(screen.getAllByText('슈를 삭제했어요')).toHaveLength(1)
+    act(() => screen.getByRole('button', { name: '되돌리기' }).click())
+    expect(onUndo).toHaveBeenCalledOnce()
+    act(() => vi.advanceTimersByTime(20_000))
+    expect(onExpire).toHaveBeenCalledOnce()
+  })
+
+  it('셋까지만 쌓고, 넘치면 가장 오래된 것부터 확정한다', async () => {
+    const onExpire = vi.fn()
+    show(<Trigger onUndo={vi.fn()} onExpire={onExpire} />)
+    for (let count = 0; count < 3; count += 1) await userEvent.click(screen.getByRole('button', { name: '삭제' }))
+    expect(onExpire).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '삭제' }))
+    expect(onExpire).toHaveBeenCalledOnce()
+    expect(screen.getAllByRole('button', { name: '되돌리기' })).toHaveLength(3)
+  })
+
+  it('키보드로 한 일이면 되돌리기에 초점을 두고, Tab이나 Esc로 떠나면 초점을 돌려준다', async () => {
+    const onExpire = vi.fn()
+    function Keyboard() {
+      const toast = useToast()
+      const back = useRef<HTMLButtonElement>(null)
+      return (
+        <>
+          <button ref={back}>다음 줄</button>
+          <button onClick={() => toast.show({ message: '슈를 삭제했어요', onUndo: () => {}, onExpire, onLeave: () => back.current?.focus() })}>삭제</button>
+        </>
+      )
+    }
+    show(<Keyboard />)
+    const user = userEvent.setup()
+    for (const key of ['{Tab}', '{Escape}']) {
+      act(() => screen.getByRole('button', { name: '삭제' }).focus())
+      await user.keyboard('{Enter}')
+      const undo = screen.getAllByRole('button', { name: '되돌리기' }).at(-1)!
+      expect(document.activeElement).toBe(undo)
+      // 누르고 있던 Enter가 되풀이되어 바로 되돌리지 않는다.
+      expect(fireEvent.keyDown(undo, { key: 'Enter', repeat: true })).toBe(false)
+      await user.keyboard(key)
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: '다음 줄' }))
+    }
+    expect(onExpire).not.toHaveBeenCalled()
   })
 })
 
@@ -169,9 +244,11 @@ describe('저절로 뜨는 알림', () => {
     return (
       <>
         <button onClick={() => toast.show({ message: '슈를 삭제했어요', onUndo, onExpire })}>삭제</button>
-        <button onClick={() => toast.show({ message: '새 슈를 시작했어요', onUndo: onNext, auto: true })}>새 슈</button>
+        <button onClick={() => toast.show({ message: '새 슈를 시작했어요', onUndo: onNext, auto: true, kind: 'new-shoe' })}>새 슈</button>
         <button onClick={() => toast.show({ message: '이어 가요', auto: true })}>이어 감</button>
         <button onClick={() => toast.show({ message: '자동 인식을 껐어요' })}>끄기</button>
+        <button onClick={() => toast.show({ message: '화면의 판으로 바꿨어요', onUndo: onNext, kind: 'replace' })}>판 바꿈</button>
+        <button onClick={() => toast.show({ message: '기기의 기록을 모두 지웠어요', kind: 'cleared' })}>모두 지움</button>
       </>
     )
   }
@@ -185,52 +262,79 @@ describe('저절로 뜨는 알림', () => {
   }
   const shown = () => screen.getByRole('status').textContent
 
-  it('삭제를 되돌릴 시간이 남아 있으면 끝난 뒤에 차례대로 보여 준다', () => {
+  it('삭제를 되돌릴 시간을 줄이지 않고 함께 보인다', () => {
     const { onExpire, onNext } = open()
     press('삭제')
     press('새 슈')
-    press('이어 감')
-    expect(shown()).toBe('슈를 삭제했어요되돌리기')
+    expect(shown()).toBe('슈를 삭제했어요되돌리기새 슈를 시작했어요되돌리기')
     expect(onExpire).not.toHaveBeenCalled()
     wait(8100)
     expect(onExpire).toHaveBeenCalledOnce()
+    expect(onNext).not.toHaveBeenCalled()
+    expect(shown()).toBe('')
+  })
+
+  it('되돌리기가 없는 알림은 새 알림이 바꾸고, 되돌리기가 있는 알림은 남긴다', () => {
+    const { onExpire } = open()
+    press('삭제')
+    press('이어 감')
+    press('끄기')
+    expect(shown()).toBe('슈를 삭제했어요되돌리기자동 인식을 껐어요')
+    press('새 슈')
+    expect(shown()).toBe('슈를 삭제했어요되돌리기새 슈를 시작했어요되돌리기')
+    expect(onExpire).not.toHaveBeenCalled()
+  })
+
+  it('새 슈를 이어서 시작하면 되돌릴 수 없게 된 앞 알림을 바꾼다', () => {
+    open()
+    press('새 슈')
+    press('새 슈')
     expect(shown()).toBe('새 슈를 시작했어요되돌리기')
-    press('되돌리기')
-    expect(onNext).toHaveBeenCalledOnce()
-    expect(shown()).toBe('이어 가요')
+  })
+
+  it('뒤에 한 일 때문에 되돌려도 소용없게 된 알림은 바로 거둔다', () => {
+    const { onExpire } = open()
+    press('판 바꿈')
+    press('삭제')
+    press('새 슈')
+    expect(shown()).toBe('슈를 삭제했어요되돌리기새 슈를 시작했어요되돌리기')
+    press('모두 지움')
+    expect(shown()).toBe('기기의 기록을 모두 지웠어요')
+    expect(onExpire).toHaveBeenCalledOnce()
+  })
+
+  it('화면이 가려졌거나 대화상자가 열려 있는 동안에는 시간을 세지 않는다', () => {
+    const { view } = open()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    press('새 슈')
+    wait(60_000)
+    expect(shown()).toBe('새 슈를 시작했어요되돌리기')
+    hidden.mockReturnValue(false)
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+    wait(7900)
+    expect(shown()).toBe('새 슈를 시작했어요되돌리기')
+    wait(200)
+    expect(shown()).toBe('')
+
+    // 대화상자가 열려 있으면 알림은 뒤에 깔려 누를 수 없다.
+    press('새 슈')
+    const dialog = render(<ServicesContext value={view.services}><Dialog title="판 고치기" onClose={() => {}}>내용</Dialog></ServicesContext>)
+    wait(60_000)
+    expect(shown()).toBe('새 슈를 시작했어요되돌리기')
+    dialog.unmount()
     wait(8100)
     expect(shown()).toBe('')
   })
 
-  it('삭제를 되돌린 뒤에도 기다리던 알림이 이어서 뜬다', () => {
-    const { onUndo, onExpire } = open()
-    press('삭제')
-    press('새 슈')
-    press('되돌리기')
-    expect(onUndo).toHaveBeenCalledOnce()
-    expect(onExpire).not.toHaveBeenCalled()
-    expect(shown()).toBe('새 슈를 시작했어요되돌리기')
-  })
-
-  it('직접 한 일의 알림은 바로 바꾸고, 기다리던 알림은 그 뒤에 보여 준다', () => {
+  it('직접 한 일의 알림은 화면이 가려져도 8초가 지나면 확정한다', () => {
     const { onExpire } = open()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
     press('삭제')
-    press('새 슈')
-    press('끄기')
-    expect(onExpire).toHaveBeenCalledOnce()
-    expect(shown()).toBe('자동 인식을 껐어요')
     wait(8100)
-    expect(shown()).toBe('새 슈를 시작했어요되돌리기')
+    expect(onExpire).toHaveBeenCalledOnce()
   })
 
-  it('되돌릴 삭제가 없으면 바로 보여 준다', () => {
-    open()
-    press('끄기')
-    press('새 슈')
-    expect(shown()).toBe('새 슈를 시작했어요되돌리기')
-  })
-
-  it('알림이 기다리는 채로 앱을 닫아도 아무 일도 확정하지 않는다', () => {
+  it('알림이 떠 있는 채로 앱을 닫아도 아무 일도 확정하지 않는다', () => {
     const { onExpire, onNext } = open()
     press('삭제')
     press('새 슈')

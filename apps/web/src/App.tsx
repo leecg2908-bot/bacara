@@ -9,7 +9,7 @@ import { FloatingProvider } from './floating/FloatingProvider.tsx'
 import { useI18n } from './i18n/useI18n.ts'
 import { AppShell } from './layout/AppShell.tsx'
 import { ToastProvider } from './layout/Toast.tsx'
-import { Link, matchRoute, useLocation } from './router.tsx'
+import { Link, matchRoute, savedScroll, useLocation } from './router.tsx'
 import type { AboutDocument } from './screens/about/AboutScreen.tsx'
 import { ScoreboardScreen } from './screens/scoreboard/ScoreboardScreen.tsx'
 
@@ -64,17 +64,33 @@ function Floating({ children }: { children: ReactNode }) {
 }
 
 /**
- * 화면을 옮기면 맨 위로 올리고 본문에 초점을 둔다. 화면 낭독기가 바뀐 것을 알 수 있다.
+ * 화면을 옮기면 맨 위로(뒤로 가기면 보던 자리로) 옮기고 본문에 초점을 둔다. 화면 낭독기가 바뀐 것을 알 수 있다.
  * 화면과 같은 Suspense 안에 두어, 처음 여는 화면은 다 불러온 뒤에 옮긴다.
  */
 function FocusOnNavigate({ pathname, shownRef }: { pathname: string; shownRef: RefObject<string> }) {
   useEffect(() => {
     if (shownRef.current === pathname) return
     shownRef.current = pathname
-    window.scrollTo(0, 0)
-    document.getElementById('content')?.focus({ preventScroll: true })
+    // 상세에서 키보드로 지우면 목록으로 오면서 되돌리기에 초점을 둔다.
+    if (!document.activeElement?.closest('.toast')) document.getElementById('content')?.focus({ preventScroll: true })
+    return scrollWhenLong(savedScroll())
   }, [pathname, shownRef])
   return null
+}
+
+/** 저장소에서 읽어 그리는 화면은 잠시 뒤에야 길어진다. 그 자리가 생기거나 사용자가 움직일 때까지 다시 맞춘다. */
+function scrollWhenLong(top: number): (() => void) | undefined {
+  window.scrollTo(0, top)
+  if (top === 0 || typeof ResizeObserver === 'undefined') return undefined
+  const stopper = new AbortController()
+  const observer = new ResizeObserver(() => {
+    window.scrollTo(0, top)
+    if (window.scrollY >= top - 1) stopper.abort()
+  })
+  stopper.signal.addEventListener('abort', () => observer.disconnect())
+  for (const type of ['wheel', 'pointerdown', 'keydown']) window.addEventListener(type, () => stopper.abort(), { signal: stopper.signal, passive: true })
+  observer.observe(document.body)
+  return () => stopper.abort()
 }
 
 function Loading() {

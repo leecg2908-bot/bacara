@@ -25,7 +25,15 @@ export function AppShell({ title, variant = 'page', records = false, status, chi
 
   return (
     <div className={`shell shell-${variant}`}>
-      <a className="skip-link" href="#content">
+      <a
+        className="skip-link"
+        href="#content"
+        onClick={(event) => {
+          // 주소에 #content가 남으면 이전 화면으로 돌아가는 표시가 지워진다.
+          event.preventDefault()
+          document.getElementById('content')?.focus()
+        }}
+      >
         {t.common.skipToContent}
       </a>
       <header className="shell-header">
@@ -63,8 +71,18 @@ function MainNav({ className, id }: { className: string; id?: string }) {
 function MenuButton() {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
+  const menu = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const id = useId()
+  // 사파리는 버튼을 눌러도 초점을 주지 않아 onBlur만으로는 닫히지 않는다.
+  useEffect(() => {
+    if (!open) return
+    const closeOutside = (event: PointerEvent) => {
+      if (!menu.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
+  }, [open])
   const closeOnEscape = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || !open) return
     setOpen(false)
@@ -72,8 +90,13 @@ function MenuButton() {
   }
   return (
     <div
+      ref={menu}
       className="menu"
       onKeyDown={closeOnEscape}
+      // 지금 화면의 링크를 누르면 화면이 바뀌지 않아 저절로 닫히지 않는다.
+      onClick={(event) => {
+        if ((event.target as Element).closest('a')) setOpen(false)
+      }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
       }}

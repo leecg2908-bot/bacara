@@ -33,6 +33,25 @@ it('처음 여는 화면은 불러온 뒤에 본문으로 초점을 옮기고, �
   }
 })
 
+it('뒤로 가면 보던 자리로 돌아가고, 새로 여는 화면은 맨 위부터 보여 준다', async () => {
+  const user = userEvent.setup()
+  render(
+    <ServicesContext value={fakeServices({ settings: { onboardingAcceptedAt: 1 } }).services}>
+      <App />
+    </ServicesContext>,
+  )
+  await user.click(screen.getAllByRole('link', { name: '설정' })[0]!)
+  await screen.findByRole('heading', { level: 1, name: '설정' })
+  const scrollY = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(1234)
+  await user.click(screen.getAllByRole('link', { name: '읽는 법' })[0]!)
+  await screen.findByRole('heading', { level: 1, name: '안내와 약관' })
+  await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0))
+  scrollY.mockReturnValue(0)
+  window.history.back()
+  expect(await screen.findByRole('heading', { level: 1, name: '설정' })).toBeTruthy()
+  await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, 1234))
+})
+
 it('안드로이드 앱에서는 뒤로 가면 같은 화면이 창으로 바뀌고, 브라우저의 떠 있는 창은 열지 않는다', async () => {
   const user = userEvent.setup()
   const requestWindow = vi.fn(async () => window)

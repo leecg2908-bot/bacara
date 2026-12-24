@@ -32,6 +32,15 @@ describe('이동', () => {
     expect(screen.getByRole('link').getAttribute('aria-current')).toBe('page')
   })
 
+  it('지금 화면의 링크를 눌러도 방문 기록을 쌓지 않는다', async () => {
+    render(<><Link to="/shoes">목록</Link><Where /></>)
+    const length = window.history.length
+    await userEvent.click(screen.getByRole('link'))
+    await userEvent.click(screen.getByRole('link'))
+    expect(where()).toBe('/shoes')
+    expect(window.history.length).toBe(length + 1)
+  })
+
   it('보조 키를 누른 클릭은 브라우저에 맡긴다', async () => {
     render(<><Link to="/shoes">목록</Link><Where /></>)
     const user = userEvent.setup()
