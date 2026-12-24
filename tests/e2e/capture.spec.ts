@@ -1,7 +1,7 @@
 // S-02 화면 연결. 시나리오와 기대값은 specs/screens/capture.yaml의 tests를 따른다.
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { button, byKeyboard, expectAccessible, expectNoHorizontalOverflow, letters, openBoard, record, roundCount, saved, storedShoes } from './helpers.ts'
+import { button, byKeyboard, expectAccessible, expectNoHorizontalOverflow, letters, nextStep, openBoard, record, roundCount, saved, storedShoes } from './helpers.ts'
 import { checkResults, fakeScreenShare, pickScreen, startRecording, tracking } from './screenShare.ts'
 
 let errors: string[]
@@ -370,10 +370,12 @@ test('휴대폰 글자 크기 200%: 영어 결과 확인이 옆으로 넘치지 
   await button(page, 'Read from a screen').click()
   await screen.show('BPPB')
   await button(page, 'Choose screen').click()
+  await nextStep(page)
   await button(page, 'Check results here').click()
   await expect(page.getByRole('heading', { name: 'Check the results' })).toBeVisible()
   await expectNoHorizontalOverflow(page)
 
+  await nextStep(page)
   await button(page, 'Start automatic recording').click()
   await expect(page.getByText('Recording automatically', { exact: true })).toBeVisible()
   await screen.show('BPBB')

@@ -3,7 +3,7 @@ import { expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { SCREEN_PROFILES } from '@scoreboard/vision'
 import { drawPanel, roundsOf } from '@scoreboard/vision/testing'
-import { button } from './helpers.ts'
+import { button, nextStep } from './helpers.ts'
 
 const [profile] = SCREEN_PROFILES
 const SIZE = { width: 1280, height: 720 }
@@ -92,11 +92,13 @@ export async function pickScreen(page: Page, screen: SharedScreen, code: string)
   await button(page, '자동 인식 시작').click()
   await screen.show(code)
   await button(page, '화면 선택').click()
+  await nextStep(page)
 }
 
 export async function checkResults(page: Page) {
   await button(page, '이 위치로 결과 확인').click()
   await expect(page.getByRole('heading', { name: '읽은 결과를 확인해 주세요' })).toBeVisible()
+  await nextStep(page)
 }
 
 export const tracking = (page: Page) => expect(page.getByText('자동 기록 중', { exact: true })).toBeVisible()
@@ -105,8 +107,6 @@ export const tracking = (page: Page) => expect(page.getByText('자동 기록 중
 export async function startRecording(page: Page, screen: SharedScreen, code: string) {
   await pickScreen(page, screen, code)
   await checkResults(page)
-  // 휴대폰에서는 앞 단계의 버튼과 자리가 같다. 바로 누르면 앱이 두 번 누른 것으로 보고 막는다.
-  await page.waitForTimeout(600)
   await button(page, '자동 기록 시작').click()
   await tracking(page)
 }
