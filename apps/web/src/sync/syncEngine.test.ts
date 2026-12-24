@@ -416,6 +416,44 @@ describe('충돌', () => {
   })
 })
 
+describe('서버가 돌려준 슈로 충돌을 풀 수 없으면', () => {
+  it('서버를 예전 시점으로 복구했어도 이어 적은 판이 올라가고, 끝난 것처럼 되풀이하지 않는다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('B')
+    await phone.sync.syncNow()
+    const { id } = (await phone.shoes.list())[0]!
+    const backup = structuredClone(server.rows.get(id)!)
+    for (const next of ['P', 'T']) {
+      await phone.record(next)
+      await phone.sync.syncNow()
+    }
+    server.rows.set(id, backup)
+    await phone.record('P')
+    await phone.sync.syncNow()
+    expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
+    expect(server.visible()).toContain('BPTP')
+    expect(phone.board()).toBe('BPTP')
+    server.log.length = 0
+    await phone.sync.syncNow()
+    expect(server.log.filter((line) => !line.startsWith('GET'))).toEqual([])
+  })
+
+  it('서버의 슈가 이 앱이 모르는 새 형식이어도 이어 적은 판이 올라간다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('B')
+    await phone.sync.syncNow()
+    const { id } = (await phone.shoes.list())[0]!
+    server.rows.set(id, { ...server.rows.get(id)!, revision: 2, schemaVersion: 2 } as never)
+    await phone.record('P')
+    await phone.sync.syncNow()
+    expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
+    expect(server.visible()).toEqual(['B', 'BP'])
+    expect(phone.board()).toBe('BP')
+  })
+})
+
 describe('다른 기기가 바꾼 슈를 반영하는 사이 어느 순간에 판을 눌러도', () => {
   /** 받기 전, 저장하고 기록판에 옮기는 사이, 다 옮긴 뒤를 지나도록 이벤트 루프를 도는 횟수 */
   const MOMENTS = [2, 5, 9, 14, 17]

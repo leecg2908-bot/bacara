@@ -1,0 +1,17 @@
+{
+  "autoresearch/eval/score.ts": "29fab3d0baabf12a452d1b89c3a380aa574da79e99d8c39d9e806ff0d59b2ce8",
+  "autoresearch/eval/defects.ts": "60b239864bd7483b5c14c4eab35cecd50706c95f19c3e301786b661f1d5513b8",
+  "autoresearch/eval/connect.ts": "9f88895d0e94aba7ae449f363e10bed2471d34878658abcc9491bd6e0f719c21",
+  "autoresearch/eval/read.ts": "6788c6edaf601780a5dcba818bd03d22f189c7fcbf4511d187eaefcccacec24c",
+  "autoresearch/meta_eval/outer_score.ts": "567eb4eb32761b88c76407139d8148813a59203412dbbb1932494b0691930aaa",
+  "packages/vision/src/testing/drawPanel.ts": "c45ea75375670a41a45f36f8ffd11612e492b6498a523d289cab9eea87a25762",
+  "packages/vision/src/testing/look.ts": "88694c9c693c132b7562b296718d136216fc1ef2323b198164c8b0dec99e7d3b",
+  "packages/vision/src/testing/random.ts": "21f426ea862283674f858204792d8a7c45564e6dc4b32f70ec885cf3adef6e9e",
+  "packages/vision/src/profiles/evolutionDigits.ts": "311b4744d5daca0f61daf2f0bfeb739e59a99c0033485654fdaee3fa9d63e87f",
+  "apps/web/src/android/androidApp.test.ts": "419bf9dc22832835b19ded6be2f785ee9c62447f78cba4c3a0babd131bd85c19",
+  "apps/web/src/sw.test.ts": "f84ac47ed88c7ebb490878939c454b0af63fc4aef91950ae606d2b6ce90318f1",
+  "apps/web/src/state/recorder.test.ts": "9c1e874f91a81bc5dcebbf16f47982f5dd9326f69f38a155240c152c29f0a3ce",
+  "apps/web/src/sync/syncEngine.test.ts": "320d17a6494c8c10cb3d7e0c29c9d6593b39549815928fe11c328ecff2f1aa30",
+  "apps/web/src/capture/captureSession.test.ts": "a4810c3711c0b69979b8cc8094471d8b649dbbe5593a09b4506706639fe7014f",
+  "packages/vision/src/decodeBigRoad.test.ts": "00cd9da06ff3e498cc5b106acaf9990467e874b9b403d0adf28d026cb68c9ffe"
+}

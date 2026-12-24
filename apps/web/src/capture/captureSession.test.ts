@@ -971,6 +971,29 @@ describe('확인 요청', () => {
     expect(rounds()[1]).toMatchObject({ winner: 'tie', playerPair: true })
   })
 
+  it('승패를 잘못 적은 판을 화면대로 고치면 화면에 보이는 페어도 함께 옮긴다', async () => {
+    const { track, show, session, record, rounds, capture, recorder } = await setup()
+    await track('BPP')
+    // 사용자가 먼저 플레이어로 잘못 적었다. 화면에는 플레이어 페어가 있는 뱅커가 나온다.
+    recorder.record(input('player'))
+    show(withPair(boardOf('BPPB'), 2), 7)
+    expect(await capture.resolveHold({ type: 'use-screen', winners: session().candidates[0]! })).toBeNull()
+    expect(record()).toBe('BPPB')
+    expect(rounds()[3]).toMatchObject({ playerPair: true, bankerPair: false, source: 'confirmed' })
+  })
+
+  it('기록에 빠진 타이를 화면대로 넣을 때 다른 판의 페어를 타이에 붙이지 않는다', async () => {
+    const { track, show, session, record, rounds, capture, recorder } = await setup()
+    await track('BT')
+    const screen = withPair(boardOf('BTPB'), 1)
+    show(screen)
+    recorder.dispatch({ type: 'remove', roundId: rounds()[1]!.id })
+    show(screen, 7)
+    expect(await capture.resolveHold({ type: 'use-screen', winners: session().candidates[0]! })).toBeNull()
+    expect(record()).toBe('BTPB')
+    expect(rounds().map((round) => round.playerPair)).toEqual([false, false, true, false])
+  })
+
   it('고르는 사이에 화면이 가려져도 물을 때 본 페어를 옮긴다', async () => {
     const { track, show, session, rounds, capture } = await setup()
     await track('BP')

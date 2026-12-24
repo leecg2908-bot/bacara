@@ -205,6 +205,56 @@ describe('저장 실패', () => {
     expect((await all()).sort()).toEqual(['active b', 'closed pt'])
   })
 
+  it('읽지 못한 동안 적은 판을 옮기는 사이에 다음 판을 적어도 슈가 둘로 늘거나 기록하던 슈가 닫히지 않는다', async () => {
+    const { tab } = await world()
+    const before = await tab()
+    before.recorder.record(B)
+    await before.recorder.settled()
+    before.recorder.dispose()
+    before.lock.dispose()
+    const broken = vi.spyOn(IDBIndex.prototype, 'getAll').mockImplementation(() => {
+      throw new DOMException('broken', 'DataError')
+    })
+    const { recorder, shoes, rounds, all } = await tab()
+    recorder.record(P)
+    await recorder.settled()
+    broken.mockRestore()
+    const save = shoes.saveRecorded
+    vi.spyOn(shoes, 'saveRecorded').mockImplementationOnce(async (shoe, options) => {
+      recorder.record(P)
+      return save(shoe, options)
+    })
+    recorder.record(T)
+    await recorder.settled()
+    expect(rounds()).toBe('b')
+    expect((await all()).sort()).toEqual(['active b', 'closed ptp'])
+  })
+
+  it('숨긴 슈가 남은 판을 저장하기 전에 완전히 지워져도 저장 실패로 알리지 않는다', async () => {
+    const { tab } = await world()
+    const { recorder, shoes, rounds } = await tab()
+    recorder.record(B)
+    recorder.record(P)
+    await recorder.settled()
+    const { id } = recorder.getSnapshot().shoe!
+    vi.spyOn(shoes, 'saveRecorded').mockRejectedValueOnce(new DOMException('full', 'QuotaExceededError'))
+    recorder.dispatch({ type: 'undo' })
+    await recorder.settled()
+    const get = shoes.get
+    vi.spyOn(shoes, 'get').mockImplementationOnce(async (one) => {
+      const stored = await get(one)
+      await shoes.purge(id)
+      return stored
+    })
+    const states: string[] = []
+    recorder.saveState.subscribe(() => states.push(recorder.saveState.getSnapshot()))
+    await shoes.hide(id)
+    await recorder.settled()
+    expect(rounds()).toBe('')
+    expect(states).not.toContain('failed')
+    expect(recorder.saveState.getSnapshot()).toBe('saved')
+  })
+
   it('앱을 연 채로 사이트 데이터를 지웠어도 화면의 슈를 이어서 저장한다', async () => {
     const { tab, db } = await world()
     const { recorder, rounds, lock, all } = await tab()

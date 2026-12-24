@@ -131,6 +131,19 @@ describe('배포가 퍼지는 사이 없는 파일 대신 온 index.html', () =>
     expect(await browser.open('/assets/Settings-2.js')).toBe('설정 2')
   })
 
+  it('되돌린 배포를 다시 받다가 실패해도 지금 쓰는 버전의 파일은 지우지 않는다', async () => {
+    const browser = openBrowser()
+    await browser.activate(await browser.install(release('1')))
+    // 2는 받기만 했다. 그 뒤 1로 되돌리면 브라우저가 1을 새 버전으로 보고 다시 받는다.
+    await browser.install(release('2'))
+    const early = release('1')
+    delete early['assets/Settings-1.js']
+    await expect(browser.install(release('1'), early)).rejects.toThrow('/assets/Settings-1.js')
+    browser.serve({ 'index.html': '서버' })
+    expect(await browser.open('/')).toBe('첫 화면 1')
+    expect(await browser.open('/assets/Settings-1.js')).toBe('설정 1')
+  })
+
   it('대기하는 동안 자기 캐시가 지워진 뒤 켜져도 남아 있던 다른 캐시를 잘못 지우지 않는다', async () => {
     const browser = openBrowser()
     await browser.activate(await browser.install(release('1')))

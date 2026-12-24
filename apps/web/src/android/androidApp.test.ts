@@ -116,6 +116,42 @@ describe('안드로이드 화면 공유', () => {
     expect(delayed.events.onEnd).toHaveBeenCalledExactlyOnceWith('locked')
   })
 
+  it('화면을 다시 고르다 취소해도 쓰던 캡처가 끊긴 것을 알린다', async () => {
+    let count = 0
+    const { app, tell, events } = await setup({
+      get start() {
+        count += 1
+        return count === 1 ? { id: 1 } : refusal('cancelled')
+      },
+    })
+    await app.openScreen(events)
+    await expect(app.openScreen({ onReading: vi.fn(), onEnd: vi.fn() })).rejects.toMatchObject({ name: 'NotAllowedError' })
+    tell('ended', { reason: 'system' })
+    expect(events.onEnd).toHaveBeenCalledExactlyOnceWith('system')
+  })
+
+  it('화면을 다시 고르는 사이 쓰던 캡처가 끝나면 그 캡처에만 알리고 새 캡처는 끄지 않는다', async () => {
+    let count = 0
+    let start: (value: { id: number }) => void = () => {}
+    const { app, tell, events, calls } = await setup({
+      get start() {
+        count += 1
+        return count === 1 ? { id: 1 } : new Promise<{ id: number }>((resolve) => (start = resolve))
+      },
+    })
+    await app.openScreen(events)
+    const next = { onReading: vi.fn(), onEnd: vi.fn() }
+    const opening = app.openScreen(next)
+    tell('ended', { reason: 'locked' })
+    start({ id: 2 })
+    await opening
+    expect(events.onEnd).toHaveBeenCalledExactlyOnceWith('locked')
+    expect(next.onEnd).not.toHaveBeenCalled()
+    expect(calls).not.toContainEqual(['stop', { id: 2 }])
+    tell('ended', { reason: 'user' })
+    expect(next.onEnd).toHaveBeenCalledExactlyOnceWith('user')
+  })
+
   it('동의하지 않으면 브라우저와 같은 오류로, 시작하지 못하면 그 오류로 거절한다', async () => {
     const { app, events } = await setup({ start: refusal('cancelled') })
     await expect(app.openScreen(events)).rejects.toMatchObject({ name: 'NotAllowedError' })

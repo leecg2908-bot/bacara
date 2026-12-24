@@ -31,6 +31,19 @@ describe('대로에서 판 순서 복원', () => {
     expect([...codes(decode(winnersOf(first)))].sort()).toEqual([first, second].sort())
   })
 
+  it('긴 줄이 여러 번 나온 슈도 되돌린다', () => {
+    const seed = 777
+    const random = seeded(seed)
+    for (let shoe = 0; shoe < 3000; shoe += 1) {
+      const stay = 0.7 + random() * 0.25
+      let last: Winner = 'banker'
+      const winners = Array.from({ length: 20 + Math.floor(random() * 56) }, () => (last = random() < stay ? last : last === 'banker' ? 'player' : 'banker'))
+      const result = decode(winners)
+      const found = result.ok ? result.sequences.some((sequence) => sequence.join() === winners.join()) : result.reason === 'scrolled'
+      if (!found) expect.fail(`시드 ${seed}, ${shoe}번째 슈: ${toCode(winners)}`)
+    }
+  })
+
   it('무작위 6,000슈의 원래 순서가 항상 후보에 있다', () => {
     const seed = 20261223
     const random = seeded(seed)
