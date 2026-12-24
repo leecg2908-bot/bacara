@@ -2,7 +2,7 @@
 import { decodeSyncShoe, encodeRounds } from '@scoreboard/core'
 import { requireSecret } from '../_lib/crypto.ts'
 import { ApiError, json, noContent, readObject, route, type Context } from '../_lib/http.ts'
-import { enforceLimit, limits } from '../_lib/rateLimit.ts'
+import { clientIp, enforceLimit, limits } from '../_lib/rateLimit.ts'
 import { requireSession } from '../_lib/session.ts'
 import { toShoe, type ShoeRow } from '../_lib/shoeRow.ts'
 
@@ -11,8 +11,11 @@ const SHOE_BODY_BYTES = 128 * 1024
 const MAX_SHOES = 10_000
 
 async function writer({ request, env, params }: Context) {
+  const secret = requireSecret(env)
+  // 세션을 찾기 전에 IP부터 센다 (limits.syncPerIp 주석).
+  await enforceLimit(env.DB, secret, `ip:${clientIp(request)}`, limits.syncPerIp)
   const { userId, shoeCount } = await requireSession(env.DB, request)
-  await enforceLimit(env.DB, requireSecret(env), `user:${userId}`, limits.syncWritePerUser)
+  await enforceLimit(env.DB, secret, `user:${userId}`, limits.syncWritePerUser)
   return { userId, shoeCount, id: String(params.id).toLowerCase() }
 }
 

@@ -113,4 +113,12 @@ describe('/api/v1/me', () => {
     expect(response.status).toBe(429)
     expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0)
   })
+
+  it('세션을 찾기 전에 IP로 제한해, 가짜 쿠키 대량 요청도 429로 막는다', async () => {
+    const { cookie } = await signIn(db, 'a@example.com')
+    await useUp(db, 'ip:203.0.113.1', 'sync-ip', 600)
+    expect((await call(me, env, { cookie: `__Host-session=${'A'.repeat(43)}` })).status).toBe(429)
+    expect((await call(me, env, { method: 'DELETE', cookie })).status).toBe(429)
+    expect(await rows(db, 'SELECT * FROM users')).toHaveLength(1)
+  })
 })

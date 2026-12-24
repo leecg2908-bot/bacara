@@ -1,7 +1,7 @@
 // 바뀐 슈 목록. 커서는 `<updatedAt>` 또는 `<updatedAt>_<슈 ID>`다.
 import { requireSecret } from '../_lib/crypto.ts'
 import { ApiError, json, route } from '../_lib/http.ts'
-import { enforceLimit, limits } from '../_lib/rateLimit.ts'
+import { clientIp, enforceLimit, limits } from '../_lib/rateLimit.ts'
 import { requireSession } from '../_lib/session.ts'
 import { toShoe, type ShoeRow } from '../_lib/shoeRow.ts'
 
@@ -11,8 +11,11 @@ const CURSOR = /^(\d{1,15})(?:_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
 
 export const onRequest = route({
   async GET({ request, env }) {
+    const secret = requireSecret(env)
+    // 세션을 찾기 전에 IP부터 센다 (limits.syncPerIp 주석).
+    await enforceLimit(env.DB, secret, `ip:${clientIp(request)}`, limits.syncPerIp)
     const { userId } = await requireSession(env.DB, request)
-    await enforceLimit(env.DB, requireSecret(env), `user:${userId}`, limits.syncReadPerUser)
+    await enforceLimit(env.DB, secret, `user:${userId}`, limits.syncReadPerUser)
     const cursor = new URL(request.url).searchParams.get('cursor')
     const match = cursor === null ? null : CURSOR.exec(cursor)
     if (cursor !== null && !match) throw new ApiError('INVALID_CURSOR')

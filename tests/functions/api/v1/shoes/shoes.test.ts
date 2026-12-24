@@ -309,4 +309,20 @@ describe('슈 API 공통', () => {
     expect(collection.status).toBe(405)
     expect(collection.headers.get('allow')).toBe('GET')
   })
+
+  it('세션을 찾기 전에 IP로 제한해, 형식만 맞는 가짜 쿠키 대량 요청도 429로 막는다', async () => {
+    const fake = { cookie: `__Host-session=${'A'.repeat(43)}` }
+    await useUp(db, 'ip:203.0.113.1', 'sync-ip', 599)
+    // 한도 안에서는 세션을 찾아본 뒤 거절한다.
+    expect((await call(list, env, fake)).status).toBe(401)
+
+    const blocked = await call(list, env, fake)
+    expect(blocked.status).toBe(429)
+    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0)
+    expect((await put(shoe(), fake)).status).toBe(429)
+    expect((await remove(1, fake)).status).toBe(429)
+    // 다른 IP의 로그인 사용자는 막히지 않는다.
+    expect((await call(list, env, { cookie: me.cookie, ip: '198.51.100.9' })).status).toBe(200)
+    expect(await stored()).toEqual([])
+  })
 })

@@ -12,6 +12,12 @@ export const limits = {
   codeVerifyPerIp: { bucket: 'code-verify', max: 30, windowMs: 15 * MINUTE },
   syncWritePerUser: { bucket: 'sync-write', max: 120, windowMs: MINUTE },
   syncReadPerUser: { bucket: 'sync-read', max: 300, windowMs: MINUTE },
+  /**
+   * 동기화 API를 세션 확인 전에 IP로 센다. 가짜 세션 대량 요청이 세션 DB 조회 비용을 무한정 일으키지 못한다.
+   * 요청마다 D1 쓰기가 1회 늘지만 감수하기로 했다. 600은 사용자 상한을 다 쓰는 기기(읽기 300+쓰기 120)가
+   * 같은 IP에 있어도 걸리지 않고, 보통 기기는 분당 몇 번이라 한 IP의 수십 대도 넉넉한 수준이다.
+   */
+  syncPerIp: { bucket: 'sync-ip', max: 600, windowMs: MINUTE },
 } as const
 
 /** subject는 `ip:...`, `email:...`, `user:...`. 원문은 저장하지 않는다. */

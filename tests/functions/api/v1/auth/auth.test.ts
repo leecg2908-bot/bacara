@@ -101,6 +101,15 @@ describe('POST /api/v1/auth/code', () => {
     expect((await check(code)).status).toBe(200)
   })
 
+  it('새 코드의 발송에 실패하면 이미 받은 코드로 로그인할 수 있다', async () => {
+    const code = await issue()
+    vi.mocked(globalThis.fetch).mockRejectedValueOnce(new Error('down'))
+
+    expect((await send()).status).toBe(503)
+    expect(await rows(db, 'SELECT email_hash FROM login_codes')).toHaveLength(1)
+    expect((await check(code)).status).toBe(200)
+  })
+
   it('보낼 때마다 만료된 코드와 24시간이 지난 제한 기록을 지운다', async () => {
     const [expired, nextDay] = [NOW + 600_000, NOW + 86_400_000]
     await issue()
