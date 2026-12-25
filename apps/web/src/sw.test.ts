@@ -42,7 +42,8 @@ function openBrowser() {
   const cacheOf = (store: Map<string, Response>) => ({
     match: async (key: Key) => store.get(pathOf(key))?.clone(),
     put: async (key: Key, response: Response) => void store.set(pathOf(key), response),
-    keys: async () => [...store.keys()],
+    // 실제 Cache.keys()처럼 Request 모양으로 돌려준다.
+    keys: async () => [...store.keys()].map((path) => ({ url: ORIGIN + path })),
   })
   const caches = {
     keys: async () => [...stores.keys()],
@@ -132,17 +133,27 @@ describe('배포가 퍼지는 사이 없는 파일 대신 온 index.html', () =>
     expect(await browser.open('/assets/Settings-2.js')).toBe('설정 2')
   })
 
-  it('되돌린 배포를 다시 받다가 실패해도 지금 쓰는 버전의 파일은 지우지 않는다', async () => {
+  it('되돌린 배포는 저장해 둔 파일을 다시 받지 않아, 서버에서 파일이 빠져 있어도 실패하지 않는다', async () => {
     const browser = openBrowser()
     await browser.activate(await browser.install(release('1')))
     // 2는 받기만 했다. 그 뒤 1로 되돌리면 브라우저가 1을 새 버전으로 보고 다시 받는다.
     await browser.install(release('2'))
     const early = release('1')
     delete early['assets/Settings-1.js']
-    await expect(browser.install(release('1'), early)).rejects.toThrow('/assets/Settings-1.js')
+    await browser.install(release('1'), early)
     browser.serve({ 'index.html': '서버' })
     expect(await browser.open('/')).toBe('첫 화면 1')
     expect(await browser.open('/assets/Settings-1.js')).toBe('설정 1')
+  })
+
+  it('되돌린 배포를 다시 받을 때, 전파가 섞인 서버가 준 다른 버전의 응답으로 저장해 둔 파일을 덮어쓰지 않는다', async () => {
+    const browser = openBrowser()
+    await browser.activate(await browser.install(release('1')))
+    await browser.install(release('2'))
+    // sw.js는 1로 되돌았는데 '/'는 아직 2의 index.html을 주는 엣지.
+    const rollback = await browser.install(release('1'), { ...release('1'), 'index.html': '첫 화면 2' })
+    await browser.activate(rollback)
+    expect(await browser.open('/')).toBe('첫 화면 1')
   })
 
   it('대기하는 동안 자기 캐시가 지워진 뒤 켜져도 남아 있던 다른 캐시를 잘못 지우지 않는다', async () => {

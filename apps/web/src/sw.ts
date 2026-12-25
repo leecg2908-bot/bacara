@@ -20,8 +20,10 @@ worker.addEventListener('install', (event) => {
       // 되돌린 배포는 지금 쓰는 버전을 다시 받는다. 그때는 실패해도 쓰던 파일을 지우지 않는다.
       const isKept = (await caches.keys()).includes(APP_CACHE)
       const cache = await caches.open(APP_CACHE)
+      // 검증을 거쳐 저장해 둔 파일은 다시 받지 않는다. 쓰는 중인 캐시에 다시 쓰면, 배포가 퍼지는 사이의 서버가 준 다른 버전의 응답으로 덮어쓸 수 있다.
+      const stored = isKept ? new Set((await cache.keys()).map((request) => new URL(request.url).pathname)) : null
       try {
-        await Promise.all(__PRECACHE__.map((path) => save(cache, path)))
+        await Promise.all(__PRECACHE__.map((path) => (stored?.has(path) ? undefined : save(cache, path))))
       } catch (error) {
         if (!isKept) await caches.delete(APP_CACHE)
         throw error

@@ -45,6 +45,27 @@ export async function watchForUpdate(container: ServiceWorkerContainer, reload: 
   }
 }
 
+/**
+ * 열어 둔 채 배포가 몇 번 지난 탭은 lazy 화면의 파일이 캐시 어디에도 없어 불러오기에 실패한다.
+ * 한 번 새로고침해 새 버전으로 연다. 기록은 기기 저장소에 있어 잃지 않는다.
+ */
+export function reloadOnMissingChunk(view: EventTarget & { sessionStorage: Storage }, reload: () => void, now: () => number = Date.now): void {
+  const KEY = 'reloaded-for-chunk'
+  view.addEventListener('vite:preloadError', (event) => {
+    try {
+      const last = Number(view.sessionStorage.getItem(KEY) ?? 0)
+      // 새로고침한 직후에 또 실패하면(서버 문제) 무한 새로고침하지 않고 화면의 오류 안내에 맡긴다.
+      if (now() - last < 60_000) return
+      view.sessionStorage.setItem(KEY, String(now()))
+    } catch {
+      // 기록할 수 없으면 무한 새로고침을 막을 수 없어 그대로 둔다.
+      return
+    }
+    event.preventDefault()
+    reload()
+  })
+}
+
 const ready = createValue(false)
 let update: AppUpdate | null = null
 
@@ -53,6 +74,7 @@ export const applyAppUpdate = () => update?.apply()
 export const cancelAppUpdate = () => update?.cancel()
 
 export function startAppUpdate(): void {
+  reloadOnMissingChunk(window, () => window.location.reload())
   if (!('serviceWorker' in navigator)) return
   // 등록하지 못해도 온라인에서는 그대로 쓸 수 있다.
   watchForUpdate(navigator.serviceWorker, () => window.location.reload(), ready).then(

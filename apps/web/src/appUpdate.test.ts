@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { watchForUpdate } from './appUpdate.ts'
+import { reloadOnMissingChunk, watchForUpdate } from './appUpdate.ts'
 
 function fakeContainer({ controlled = true, waiting = false } = {}) {
   const registration = Object.assign(new EventTarget(), {
@@ -94,5 +94,52 @@ describe('watchForUpdate', () => {
     raw.dispatchEvent(new Event('controllerchange'))
     expect(reload).not.toHaveBeenCalled()
     expect(update.ready.getSnapshot()).toBe(true)
+  })
+})
+
+describe('reloadOnMissingChunk', () => {
+  const view = () => {
+    const store = new Map<string, string>()
+    return Object.assign(new EventTarget(), {
+      sessionStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => void store.set(key, value),
+      } as Storage,
+    })
+  }
+  const fire = (target: EventTarget) => {
+    const event = new Event('vite:preloadError', { cancelable: true })
+    target.dispatchEvent(event)
+    return event
+  }
+
+  it('lazy 화면 파일을 받지 못하면 한 번 새로고침하고, 곧바로 또 실패하면 무한 새로고침하지 않는다', () => {
+    const reload = vi.fn()
+    let time = 100_000
+    const target = view()
+    reloadOnMissingChunk(target, reload, () => time)
+    expect(fire(target).defaultPrevented).toBe(true)
+    expect(reload).toHaveBeenCalledTimes(1)
+    // 새로고침한 직후의 실패는 서버 문제다. 화면의 오류 안내에 맡긴다.
+    expect(fire(target).defaultPrevented).toBe(false)
+    expect(reload).toHaveBeenCalledTimes(1)
+    // 한참 지나 다시 일어난 것은 그사이의 새 배포 때문이므로 또 새로고침한다.
+    time += 61_000
+    expect(fire(target).defaultPrevented).toBe(true)
+    expect(reload).toHaveBeenCalledTimes(2)
+  })
+
+  it('저장소를 쓸 수 없으면 무한 새로고침을 막을 수 없어 새로고침하지 않는다', () => {
+    const reload = vi.fn()
+    const denied = Object.assign(new EventTarget(), {
+      sessionStorage: {
+        getItem: () => {
+          throw new Error('denied')
+        },
+      } as unknown as Storage,
+    })
+    reloadOnMissingChunk(denied, reload)
+    expect(fire(denied).defaultPrevented).toBe(false)
+    expect(reload).not.toHaveBeenCalled()
   })
 })
