@@ -30,7 +30,15 @@ describe('판을 통째로 바꾼 뒤 되돌리기', () => {
     expect(undoAfter(shoe, { ...shoe, rounds: [...rounds] })).toHaveBeenCalledExactlyOnceWith({ type: 'replaceAll', rounds: BEFORE })
   })
 
-  it('그사이 이어 붙은 판(다른 기기의 동기화 포함)은 지우지 않고 되돌린 판 뒤에 남긴다', () => {
+  it('이 탭이 이어서 기록만 한 것이면(판 참조 유지) 이어진 판을 빼고 고치기 전으로 돌아간다', () => {
+    const kept = [roundOf('r1'), roundOf('r2')]
+    expect(undoAfter({ id: 'a', rounds: kept }, { id: 'a', rounds: [...kept, roundOf('r3')] })).toHaveBeenCalledExactlyOnceWith({
+      type: 'replaceAll',
+      rounds: BEFORE,
+    })
+  })
+
+  it('동기화가 판을 다시 만들며 이어 붙인 다른 기기의 판은 지우지 않고 되돌린 판 뒤에 남긴다', () => {
     const replaced = { id: 'a', rounds: [roundOf('r1'), roundOf('r2')] }
     const added = roundOf('r3')
     const after = { id: 'a', rounds: [roundOf('r1'), roundOf('r2'), added] }
