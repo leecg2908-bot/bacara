@@ -291,12 +291,19 @@ export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncSto
         const record = await recordOf(writer.tx)
         if (!record || record.cursor !== expected) return 'cleared'
         let isHeld = false
+        let future = record.unsupportedVersion ?? 0
         for (const value of list) {
           const decoded = decodeSyncShoe(value)
-          if (decoded.ok && !(await applyOne(writer, decoded.value))) isHeld = true
+          if (decoded.ok) {
+            if (!(await applyOne(writer, decoded.value))) isHeld = true
+            continue
+          }
+          // 더 새 앱이 올린 슈는 아직 읽지 못한다. 커서는 그대로 전진하되 버전을 적어 둔다. 앱이 그 버전을 알게 되면 처음부터 다시 받는다(syncEngine).
+          const version = typeof value === 'object' && value !== null ? (value as { schemaVersion?: unknown }).schemaVersion : undefined
+          if (decoded.error.code === 'unknown-version' && typeof version === 'number' && version > future) future = version
         }
         if (isHeld) return 'held'
-        if (cursor !== null) await putRecord(writer.tx, { ...record, cursor })
+        if (cursor !== null) await putRecord(writer.tx, { ...record, cursor, ...(future > 0 && { unsupportedVersion: future }) })
         return 'applied'
       }),
 

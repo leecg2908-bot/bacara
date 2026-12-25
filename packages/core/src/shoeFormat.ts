@@ -89,7 +89,8 @@ const isCount = (value: unknown, max = Number.MAX_SAFE_INTEGER): value is number
 const isTime = (value: unknown): value is number => isCount(value, MAX_TIME)
 
 const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
-const isFutureVersion = (value: unknown): boolean => typeof value === 'number' && Number.isSafeInteger(value) && value > 1
+/** 이 앱이 아직 모르는, 더 새 앱의 형식 버전인지. 백업의 v와 슈의 schemaVersion에 같이 쓴다. */
+export const isFutureVersion = (value: unknown): boolean => typeof value === 'number' && Number.isSafeInteger(value) && value > 1
 
 // 제어 문자(Cc)와 양방향 제어 문자는 제목 표시를 깨뜨리거나 뒤집는다. 이미 내보낸 백업과 호환되게 거절하지 않고 지운다.
 const TITLE_CONTROL = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu

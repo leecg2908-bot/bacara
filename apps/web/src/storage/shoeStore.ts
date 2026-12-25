@@ -30,6 +30,8 @@ export interface SyncRecord {
   expired: boolean
   cursor: string | null
   lastSyncedAt: number | null
+  /** 받다가 읽지 못하고 건너뛴 슈의 가장 높은 schemaVersion. 앱이 그 버전을 알게 되면 처음부터 다시 받고 지운다. */
+  unsupportedVersion?: number
 }
 
 /** 한 트랜잭션 안에서 슈를 바꾸는 도구. 동기화가 쓴다. */

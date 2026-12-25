@@ -144,6 +144,46 @@ describe('올리기와 받기', () => {
   })
 })
 
+describe('더 새 앱이 올린 슈', () => {
+  it('읽지 못한 슈는 건너뛰고 버전을 적어 두며, 그 버전을 알게 되면 처음부터 다시 받아 채운다', async () => {
+    const server = createFakeServer()
+    const phone = await device(server)
+    await phone.record('BP')
+    await phone.sync.syncNow()
+    // 더 새 앱이 올린 슈(schemaVersion 9)가 서버에 있다.
+    const future = {
+      id: '99999999-0000-4000-8000-000000000001',
+      title: '',
+      status: 'closed',
+      rounds: { v: 1, rounds: [] },
+      startedAt: 1,
+      updatedAt: 999_999,
+      revision: 1,
+      schemaVersion: 9,
+    }
+    server.rows.set(future.id, future as never)
+    const pc = await device(server)
+    await pc.sync.syncNow()
+    // 동기화는 멈추지 않고 커서는 전진하되, 읽지 못한 버전을 적어 둔다.
+    expect(await pc.list()).toEqual(['BP'])
+    expect((await pc.store.readRecord())?.unsupportedVersion).toBe(9)
+    // 커서가 전진했으니 다시 맞춰도 같은 자리부터 받는다.
+    server.log.length = 0
+    await pc.sync.syncNow()
+    expect(server.log[0]).toBe(`GET ${999_999 - 5000}`)
+    expect((await pc.store.readRecord())?.unsupportedVersion).toBe(9)
+    // 앱을 업데이트해 그 버전을 알게 됐다. 여기서는 적힌 버전을 지원 범위(1)로 낮추고 서버 슈도 읽히는 형식으로 바꿔 흉내 낸다.
+    await pc.store.writeRecord({ unsupportedVersion: 1 })
+    server.rows.set(future.id, { ...future, schemaVersion: 1 } as never)
+    server.log.length = 0
+    await pc.sync.syncNow()
+    // 처음부터 다시 받아 건너뛴 슈를 채우고 표시를 지운다.
+    expect(server.log[0]).toBe('GET ')
+    expect(await pc.list()).toEqual(['', 'BP'])
+    expect((await pc.store.readRecord())?.unsupportedVersion).toBeUndefined()
+  })
+})
+
 describe('백업 가져오기', () => {
   async function backedUp() {
     const server = createFakeServer()

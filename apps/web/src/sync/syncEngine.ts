@@ -1,4 +1,5 @@
 // 기기와 서버를 맞춘다. 언제 보내고 받을지만 정하고, 반영하는 규칙은 storage/syncStore.ts에 있다.
+import { isFutureVersion } from '@scoreboard/core'
 import type { Account, SyncStatus } from '@scoreboard/core'
 import type { LockManagerLike } from '../state/writerLock.ts'
 import type { AccountState, Readable, SyncService } from '../state/types.ts'
@@ -88,7 +89,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   }
 
   async function pull(): Promise<void> {
-    let stored = (await store.readRecord())?.cursor ?? null
+    const record = await store.readRecord()
+    let stored = record?.cursor ?? null
+    // 지난번에 읽지 못하고 건너뛴(더 새 스키마) 슈가 있었는데 이제 그 버전을 알면, 그 슈가 내려오게 처음부터 다시 받는다.
+    if (record?.unsupportedVersion !== undefined && !isFutureVersion(record.unsupportedVersion)) {
+      await store.writeRecord({ cursor: null, unsupportedVersion: undefined })
+      stored = null
+    }
     const since = Number(stored?.split('_')[0] ?? 0) - OVERLAP_MS
     let from = since > 0 ? String(since) : null
     let isHeld = false
