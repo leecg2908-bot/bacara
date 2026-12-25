@@ -38,6 +38,26 @@ test('처음 연결: 확인하기 전에는 기록이 그대로이고, 시작하
   await expectNoHorizontalOverflow(page)
 })
 
+// 사파리·파이어폭스에는 MediaStreamTrackProcessor가 없어 video에서 한 장씩 꺼내는 대체 경로를 쓴다.
+// 크로미엄에서 그 API만 지워, 실제 Worker의 pictures→grab→bitmap 합성(drawImage) 경로를 끝까지 검증한다.
+test('MediaStreamTrackProcessor가 없는 브라우저도 대체 경로로 같은 결과를 읽고 기록한다', async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(window, 'MediaStreamTrackProcessor'))
+  const screen = await fakeScreenShare(page)
+  await openBoard(page)
+  await pickScreen(page, screen, 'BPPTB')
+  await checkResults(page)
+  await expect(title(page, '화면에서 5판을 읽었어요')).toBeVisible()
+
+  await button(page, '자동 기록 시작').click()
+  await tracking(page)
+  await roundCount(page, 5)
+  // 추적 중의 새 판도 같은 경로로 읽힌다. 같은 비트맵이 반복돼도(mayRepeat) 새 판을 놓치지 않아야 한다.
+  await screen.show('BPPTBP')
+  await roundCount(page, 6)
+  await saved(page)
+  expect(await recorded(page)).toBe('BPPTBP')
+})
+
 test('슈 중간에 연결: 22판을 모두 보여 주고, 시작하면 화면과 같은 순서로 넣는다', async ({ page }) => {
   const code = 'BPPTBBPBPPPBBPBPPTBBPB'
   const screen = await fakeScreenShare(page)
