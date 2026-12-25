@@ -3,7 +3,7 @@ import { requireSecret } from '../_lib/crypto.ts'
 import { ApiError, json, route } from '../_lib/http.ts'
 import { clientIp, enforceLimit, limits } from '../_lib/rateLimit.ts'
 import { requireSession } from '../_lib/session.ts'
-import { toShoe, type ShoeRow } from '../_lib/shoeRow.ts'
+import { tryShoe, type ShoeRow } from '../_lib/shoeRow.ts'
 
 const PAGE = 50
 const KEEP_DELETED_MS = 30 * 24 * 60 * 60_000
@@ -35,7 +35,8 @@ export const onRequest = route({
     const page = results.slice(0, PAGE)
     const last = page.at(-1)
     return json({
-      shoes: page.map(toShoe),
+      // 깨진 행 하나가 목록 전체를 500으로 만들지 않게 그 행만 건너뛴다. 커서는 지나가므로 다음 쪽이 같은 행에서 막히지 않는다.
+      shoes: page.flatMap((row) => tryShoe(row) ?? []),
       nextCursor: last ? `${last.updated_at}_${last.id}` : null,
       hasMore: results.length > PAGE,
     })

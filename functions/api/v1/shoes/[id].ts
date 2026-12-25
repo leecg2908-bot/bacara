@@ -4,7 +4,7 @@ import { requireSecret } from '../_lib/crypto.ts'
 import { ApiError, json, noContent, readObject, route, type Context } from '../_lib/http.ts'
 import { clientIp, enforceLimit, limits } from '../_lib/rateLimit.ts'
 import { requireSession } from '../_lib/session.ts'
-import { toShoe, type ShoeRow } from '../_lib/shoeRow.ts'
+import { tryShoe, type ShoeRow } from '../_lib/shoeRow.ts'
 
 const SHOE_BODY_BYTES = 128 * 1024
 /** 하루 10슈씩 2년 반을 넘게 남길 수 있다. 한 계정이 모두가 함께 쓰는 저장 공간을 채우지 못하게 한다. */
@@ -55,7 +55,9 @@ export const onRequest = route({
       )
         .bind(userId, id)
         .first<ShoeRow>()
-      throw new ApiError('REVISION_CONFLICT', current ? { shoe: toShoe(current) } : {})
+      // 깨진 행이면 슈 없이 충돌만 알린다. 클라이언트는 받은 슈가 없으면 그 슈를 동기화에서 떼어 낸다.
+      const shoe = current && tryShoe(current)
+      throw new ApiError('REVISION_CONFLICT', shoe ? { shoe } : {})
     }
     return json({ revision: saved.revision, updatedAt })
   },
@@ -82,7 +84,10 @@ export const onRequest = route({
     )
       .bind(userId, id)
       .first<ShoeRow>()
-    if (live) throw new ApiError('REVISION_CONFLICT', { shoe: toShoe(live) })
+    if (live) {
+      const shoe = tryShoe(live)
+      throw new ApiError('REVISION_CONFLICT', shoe ? { shoe } : {})
+    }
     return noContent()
   },
 })

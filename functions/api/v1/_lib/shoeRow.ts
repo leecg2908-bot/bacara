@@ -12,9 +12,10 @@ export interface ShoeRow {
   deleted_at: number | null
 }
 
-export function toShoe(row: ShoeRow): SyncShoe {
+/** 마이그레이션 실수나 수동 수정으로 깨진 행이면 null. 목록은 이 행만 건너뛰어 계정 전체의 동기화를 막지 않는다. */
+export function tryShoe(row: ShoeRow): SyncShoe | null {
   const rounds = parseRoundsJson(row.rounds_json)
-  if (!rounds.ok) throw new Error('stored rounds are invalid')
+  if (!rounds.ok) return null
   return toSyncShoe({
     id: row.id,
     title: row.title,

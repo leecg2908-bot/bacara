@@ -91,6 +91,22 @@ describe('PUT /api/v1/shoes/:id', () => {
     expect(await stored()).toEqual(before)
   })
 
+  it('저장된 행이 깨져 있으면 충돌 응답에 슈를 넣지 않되 500이 되지는 않는다', async () => {
+    await put(shoe())
+    await db.prepare(`UPDATE shoes SET rounds_json = '{"v":1}' WHERE id = ?`).bind(ID).run()
+
+    const response = await put(shoe({ revision: 9 }))
+    expect(response.status).toBe(409)
+    const body = (await response.json()) as { error: Record<string, unknown> }
+    expect(body.error.code).toBe('REVISION_CONFLICT')
+    // 클라이언트는 슈 없는 409를 받으면 그 슈를 동기화에서 떼어 내고 나머지를 계속 민다.
+    expect(body.error).not.toHaveProperty('shoe')
+
+    const removed = await remove(9)
+    expect(removed.status).toBe(409)
+    expect((await removed.json()) as object).not.toHaveProperty('error.shoe')
+  })
+
   it('대문자 UUID로 보내도 소문자로 저장되어 같은 슈가 둘이 되지 않는다', async () => {
     const upper = 'AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA'
     expect((await put(shoe({ id: upper }), {}, upper)).status).toBe(200)
@@ -269,6 +285,24 @@ describe('GET /api/v1/shoes', () => {
     const response = await call(list, env, { url: `/api/v1/shoes?cursor=${encodeURIComponent(cursor)}`, cookie: me.cookie })
     expect(response.status).toBe(400)
     expect(await codeOf(response)).toBe('INVALID_CURSOR')
+  })
+
+  it('깨진 rounds_json 행은 그 행만 건너뛰고 커서는 지나가, 계정 전체의 동기화가 멈추지 않는다', async () => {
+    await put(shoe())
+    const broken = '00000000-0000-4000-8000-00000000bad1'
+    // DB의 json_valid CHECK가 비-JSON은 이미 막으므로, 남는 위험은 JSON은 유효하지만 모양이 틀린 행이다.
+    await db
+      .prepare(
+        `INSERT INTO shoes (user_id, id, status, rounds_json, round_count, revision, started_at, updated_at)
+         VALUES (?, ?, 'active', '{"v":1}', 0, 3, 1, ?)`,
+      )
+      .bind(me.userId, broken, NOW + 1000)
+      .run()
+
+    const result = await get()
+    expect(result.shoes.map((one) => one.id)).toEqual([ID])
+    // 커서가 깨진 행을 지나므로 다음 요청이 같은 행에서 막히지 않는다. 행이 고쳐져 updated_at이 바뀌면 다시 내려간다.
+    expect(result).toMatchObject({ nextCursor: `${NOW + 1000}_${broken}`, hasMore: false })
   })
 
   it('삭제 표시한 지 30일이 지난 슈는 완전히 지운다', async () => {
