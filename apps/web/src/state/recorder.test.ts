@@ -437,6 +437,30 @@ describe('두 탭', () => {
     expect(await first.stored()).toBe('bpb')
   })
 
+  it('권한을 넘기는 동안 토큰이 없으면 새로 만들지 않아, 받는 탭의 저장이 튕기지 않는다', async () => {
+    const { tab } = await world()
+    // 토큰(settings)을 쓸 수 없는 채로 탭을 열어, 토큰 없이 저장하지 못한 판을 쥔 상태를 만든다.
+    const full = failSaves('settings')
+    const first = await tab()
+    first.recorder.record(B)
+    await first.recorder.settled()
+    expect(first.recorder.saveState.getSnapshot()).toBe('failed')
+    full.mockRestore()
+    const take = vi.spyOn(first.shoes, 'takeFence')
+    const second = await tab()
+    await second.lock.claim()
+    await first.recorder.settled()
+    await second.recorder.settled()
+    // 넘긴 탭은 새 토큰을 만들지 않고 판을 메모리에 남긴다.
+    expect(take).not.toHaveBeenCalled()
+    expect([first.rounds(), first.recorder.getSnapshot().needsClaim]).toEqual(['b', true])
+    // 받은 탭은 튕기지 않고 그대로 기록한다.
+    expect(second.lock.isWriter()).toBe(true)
+    expect(second.recorder.record(P)).toBeNull()
+    await second.recorder.settled()
+    expect(await second.stored()).toBe('p')
+  })
+
   it('저장하는 사이에 누른 판까지 저장한 뒤에 권한을 넘긴다', async () => {
     const { tab } = await world()
     const first = await tab()

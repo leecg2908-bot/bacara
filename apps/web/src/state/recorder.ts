@@ -133,7 +133,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
     saveState.set('saved')
   }
 
-  async function drain(): Promise<void> {
+  async function drain(mayTakeFence = true): Promise<void> {
     // 저장된 슈를 읽지 못한 채 새 슈를 저장하면 기록하던 슈가 닫힌다.
     if (readFailed && current?.isNew && lock.isWriter()) return load()
     while (dirty() && current && lock.holdsLock()) {
@@ -142,6 +142,8 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
       const isRevived = deletedAtVersion !== null && saving > deletedAtVersion
       saveState.set('saving')
       try {
+        // 권한을 넘기는 동안에는 새 토큰을 만들지 않는다. 받는 탭이 방금 만든 토큰을 가로채 그 탭의 저장이 튕긴다. 판은 메모리에 남아 needsClaim으로 보존된다.
+        if (fence === null && !mayTakeFence) break
         fence ??= await shoes.takeFence()
         const stored = await shoes.saveRecorded(shoe, { isNew, fence, base: savedRounds, isRevived })
         if (!stored) {
@@ -371,7 +373,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
       void enqueue(() => refresh(at))
     }),
   ]
-  lock.setBeforeRelease(() => enqueue(drain))
+  lock.setBeforeRelease(() => enqueue(() => drain(false)))
 
   const ready = exclusive(async () => {
     await lock.start()
