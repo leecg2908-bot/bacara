@@ -5,6 +5,9 @@ import { undoReplace } from './undoReplace.ts'
 
 const BEFORE: Round[] = []
 
+/** 시험용 판 하나 */
+const roundOf = (id: string): Round => ({ id, winner: 'banker', playerPair: false, bankerPair: false, source: 'manual', recordedAt: 1 })
+
 /** 판을 바꾼 뒤 지금 열린 슈가 after일 때 되돌리기를 누른다. */
 function undoAfter(replaced: Partial<Shoe>, after: Partial<Shoe> | null) {
   let shoe = replaced as Shoe | null
@@ -23,8 +26,21 @@ describe('판을 통째로 바꾼 뒤 되돌리기', () => {
     expect(undoAfter(shoe, { ...shoe })).toHaveBeenCalledExactlyOnceWith({ type: 'undo' })
   })
 
-  it('새 판이 더해졌으면 바꾸기 전 판으로 되돌린다', () => {
+  it('판이 그대로인 새 배열이면(동기화 반영) 바꾸기 전 판으로 되돌린다', () => {
     expect(undoAfter(shoe, { ...shoe, rounds: [...rounds] })).toHaveBeenCalledExactlyOnceWith({ type: 'replaceAll', rounds: BEFORE })
+  })
+
+  it('그사이 이어 붙은 판(다른 기기의 동기화 포함)은 지우지 않고 되돌린 판 뒤에 남긴다', () => {
+    const replaced = { id: 'a', rounds: [roundOf('r1'), roundOf('r2')] }
+    const added = roundOf('r3')
+    const after = { id: 'a', rounds: [roundOf('r1'), roundOf('r2'), added] }
+    expect(undoAfter(replaced, after)).toHaveBeenCalledExactlyOnceWith({ type: 'replaceAll', rounds: [added] })
+  })
+
+  it('교체분 자체가 또 바뀌었으면(판 수정·삭제) 덮어쓰지 않는다', () => {
+    const replaced = { id: 'a', rounds: [roundOf('r1'), roundOf('r2')] }
+    expect(undoAfter(replaced, { id: 'a', rounds: [roundOf('r1')] })).not.toHaveBeenCalled()
+    expect(undoAfter(replaced, { id: 'a', rounds: [roundOf('r1'), roundOf('다른판'), roundOf('r3')] })).not.toHaveBeenCalled()
   })
 
   // 다른 탭과 동시에 바꾸면 이 탭의 기록은 새 번호의 사본으로 이어진다.
