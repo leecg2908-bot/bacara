@@ -22,9 +22,10 @@ const boxFrom = (text: string): PixelBox => {
   return { x, y, width, height }
 }
 
-/** 새 장면이 없거나 캡처가 끝났으면 null. 끝난 것은 앱이 따로 알린다. */
-export async function takeNative(wanted: Region | null): Promise<NativePicture | null> {
+/** 새 장면이 없으면 null. 캡처가 끝났으면(410) 'gone' — 앱의 끝남 알림이 누락돼도 부르는 쪽이 멈출 수 있다. */
+export async function takeNative(wanted: Region | null): Promise<NativePicture | 'gone' | null> {
   const response = await fetch(wanted ? `${FRAME_PATH}?area=${[wanted.x, wanted.y, wanted.width, wanted.height].join()}` : FRAME_PATH)
+  if (response.status === 410) return 'gone'
   if (response.status !== 200) return null
   const { width, height } = boxFrom(`0,0,${response.headers.get('x-size')}`)
   const cover = response.headers.get('x-cover')

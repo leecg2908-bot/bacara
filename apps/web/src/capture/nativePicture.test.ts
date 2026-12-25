@@ -10,7 +10,7 @@ describe('앱에 장면을 달라고 하기', () => {
   it('화면 전체나 필요한 부분을 비율로 말하고, 담긴 자리와 가린 자리를 읽는다', async () => {
     const fetch = answer(200, { 'x-size': '1080,2400', 'x-area': '0,1440,2,1', 'x-cover': '42,126,852,642' }, [1, 2, 3, 4, 5, 6, 7, 8])
     vi.stubGlobal('fetch', fetch)
-    const picture = await takeNative({ x: 0, y: 0.6, width: 1, height: 0.15 })
+    const picture = (await takeNative({ x: 0, y: 0.6, width: 1, height: 0.15 })) as NativePicture
     expect(fetch).toHaveBeenCalledExactlyOnceWith('/_screen/frame?area=0,0.6,1,0.15')
     expect(picture).toMatchObject({ width: 1080, height: 2400, area: { x: 0, y: 1440, width: 2, height: 1 }, cover: { x: 42, y: 126, width: 852, height: 642 } })
     expect([...picture!.pixels!]).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
@@ -18,11 +18,16 @@ describe('앱에 장면을 달라고 하기', () => {
     expect(fetch).toHaveBeenLastCalledWith('/_screen/frame')
   })
 
-  it('새 장면이 없거나 캡처가 끝났으면 null이다', async () => {
-    for (const status of [204, 410]) {
+  it('새 장면이 없으면 null이다', async () => {
+    for (const status of [204, 404, 500]) {
       vi.stubGlobal('fetch', answer(status))
       expect(await takeNative(null)).toBeNull()
     }
+  })
+
+  it('캡처가 끝났으면(410) gone이라고 알려 부르는 쪽이 폴링을 멈춘다', async () => {
+    vi.stubGlobal('fetch', answer(410))
+    expect(await takeNative(null)).toBe('gone')
   })
 
   it('앱이 화면을 다 가린 장면에는 화소가 없다', async () => {

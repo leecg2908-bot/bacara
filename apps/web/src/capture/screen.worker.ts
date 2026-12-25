@@ -61,6 +61,11 @@ async function followApp(preview: OffscreenCanvas) {
   for (;;) {
     const startedAt = performance.now()
     const picture = await takeNative(frames.wanted())
+    if (picture === 'gone') {
+      // 캡처가 끝났다(410). 앱의 끝남 알림이 누락돼도 여기서 폴링을 멈추고 끝났다고 알린다.
+      scope.postMessage({ type: 'ended' })
+      return
+    }
     if (picture) frames.take(picture)
     frames.tick()
     const shown = frames.shown()
