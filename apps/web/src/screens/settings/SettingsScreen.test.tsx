@@ -227,6 +227,26 @@ describe('백업 가져오기', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('100MB가 넘는 파일(영상 오선택)은 읽지 않고 잘못된 파일로 알린다', async () => {
+    const { user, currentShoes } = show({ shoes: shoes() })
+    await ready()
+    const huge = jsonFile('{}')
+    Object.defineProperty(huge, 'size', { value: 100 * 1024 * 1024 + 1 })
+    const text = vi.spyOn(huge, 'text')
+    await user.upload(input(), huge)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/JSON 파일이 아니거나 내용이 깨졌어요/)
+    // 읽다가 앱이 멈추지 않도록 읽기 자체를 건너뛴다.
+    expect(text).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(currentShoes()).toHaveLength(3)
+
+    // 비교가 뒤집히지 않았는지 경계도 본다: 딱 100MB는 읽는다.
+    const edge = jsonFile(shoesToJson([shoeOf('B', { id: '00000000-0000-4000-8000-000000000009' })]))
+    Object.defineProperty(edge, 'size', { value: 100 * 1024 * 1024 })
+    await user.upload(input(), edge)
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+  })
+
   it('저장하지 못하면 바뀐 것이 없다고 알리고, 다시 누를 수 있게 초점을 돌려준다', async () => {
     const { user, services } = show()
     let fail = () => {}
