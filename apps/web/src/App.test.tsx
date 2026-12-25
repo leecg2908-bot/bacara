@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App.tsx'
 import { ServicesContext } from './app/ServicesContext.ts'
 import { features } from './features.ts'
@@ -117,4 +117,48 @@ it('1차 선출시 모드(features.capture = false)에서는 자동 인식 진�
     </ServicesContext>,
   )
   expect(await screen.findByRole('heading', { level: 1, name: '페이지를 찾을 수 없어요' })).toBeTruthy()
+})
+
+describe('M-01 첫 방문 안내', () => {
+  const first = () => fakeServices({ settings: { onboardingAcceptedAt: undefined } } as unknown as Parameters<typeof fakeServices>[0])
+  const open = (services: ReturnType<typeof fakeServices>['services']) =>
+    render(
+      <ServicesContext value={services}>
+        <App />
+      </ServicesContext>,
+    )
+
+  it('확인하기 전에는 닫을 수 없고, 확인하면 시각을 저장한다', async () => {
+    const user = userEvent.setup()
+    const { services } = first()
+    open(services)
+    const dialog = within(screen.getByRole('dialog', { name: '시작하기 전에' }))
+    expect(dialog.queryByRole('button', { name: '닫기' })).toBeNull()
+    expect(dialog.getByText(/다음 결과를 예측하지 않습니다/)).toBeTruthy()
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    await user.click(dialog.getByRole('button', { name: /시작하기$/ }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(services.settings.getSnapshot().onboardingAcceptedAt).toBeGreaterThan(1)
+  })
+
+  it('언어를 고르면 문구가 바로 바뀐다', async () => {
+    const user = userEvent.setup()
+    open(first().services)
+    await user.click(screen.getByRole('radio', { name: 'English' }))
+    expect(screen.getByRole('dialog', { name: 'Before you start' })).toBeTruthy()
+  })
+
+  it('공유받은 주소로 바로 들어와도 확인 창이 뜬다', async () => {
+    window.history.replaceState(null, '', '/shoes')
+    open(first().services)
+    expect(await screen.findByRole('dialog', { name: '시작하기 전에' })).toBeTruthy()
+  })
+
+  it('창이 안내하는 약관 화면은 확인 없이 읽을 수 있다', async () => {
+    window.history.replaceState(null, '', '/terms')
+    open(first().services)
+    expect(await screen.findByRole('heading', { level: 1, name: '안내와 약관' })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
 })

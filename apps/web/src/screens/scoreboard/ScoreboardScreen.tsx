@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react'
 import { buildAskRoad, buildRoads } from '@scoreboard/core'
 import type { DerivedRoadName, MainWinner, Round } from '@scoreboard/core'
-import { useRecorder, useSettings } from '../../app/ServicesContext.ts'
+import { useRecorder } from '../../app/ServicesContext.ts'
 import { RoadBoard } from '../../components/RoadBoard.tsx'
 import { EditRoundDialog } from '../../dialogs/EditRoundDialog.tsx'
-import { FirstVisitDialog } from '../../dialogs/FirstVisitDialog.tsx'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { AppShell } from '../../layout/AppShell.tsx'
 import { ActionBar } from './ActionBar.tsx'
@@ -22,7 +21,6 @@ const NO_ROUNDS: readonly Round[] = []
 export function ScoreboardScreen() {
   const { t } = useI18n()
   const { shoe } = useRecorder()
-  const { onboardingAcceptedAt } = useSettings()
   const rounds = shoe?.rounds ?? NO_ROUNDS
   const roads = useMemo(() => buildRoads(rounds), [rounds])
   const ask = useMemo(() => buildAskRoad(rounds), [rounds])
@@ -61,7 +59,6 @@ export function ScoreboardScreen() {
       </div>
       {editingId && <EditRoundDialog rounds={rounds} roundId={editingId} onSelect={setEditingId} onClose={() => setEditingId(null)} />}
       <HoldPanel onEdit={setEditingId} />
-      {onboardingAcceptedAt === undefined && <FirstVisitDialog />}
     </AppShell>
   )
 }

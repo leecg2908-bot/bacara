@@ -367,24 +367,3 @@ describe('M-03 새 슈', () => {
   })
 })
 
-describe('M-01 첫 방문 안내', () => {
-  const first = { settings: { onboardingAcceptedAt: undefined } } as unknown as Parameters<typeof fakeServices>[0]
-
-  it('확인하기 전에는 닫을 수 없고, 확인하면 시각을 저장한다', async () => {
-    const { user, services } = open(first)
-    const dialog = within(screen.getByRole('dialog', { name: '시작하기 전에' }))
-    expect(dialog.queryByRole('button', { name: '닫기' })).toBeNull()
-    expect(dialog.getByText(/다음 결과를 예측하지 않습니다/)).toBeTruthy()
-    await user.keyboard('{Escape}')
-    expect(screen.getByRole('dialog')).toBeTruthy()
-    await user.click(dialog.getByRole('button', { name: /시작하기$/ }))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(services.settings.getSnapshot().onboardingAcceptedAt).toBeGreaterThan(1)
-  })
-
-  it('언어를 고르면 문구가 바로 바뀐다', async () => {
-    const { user } = open(first)
-    await user.click(screen.getByRole('radio', { name: 'English' }))
-    expect(screen.getByRole('dialog', { name: 'Before you start' })).toBeTruthy()
-  })
-})

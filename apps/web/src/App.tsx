@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useRef } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import { CaptureAlerts } from './app/CaptureAlerts.tsx'
 import { ErrorBoundary } from './app/ErrorBoundary.tsx'
-import { useServices } from './app/ServicesContext.ts'
+import { useServices, useSettings } from './app/ServicesContext.ts'
+import { FirstVisitDialog } from './dialogs/FirstVisitDialog.tsx'
 import { features } from './features.ts'
 import { AndroidFloating } from './floating/AndroidFloating.tsx'
 import { FloatingProvider } from './floating/FloatingProvider.tsx'
@@ -40,6 +41,15 @@ function screenFor(pathname: string): ReactNode {
   return <NotFound />
 }
 
+/** M-01. 공유받은 주소로 바로 들어와도 확인 전에는 쓸 수 없다. 창이 안내하는 약관·개인정보 화면만 확인 없이 읽을 수 있다. */
+function FirstVisitGate({ pathname }: { pathname: string }) {
+  const { onboardingAcceptedAt } = useSettings()
+  if (onboardingAcceptedAt !== undefined) return null
+  if (Object.keys(ABOUT_ROUTES).some((route) => matchRoute(route, pathname))) return null
+  if (DemoScreen && pathname.startsWith('/demo')) return null
+  return <FirstVisitDialog />
+}
+
 export function App() {
   const { pathname } = useLocation()
   const shownRef = useRef(pathname)
@@ -47,6 +57,7 @@ export function App() {
     <ToastProvider>
       <Floating>
         <CaptureAlerts />
+        <FirstVisitGate pathname={pathname} />
         <ErrorBoundary key={pathname} fallback={<LoadError />}>
           <Suspense fallback={<Loading />}>
             <FocusOnNavigate pathname={pathname} shownRef={shownRef} />
