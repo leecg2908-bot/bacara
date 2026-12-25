@@ -140,7 +140,7 @@ export function fakeServices(options: FakeOptions = {}) {
     sync()
     return null
   }
-  const round = (input: Pick<Round, 'winner' | 'playerPair' | 'bankerPair'>, source: Round['source'] = 'manual'): Round => ({
+  const round = (input: Pick<Round, 'winner' | 'playerPair' | 'bankerPair' | 'cards'>, source: Round['source'] = 'manual'): Round => ({
     ...input,
     id: newId(),
     source,

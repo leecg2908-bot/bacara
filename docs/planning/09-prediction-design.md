@@ -1,56 +1,60 @@
-# 09. 다음 판 B/P/T 확률 예측 시스템 설계
+# 09. 다음 판 B/P/T 확률 계산 시스템 설계
 
-- 작성일: 2026-12-25
-- 요청: 구글 디시전2(Google 생성형 모델 API)로 영상분석 결과를 받아 다음 판의 Banker, Player, Tie 확률을 예측하는 시스템
-- 범위: a, b, c, d 네 항목 전부 구현한다. 실험 기능이며 기본 빌드에서는 끈다.
+- 작성일: 2026-12-26 (2026-12-25 초안을 전면 재작성)
+- 요청: 구글 디시전2(Gemini Decision 2)로 영상분석 결과를 받아 다음 판의 Banker, Player, Tie 확률을 구하는 시스템
+- 상태: 구현 완료. 실험 기능이며 기본 빌드에서는 끈다. Decision 2 실호출 인식률 게이트는 아직 통과 전이다(아래 "남은 관문").
+- 배경 조사와 측정: [10-prediction-redesign-handoff.md](10-prediction-redesign-handoff.md)
 
-> 이 문서의 a~d는 앞선 대화에서 정한 구현 항목을 그대로 옮긴 것이다.
+## 0. 원칙
 
-## 0. 정직성 원칙
+**AI는 "눈"(영상 → 카드), 확률은 "수학"(조합 열거).**
 
-바카라의 각 판은 독립 시행이다. 지난 결과가 다음 결과에 영향을 주지 않으므로, 유일하게 근거 있는 "예측"은 규칙이 정하는 이론 확률(8덱 기준 뱅커 45.86%, 플레이어 44.62%, 타이 9.52%)뿐이다. 이 시스템은:
+- Decision 2(`gemini-decision-2`, Vertex AI Decisions API 전용)는 판 영상 클립에서 딜링된 카드를 `choice`/`noul` 질문으로 읽는다. "다음 승자"를 모델에게 직접 묻지 않는다. 보정된 모델은 기본 확률만 되풀이하므로 정보가 없다.
+- 읽은 카드를 슈의 남은 구성에서 빼고, 바카라 드로잉 룰 전수 열거로 다음 판 P(B)/P(P)/P(T)를 정확히 계산한다.
+- 이 값은 8덱 기본값(B 45.86%, P 44.62%, T 9.52%)에서 ±1%p 안팎으로만 움직인다. 정확한 조건부 확률 계산기이며 승부 예측기가 아니다. 150슈·12,558판 시뮬레이션에서 정확 엔진의 Brier score는 0.5796으로 이론값 고정(0.5803)과 거의 같고, 기존 전이 빈도 방식(0.5830)보다 낫다.
+- 화면에 고지(`prediction.notice`)와 ±1%p 안내를 항상 보여 주고, 베팅을 권하지 않는다.
+- 실험 플래그(`features.prediction`, `VITE_ENABLE_PREDICTION=true`) 뒤에 두어 기본 빌드의 "예측하지 않는다"는 약속을 지킨다.
 
-- 확률을 **추정치**로 표시하고, 화면에 "지난 결과는 다음 결과에 영향을 주지 않는다"는 고지를 항상 함께 보여 준다.
-- 베팅 금액이나 베팅 여부를 권하지 않는다.
-- 실험 기능 플래그(`features.prediction`, `VITE_ENABLE_PREDICTION=true`) 뒤에 두어 운영 기본 빌드의 "예측하지 않는다"는 약속(README, PRD 5장, 푸터 고지)을 깨지 않는다.
+## 1. core (`packages/core/src`, 순수 함수)
 
-## a. 판 결과 시퀀스 표준화 (`packages/core/src/predict.ts`)
+| 파일 | 내용 |
+|---|---|
+| `handCards.ts` | 카드 값 검증, `bankerDrawsThird`, `readHand(cards)`: 4~6장 배열을 드로우 룰로 읽어 승자를 계산. 룰에 어긋나면 null(인식 오류 검출) |
+| `exactOdds.ts` | `exactOdds(counts)`: 남은 카드 수 10칸 → 정확한 B/P/T. 풀 8덱은 45.8597/44.6247/9.5156을 재현 |
+| `shoeState.ts` | 슈 구성 추적(`createShoeState`, `observeCards`, `isValidObservation`) |
+| `predict.ts` | `predictNextProbabilities(rounds)` → `{ probabilities, basis: 'exact' \| 'theoretical', observedRounds, observedCards, remainingCards }`. 카드가 달린 판만 차감한다. 카드 없는 판은 교환가능성 때문에 건너뛰어도 수학적으로 정확하다 |
+| `decisionProtocol.ts` | 모델 ID, 엔드포인트, 질문 12개(`buildHandQuestions`), 응답 파서(`parseHandAnswers`), 게이트(`gateRecognition`) |
 
-영상분석(자동 인식)이나 수동 입력으로 쌓인 `Round[]`에서 예측 입력을 만든다.
+`Round.cards?: number[]`: 딜 순서(플레이어1, 뱅커1, 플레이어2, 뱅커2[, 플레이어3][, 뱅커3])의 카드 값 0~9. 0은 10/J/Q/K. 저장 형식(`rounds_json`)에서는 `c`다.
 
-- `winnerSequence(rounds)`: 판 배열에서 승자만 뽑은 `Winner[]` 시퀀스. 서버 API와 구글 모델 프롬프트가 같은 형식을 쓴다.
-- `buildTransitions(sequence)`: 3×3 전이 행렬. `transitions[직전 결과][다음 결과] = 횟수`.
-- `currentStreak(sequence)`: 타이를 건너뛰고 이어진 최근 연승(결과와 길이).
+게이트: 쓰인 답의 최소 신뢰도 ≥ 0.99이고 룰 계산 승자와 모델 선언 승자가 같으면 `accept`, 신뢰도 < 0.90이면 `reject`, 그 밖은 `ask`(사람이 확인).
 
-## b. 통계 확률 엔진 (`predictProbabilities`, 같은 파일)
+## 2. 서버 (`functions/api/v1/decision.ts`)
 
-- 이론 확률을 사전값(prior)으로 두고, 관측한 전이 빈도를 라플라스 스무딩으로 결합한다.
-- 사전 강도 `PRIOR_STRENGTH = 48`(한 슈 분량): 표본이 적으면 이론값에 거의 붙어 있고, 표본이 커질수록 관측 빈도가 반영된다.
-- 반환: `{ probabilities, sampleRounds, observedWeight }`. `observedWeight`(0~1)는 관측이 얼마나 반영됐는지를 알려 화면이 "표본 적음"을 표시할 수 있게 한다.
-- 네트워크·시각·난수를 쓰지 않는 순수 함수다 (코딩 규칙 2장).
+- `POST /api/v1/decision`, 본문 `{ clip: base64, mimeType: 'video/mp4' | 'video/webm' }`, 본문 상한 36MB(클립 약 25MB).
+- 세션 로그인 필수, IP 제한(`syncPerIp`)과 사용자 제한(`decisionPerUser`, 분당 30회, 버킷 `predict`).
+- GCP 변수(`GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`)가 없으면 503 `NOT_CONFIGURED`.
+- 서비스 계정 JWT(RS256, WebCrypto)를 `oauth2.googleapis.com/token`에서 액세스 토큰으로 교환하고 모듈 스코프에 캐시한다(`_lib/gcpAuth.ts`).
+- Vertex `POST /v1beta1/projects/PROJECT/locations/global/decisions`에 `{ model, input: [video], questions }`를 보낸다. 입력 블록 형식은 **실제 첫 호출로 검증해야 한다**(미검증, `decision.ts`의 한 곳만 고치면 된다).
+- 응답 `answers`를 `parseHandAnswers`로 검증하고 `gateRecognition`으로 판정해 `{ recognition, verdict }`를 돌려준다. 업스트림 실패나 룰 위반 응답은 502 `DECISION_UNAVAILABLE`.
 
-## c. 구글 모델 연동 (`functions/api/v1/predict.ts` + 웹 클라이언트)
+## 3. 웹
 
-API 키를 브라우저에 싣지 않도록 서버 프록시만 둔다.
+- `decisionClient.ts`: 클립 → base64 → POST. 응답의 카드를 룰로 다시 확인하고, 서버 판정과 재계산 판정 중 더 보수적인 쪽을 쓴다.
+- `PredictionPanel.tsx`: 항상 확률(정확 계산 또는 이론값)과 근거 문구를 보여 준다. 로그인하면 "영상으로 판 읽기"로 클립을 올린다. `accept`는 `source: 'auto'`로 기록, `ask`는 읽은 카드·신뢰도·불일치 경고를 보여 주고 확인하면 `'confirmed'`로 기록, `reject`는 안내만 한다.
 
-- `POST /api/v1/predict`, 본문 `{ "winners": ["banker", ...] }` (최대 500판).
-- 세션 로그인 필수. IP·사용자 요청 제한(`syncPerIp`, 새 `predictPerUser` 분당 30회).
-- `GOOGLE_API_KEY`가 없으면 503 `NOT_CONFIGURED`.
-- 서버가 Google Generative Language API(`gemini-2.0-flash:generateContent`)에 시퀀스와 지시 프롬프트를 보내고, 응답에서 JSON `{ "banker", "player", "tie" }`를 뽑아 0~1 검증과 정규화를 거쳐 돌려준다. 10초 시간 제한, 실패 시 502 `PREDICTION_UNAVAILABLE`.
-- 웹 클라이언트(`apps/web/src/screens/scoreboard/predictionClient.ts`)는 실패하면 코드만 화면에 넘기고, 화면은 어느 경우든 통계 엔진 값을 유지한다.
-
-## d. UI 확률 패널 (`apps/web/src/screens/scoreboard/PredictionPanel.tsx`)
-
-- 기록판 화면에서 다음 판의 뱅커·플레이어·타이 추정 확률을 퍼센트로 보여 준다.
-- 기본 표시는 b의 통계 엔진 값. 로그인 상태에서는 "Google 모델로 분석" 버튼으로 c의 값을 받아 함께 보여 준다.
-- 고지 문구(독립 시행, 추정치)를 패널 안에 항상 표시한다. 문구는 한·영·중 3개 언어.
-- `features.prediction`이 꺼져 있으면 패널 자체를 그리지 않는다.
-
-## 검증
+## 4. 검증
 
 | 항목 | 검증 |
 |---|---|
-| a, b | `packages/core/src/predict.test.ts`: 시퀀스 추출, 전이 행렬, 스무딩 수렴, 확률 합 1, 빈 입력 |
-| c | `tests/functions/api/v1/predict.test.ts`: 성공(모의 fetch), 미로그인 401, 키 없음 503, 잘못된 입력 400, 모델 응답 파싱 실패 502, 요청 제한 429 |
-| d | `PredictionPanel.test.tsx`: 확률 표시, 고지 문구, 플래그 off 시 미표시, 모델 분석 성공/실패 흐름 |
+| core | `handCards`/`exactOdds`/`shoeState`/`predict`/`decisionProtocol` 테스트: 오라클 재현, 합 1, 편향 구성 반응, 몬테카를로 대조, 가드, 파서·게이트 분기 |
+| 저장 | `shoeFormat.test.ts`: `c` 라운드트립, 잘못된 `c` 거절, 카드 포함 200판이 65,536자 이내 |
+| 서버 | `tests/functions/api/v1/decision.test.ts`: 토큰 교환·캐시, 요청 형식, 401/400/429/502/503 |
+| 웹 | `PredictionPanel.test.tsx`: 이론/정확 표시, accept·ask·reject 흐름, 룰 위반 응답 거부, 파일 형식·크기 제한 |
 | 전체 | `npm run check` |
+
+## 5. 남은 관문
+
+- 영상 라이브 세그멘터(롤링 버퍼 → 판 경계 클립)는 범위 밖이다. 파일 업로드 경로가 end-to-end 검증 통로다.
+- Decision 2 실호출 인식률 게이트: fixtures 100판 라벨링, 랭크 정확도 ≥ 99.5%, 삼중 교차 불일치 ≤ 0.5%를 통과하기 전까지 기본 비활성을 유지한다.
+- 프리뷰 기간에는 us/eu에서도 데이터 레지던시가 보장되지 않는다.

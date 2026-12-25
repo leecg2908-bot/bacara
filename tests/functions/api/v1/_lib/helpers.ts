@@ -27,7 +27,9 @@ export interface TestEnv {
   DEV_MAILBOX_URL?: string
   RESEND_API_KEY?: string
   EMAIL_FROM?: string
-  GOOGLE_API_KEY?: string
+  GCP_PROJECT_ID?: string
+  GCP_CLIENT_EMAIL?: string
+  GCP_PRIVATE_KEY?: string
 }
 
 export async function openDatabase() {

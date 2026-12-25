@@ -39,7 +39,7 @@ const privateCalls: [string, string, CallOptions][] = [
   ['GET', '/shoes', {}],
   ['PUT', `/shoes/${ID}`, { body: shoe() }],
   ['DELETE', `/shoes/${ID}?revision=1`, {}],
-  ['POST', '/predict', { body: { winners: ['banker'] } }],
+  ['POST', '/decision', { body: { clip: 'AAAA', mimeType: 'video/mp4' } }],
 ]
 const publicCalls: [string, string, CallOptions][] = [
   ['POST', '/auth/code', { body: { email: ME } }],
@@ -242,11 +242,11 @@ describe('비밀값', () => {
     expect(tracked.filter((file) => /(^|\/)\.(env|dev\.vars)/.test(file))).toEqual(['.dev.vars.example'])
     expect(tracked.filter((file) => /\.(mp4|mov|mkv|webm)$/i.test(file))).toEqual([])
     const values = readFileSync(join(root, '.dev.vars.example'), 'utf8').split('\n').filter((line) => /^\w+=/.test(line))
-    expect(values).toEqual(['AUTH_SECRET=', 'DEV_MAILBOX_URL=', 'RESEND_API_KEY=', 'EMAIL_FROM=', 'GOOGLE_API_KEY='])
+    expect(values).toEqual(['AUTH_SECRET=', 'DEV_MAILBOX_URL=', 'RESEND_API_KEY=', 'EMAIL_FROM=', 'GCP_PROJECT_ID=', 'GCP_CLIENT_EMAIL=', 'GCP_PRIVATE_KEY='])
   })
 
   it('배포 설정과 브라우저 코드에 비밀값 이름이 없다', () => {
-    const names = /AUTH_SECRET|DEV_MAILBOX_URL|RESEND_API_KEY|API_TOKEN|VITE_\w*(SECRET|TOKEN|KEY)/
+    const names = /AUTH_SECRET|DEV_MAILBOX_URL|RESEND_API_KEY|GCP_PRIVATE_KEY|GCP_CLIENT_EMAIL|API_TOKEN|VITE_\w*(SECRET|TOKEN|KEY)/
     for (const file of ['wrangler.jsonc', ...files('apps/web/src')]) expect(readFileSync(join(root, file), 'utf8'), file).not.toMatch(names)
   })
 

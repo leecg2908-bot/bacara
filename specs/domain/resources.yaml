@@ -46,6 +46,7 @@ resources:
       winner: { type: string, description: "banker | player | tie" }
       playerPair: { type: boolean }
       bankerPair: { type: boolean }
+      cards: { type: "number[]", required: false, description: "딜 순서(플레이어1, 뱅커1, 플레이어2, 뱅커2[, 플레이어3][, 뱅커3])의 카드 값 0~9. 0은 10/J/Q/K. 인식되었을 때만 있다" }
       source: { type: string, description: "manual | auto | confirmed" }
       recordedAt: { type: number, description: UTC 밀리초 }
 

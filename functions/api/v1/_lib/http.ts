@@ -28,7 +28,7 @@ const errors = {
   RATE_LIMITED: [429, '요청이 너무 많습니다. 잠시 뒤 다시 시도하세요.'],
   INTERNAL: [500, '서버에서 오류가 났습니다.'],
   EMAIL_UNAVAILABLE: [503, '지금은 메일을 보낼 수 없습니다.'],
-  PREDICTION_UNAVAILABLE: [502, '지금은 예측을 받을 수 없습니다.'],
+  DECISION_UNAVAILABLE: [502, '지금은 영상 분석을 받을 수 없습니다.'],
   NOT_CONFIGURED: [503, '서버 설정이 끝나지 않았습니다.'],
 } as const
 

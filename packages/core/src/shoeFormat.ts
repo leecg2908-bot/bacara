@@ -1,4 +1,5 @@
 // CSV 감싸기 구조는 nine-road-baccarat-lab(MIT)의 src/game/historyExport.ts를 참고했다.
+import { areHandCards } from './handCards.ts'
 import { MAX_ROUNDS } from './ledger.ts'
 import type { Round, RoundSource, Shoe, Winner } from './types.ts'
 
@@ -15,6 +16,8 @@ export interface StoredRound {
   w: 'B' | 'P' | 'T'
   pp: 0 | 1
   bp: 0 | 1
+  /** 카드 값 0~9, 딜 순서 */
+  c?: number[]
   s: 'm' | 'a' | 'c'
   t: number
 }
@@ -114,6 +117,7 @@ export function encodeRounds(rounds: readonly Round[]): RoundsJson {
       w: winnerCodes[round.winner],
       pp: round.playerPair ? 1 : 0,
       bp: round.bankerPair ? 1 : 0,
+      ...(round.cards !== undefined && { c: [...round.cards] }),
       s: sourceCodes[round.source],
       t: round.recordedAt,
     })),
@@ -122,9 +126,9 @@ export function encodeRounds(rounds: readonly Round[]): RoundsJson {
 
 function decodeRound(input: unknown, index: number): FormatResult<Round> {
   if (!isObject(input)) return fail('not-object', undefined, index)
-  const shape = shapeError(input, ['id', 'w', 'pp', 'bp', 's', 't'])
+  const shape = shapeError(input, ['id', 'w', 'pp', 'bp', 's', 't'], ['c'])
   if (shape) return fail(shape, undefined, index)
-  const { id, w, pp, bp, s, t } = input
+  const { id, w, pp, bp, c, s, t } = input
   const winner = winners.get(w)
   const source = sources.get(s)
   if (typeof id !== 'string' || !ROUND_ID.test(id)) return fail('invalid-value', 'id', index)
@@ -133,7 +137,11 @@ function decodeRound(input: unknown, index: number): FormatResult<Round> {
   if (bp !== 0 && bp !== 1) return fail('invalid-value', 'bp', index)
   if (source === undefined) return fail('invalid-value', 's', index)
   if (!isTime(t)) return fail('invalid-value', 't', index)
-  return { ok: true, value: { id, winner, playerPair: pp === 1, bankerPair: bp === 1, source, recordedAt: t } }
+  if (Object.hasOwn(input, 'c') && !areHandCards(c)) return fail('invalid-value', 'c', index)
+  return {
+    ok: true,
+    value: { id, winner, playerPair: pp === 1, bankerPair: bp === 1, ...(areHandCards(c) && { cards: [...c] }), source, recordedAt: t },
+  }
 }
 
 /** 파싱된 rounds_json을 검증한다. round_count 일치는 결과의 length로 호출자가 확인한다. */

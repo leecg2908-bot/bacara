@@ -18,8 +18,8 @@ export const limits = {
    * 같은 IP에 있어도 걸리지 않고, 보통 기기는 분당 몇 번이라 한 IP의 수십 대도 넉넉한 수준이다.
    */
   syncPerIp: { bucket: 'sync-ip', max: 600, windowMs: MINUTE },
-  /** 예측은 요청마다 외부 모델을 부르므로 동기화보다 좁게 센다. */
-  predictPerUser: { bucket: 'predict', max: 30, windowMs: MINUTE },
+  /** 영상 분석은 요청마다 외부 모델을 부르므로 동기화보다 좁게 센다. */
+  decisionPerUser: { bucket: 'predict', max: 30, windowMs: MINUTE },
 } as const
 
 /** subject는 `ip:...`, `email:...`, `user:...`. 원문은 저장하지 않는다. */

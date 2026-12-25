@@ -17,5 +17,8 @@ export interface Env {
   DEV_MAILBOX_URL?: string
   RESEND_API_KEY?: string
   EMAIL_FROM?: string
-  GOOGLE_API_KEY?: string
+  GCP_PROJECT_ID?: string
+  GCP_CLIENT_EMAIL?: string
+  /** 서비스 계정 PKCS#8 PEM. 개행은 \n 두 글자로 적어도 된다. */
+  GCP_PRIVATE_KEY?: string
 }

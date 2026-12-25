@@ -98,12 +98,18 @@ function copy(rounds: readonly Readonly<Round>[]): Round[] {
   return rounds.map((r) => ({ ...r }))
 }
 
+function sameCards(a: readonly number[] | undefined, b: readonly number[] | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b
+  return a.length === b.length && a.every((card, index) => card === b[index])
+}
+
 function same(a: Readonly<Round>, b: Readonly<Round>): boolean {
   return (
     a.id === b.id &&
     a.winner === b.winner &&
     a.playerPair === b.playerPair &&
     a.bankerPair === b.bankerPair &&
+    sameCards(a.cards, b.cards) &&
     a.source === b.source &&
     a.recordedAt === b.recordedAt
   )

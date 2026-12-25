@@ -48,6 +48,8 @@ export interface RoundInput {
   winner: Round['winner']
   playerPair: boolean
   bankerPair: boolean
+  /** 인식한 카드 값. 있으면 판에 함께 저장한다. */
+  cards?: Round['cards']
 }
 
 export interface RecorderSnapshot {

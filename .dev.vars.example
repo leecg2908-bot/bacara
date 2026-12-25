@@ -16,6 +16,10 @@ DEV_MAILBOX_URL=
 RESEND_API_KEY=
 EMAIL_FROM=
 
-# 다음 판 확률 실험 (/api/v1/predict)에 쓰는 Google AI 스튜디오 API 키.
-# 비어 있으면 예측 API는 503으로 거절한다. VITE_ 접두사를 붙이지 않는다. 브라우저에 공개되면 안 된다.
-GOOGLE_API_KEY=
+# 판 영상 분석 (/api/v1/decision)에 쓰는 Vertex AI 서비스 계정 (Gemini Decision 2).
+# 서비스 계정에 roles/aiplatform.user 권한이 필요하다. 하나라도 비어 있으면 API는 503으로 거절한다.
+# GCP_PRIVATE_KEY는 JSON 키 파일의 private_key 값이며 개행은 \n 두 글자로 적는다.
+# VITE_ 접두사를 붙이지 않는다. 브라우저에 공개되면 안 된다.
+GCP_PROJECT_ID=
+GCP_CLIENT_EMAIL=
+GCP_PRIVATE_KEY=

@@ -10,6 +10,8 @@ export interface Round {
   winner: Winner
   playerPair: boolean
   bankerPair: boolean
+  /** 딜 순서(플레이어1, 뱅커1, 플레이어2, 뱅커2[, 플레이어3][, 뱅커3])의 카드 값 0~9. 0은 10/J/Q/K. 인식되었을 때만 있다. */
+  cards?: number[]
   source: RoundSource
   /** UTC 밀리초 */
   recordedAt: number

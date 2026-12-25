@@ -100,6 +100,27 @@ describe('rounds_json', () => {
     expect(decodeRounds(encodeRounds(many(201)))).toEqual({ ok: false, error: { code: 'too-many-rounds' } })
   })
 
+  test('카드가 있는 판은 c로 저장되고 그대로 돌아온다', () => {
+    const withCards = [round({ cards: [4, 1, 5, 2] }), round({ id: 'r2', cards: [1, 3, 2, 4, 6, 5] })]
+    const text = JSON.stringify(encodeRounds(withCards))
+    expect(JSON.parse(text).rounds[0]).toEqual({ ...wire, c: [4, 1, 5, 2] })
+    expect(parseRoundsJson(text)).toEqual({ ok: true, value: withCards })
+    expect(encodeRounds([round()]).rounds[0]).not.toHaveProperty('c')
+  })
+
+  test('잘못된 c(장수, 값, 형식)를 거절한다', () => {
+    for (const c of [[1, 2, 3], [1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 10], [1, 2, 3, 1.5], 'abcd', null]) {
+      expect(decodeRounds(file({ ...wire, c }))).toEqual({ ok: false, error: { code: 'invalid-value', field: 'c', index: 0 } })
+    }
+  })
+
+  test('카드가 모두 있는 가장 긴 200판도 DB의 65,536자를 넘지 않는다', () => {
+    const full = many(200).map((entry) => ({ ...entry, cards: [9, 9, 9, 9, 9, 9] }))
+    const text = JSON.stringify(encodeRounds(full))
+    expect(text.length).toBeLessThanOrEqual(65536)
+    expect(parseRoundsJson(text).ok).toBe(true)
+  })
+
   test('가장 긴 200판도 DB의 65,536자를 넘지 않는다', () => {
     const text = JSON.stringify(encodeRounds(many(200)))
     expect(text.length).toBeLessThanOrEqual(65536)

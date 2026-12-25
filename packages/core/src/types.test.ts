@@ -41,6 +41,7 @@ const contracts: Record<string, Record<string, true>> = {
     winner: true,
     playerPair: true,
     bankerPair: true,
+    cards: true,
     source: true,
     recordedAt: true,
   } satisfies Keys<Round>,

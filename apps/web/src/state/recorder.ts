@@ -310,6 +310,7 @@ export function createRecorder({ shoes, lock, now, newId }: RecorderOptions): Re
     winner: input.winner,
     playerPair: input.playerPair,
     bankerPair: input.bankerPair,
+    ...(input.cards !== undefined && { cards: [...input.cards] }),
     source,
     recordedAt: now(),
   })
