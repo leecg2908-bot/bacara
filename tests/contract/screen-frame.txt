@@ -1,0 +1,14 @@
+# 웹과 안드로이드가 공유하는 장면 전달 계약(golden). 양쪽 시험이 같은 파일을 읽는다.
+# - 웹: tests/contract/screenFrame.test.ts (takeNative가 보내는 요청과 응답 해석, cutNative의 화소 배치)
+# - 안드로이드: apps/android/.../FrameContractTest.kt (area 비율 해석, Rows.cut의 화소 배치, 머리말 형식)
+# 한쪽을 바꾸면 반대쪽 시험이 깨진다. 값을 고칠 때는 반드시 양쪽을 함께 본다.
+#
+# 화면은 8×6 화소. 화소 (x,y)의 RGBA = (x*10+1, y*10+2, x+y, 255)로 양쪽이 같은 그림을 만든다.
+screen=8,6
+# 웹이 Region {x:0.25, y:0.5, width:0.5, height:0.5}로 보내는 쿼리 문자열(화면에 대한 비율)
+area-query=0.25,0.5,0.5,0.5
+# 안드로이드가 돌려주는 머리말: x-size는 "화면너비,화면높이", x-area는 "왼쪽,위,너비,높이"(화소)
+x-size=8,6
+x-area=2,3,4,3
+# 몸체: x-area 부분의 RGBA를 줄 사이 여백 없이 이은 바이트
+body-base64=FSAF/x8gBv8pIAf/MyAI/xUqBv8fKgf/KSoI/zMqCf8VNAf/HzQI/yk0Cf8zNAr/
