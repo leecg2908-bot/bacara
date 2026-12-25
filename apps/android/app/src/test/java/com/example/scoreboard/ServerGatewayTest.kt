@@ -33,7 +33,9 @@ class ServerGatewayTest {
         assertNotEquals("매번 새 IV를 쓴다", first, second)
         assertEquals("a".repeat(43), box.open(first))
 
-        val tampered = first.dropLast(1) + if (first.last() == 'A') 'B' else 'A'
+        // 마지막 글자의 아래 비트는 base64의 남는 비트라 JDK에 따라 디코더가 무시한다. 반드시 쓰이는 암호문 첫 글자를 바꾼다.
+        val at = first.indexOf('.') + 1
+        val tampered = first.take(at) + (if (first[at] == 'A') 'B' else 'A') + first.drop(at + 1)
         assertNull(box.open(tampered))
         assertNull(AesGcmBox { newKey() }.open(first))
         assertNull(box.open("broken"))
