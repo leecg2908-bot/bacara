@@ -78,6 +78,32 @@ it('화면 파일을 받지 못하면 알리고 새로고침하게 하며, 다�
   expect(await screen.findByRole('heading', { level: 1, name: '기록판' })).toBeTruthy()
 })
 
+it('화면이 그리다 오류를 내면 흰 화면 대신 알림으로 바뀌고, 다른 화면으로 옮기면 복구된다', async () => {
+  const user = userEvent.setup()
+  // React가 화면의 오류를 콘솔에도 적는다.
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.doMock('./screens/shoes/ShoeDetailScreen.tsx', () => ({
+    ShoeDetailScreen: () => {
+      throw new Error('깨진 화면')
+    },
+  }))
+  window.history.replaceState(null, '', '/shoes/broken-id')
+  render(
+    <ServicesContext value={fakeServices({ settings: { onboardingAcceptedAt: 1 } }).services}>
+      <App />
+    </ServicesContext>,
+  )
+  expect(await screen.findByRole('heading', { level: 1, name: '화면을 불러오지 못했어요' })).toBeTruthy()
+
+  // 경로가 바뀌면 ErrorBoundary가 key로 처음부터 다시 그려 다른 화면은 그대로 쓸 수 있다.
+  await user.click(screen.getAllByRole('link', { name: '기록판' })[0]!)
+  expect(await screen.findByRole('heading', { level: 1, name: '기록판' })).toBeTruthy()
+
+  // 깨진 화면으로 되돌아가도 앱 전체가 멈추지 않고 다시 알린다.
+  window.history.back()
+  expect(await screen.findByRole('heading', { level: 1, name: '화면을 불러오지 못했어요' })).toBeTruthy()
+})
+
 it('안드로이드 앱에서는 뒤로 가면 같은 화면이 창으로 바뀌고, 브라우저의 떠 있는 창은 열지 않는다', async () => {
   const user = userEvent.setup()
   const requestWindow = vi.fn(async () => window)
