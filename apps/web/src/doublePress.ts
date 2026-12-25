@@ -13,8 +13,15 @@ function controlOf(target: EventTarget | null): Element | null {
  * 누른 것이 사라지거나 그 위에 대화상자가 열리면, 두 번 누를 때 두 번째는 그 자리에 새로 온 것이 받는다(다음 줄의 삭제, 확인 버튼).
  * 보고 누른 것이 아니므로 무시한다. 처음 누른 것이 그대로 있으면 빠른 입력이므로 막지 않는다.
  */
+/** 처음 누른 것이 사라지지 않고 화면이 굴러가 자리만 옮겨졌는지. 그 자리의 다른 버튼은 보고 누른 것이므로 막지 않는다. */
+function movedAway({ control, rect }: { control: Element | null; rect: DOMRect | null }): boolean {
+  if (!control?.isConnected || !rect) return false
+  const now = control.getBoundingClientRect()
+  return Math.abs(now.x - rect.x) > 1 || Math.abs(now.y - rect.y) > 1
+}
+
 export function ignoreDoublePress(view: Window): () => void {
-  let last: { x: number; y: number; time: number; control: Element | null } | null = null
+  let last: { x: number; y: number; time: number; control: Element | null; rect: DOMRect | null } | null = null
   const onClick = (event: MouseEvent) => {
     // 키보드로 누르면 자리가 없다.
     if (event.detail === 0) return
@@ -22,13 +29,20 @@ export function ignoreDoublePress(view: Window): () => void {
     const control = controlOf(event.target)
     // 이름표를 누르면 라디오가 초점을 받으며 화면이 굴러갈 수 있다. 그 뒤에 라디오로 옮겨 오는 누름은 같은 누름이다.
     const isOther = control !== last?.control
-    if (last && isOther && time - last.time < GAP_MS && Math.hypot(x - last.x, y - last.y) < NEAR_PX && controlOf(view.document.elementFromPoint(last.x, last.y)) !== last.control) {
+    if (
+      last &&
+      isOther &&
+      time - last.time < GAP_MS &&
+      Math.hypot(x - last.x, y - last.y) < NEAR_PX &&
+      !movedAway(last) &&
+      controlOf(view.document.elementFromPoint(last.x, last.y)) !== last.control
+    ) {
       event.preventDefault()
       event.stopImmediatePropagation()
       last.time = time
       return
     }
-    last = { x, y, time, control }
+    last = { x, y, time, control, rect: control?.getBoundingClientRect() ?? null }
   }
   // 그사이 글을 넣었으면(메일로 받은 코드) 이어서 누른 것이 아니다. 라디오와 체크박스는 누르기만 해도 input이 오므로 뺀다.
   const forget = (event: Event) => {

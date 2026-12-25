@@ -81,6 +81,24 @@ it('멀리 있는 것, 잠시 뒤에 누른 것, 그대로 있는 것 옆을 누
   expect(event.defaultPrevented).toBe(false)
 })
 
+it('처음 누른 것이 화면과 함께 밀려났으면 그 자리에 보이던 다른 버튼 누름을 막지 않는다', () => {
+  // 첫 누름의 처리로 화면이 굴러가 #first가 위로 올라갔다. jsdom은 자리를 계산하지 않아 직접 흉내 낸다.
+  const first = at('#first')
+  const rects = [{ x: 100, y: 100 }, { x: 100, y: 40 }]
+  vi.spyOn(first, 'getBoundingClientRect').mockImplementation(() => ({ ...rects.shift()!, width: 40, height: 20 }) as DOMRect)
+  press(first, 1000)
+  expect(press(at('#second'), 1250).defaultPrevented).toBe(false)
+  expect(pressed).toHaveBeenCalledTimes(2)
+})
+
+it('처음 누른 것이 제자리에 있으면(위에 대화상자만 열림) 그대로 막는다', () => {
+  const first = at('#first')
+  vi.spyOn(first, 'getBoundingClientRect').mockImplementation(() => ({ x: 100, y: 100, width: 40, height: 20 }) as DOMRect)
+  press(first, 1000)
+  expect(press(at('#dialog'), 1250).defaultPrevented).toBe(true)
+  expect(pressed).toHaveBeenCalledTimes(1)
+})
+
 it.each(['input', 'keydown'])('사이에 글을 넣었으면(%s) 막지 않는다', (type) => {
   press(at('#first'), 1000)
   at('#code').dispatchEvent(new Event(type, { bubbles: true }))
