@@ -7,6 +7,7 @@ import { board } from './messages/board.ts'
 import { capture } from './messages/capture.ts'
 import { common } from './messages/common.ts'
 import { floating } from './messages/floating.ts'
+import { prediction } from './messages/prediction.ts'
 import { settings } from './messages/settings.ts'
 import { shoes } from './messages/shoes.ts'
 
@@ -21,6 +22,7 @@ const build = (locale: Locale) => ({
   capture: capture[locale],
   floating: floating[locale],
   android: android[locale],
+  prediction: prediction[locale],
 })
 
 export type Dictionary = ReturnType<typeof build>

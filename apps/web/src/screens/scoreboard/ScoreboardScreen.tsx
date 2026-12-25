@@ -4,6 +4,7 @@ import type { DerivedRoadName, MainWinner, Round } from '@scoreboard/core'
 import { useRecorder } from '../../app/ServicesContext.ts'
 import { RoadBoard } from '../../components/RoadBoard.tsx'
 import { EditRoundDialog } from '../../dialogs/EditRoundDialog.tsx'
+import { features } from '../../features.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { AppShell } from '../../layout/AppShell.tsx'
 import { ActionBar } from './ActionBar.tsx'
@@ -12,6 +13,7 @@ import { BoardStatus } from './BoardStatus.tsx'
 import { CaptureBar } from './CaptureBar.tsx'
 import { HoldPanel } from './HoldPanel.tsx'
 import { InputPanel } from './InputPanel.tsx'
+import { PredictionPanel } from './PredictionPanel.tsx'
 import { StatsPanel } from './StatsPanel.tsx'
 import './scoreboard.css'
 
@@ -55,6 +57,7 @@ export function ScoreboardScreen() {
         <AskPanel ask={ask} onPreview={setPreviewed} />
         <InputPanel />
         <StatsPanel rounds={rounds} />
+        {features.prediction && <PredictionPanel rounds={rounds} />}
         <ActionBar />
       </div>
       {editingId && <EditRoundDialog rounds={rounds} roundId={editingId} onSelect={setEditingId} onClose={() => setEditingId(null)} />}

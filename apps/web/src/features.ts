@@ -7,4 +7,6 @@ export const features = {
   floating: true,
   // 안드로이드 앱에는 아직 로그인할 서버 주소가 없다. 앱은 화면을 불러오기 전에 이 이름을 넣어 둔다.
   account: !('Capacitor' in globalThis),
+  // 다음 판 확률 실험 (docs/planning/09-prediction-design.md). 운영 기본 빌드의 "예측하지 않는다"는 약속을 지키려고 기본값은 끈다.
+  prediction: env?.VITE_ENABLE_PREDICTION === 'true',
 } satisfies Record<string, boolean>

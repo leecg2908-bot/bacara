@@ -5,12 +5,13 @@ import { onRequest as code } from '../../../../../functions/api/v1/auth/code.ts'
 import { onRequest as logout } from '../../../../../functions/api/v1/auth/logout.ts'
 import { onRequest as verify } from '../../../../../functions/api/v1/auth/verify.ts'
 import { onRequest as me } from '../../../../../functions/api/v1/me.ts'
+import { onRequest as predict } from '../../../../../functions/api/v1/predict.ts'
 import { onRequest as shoe } from '../../../../../functions/api/v1/shoes/[id].ts'
 import { onRequest as shoes } from '../../../../../functions/api/v1/shoes/index.ts'
 import { call, SECRET } from './helpers.ts'
 import type { CallOptions, TestEnv } from './helpers.ts'
 
-export const routes = { '/auth/code': code, '/auth/verify': verify, '/auth/logout': logout, '/me': me, '/shoes': shoes, '/shoes/:id': shoe }
+export const routes = { '/auth/code': code, '/auth/verify': verify, '/auth/logout': logout, '/me': me, '/predict': predict, '/shoes': shoes, '/shoes/:id': shoe }
 
 export function request(env: TestEnv, method: string, path: string, options: CallOptions = {}) {
   const pathname = path.split('?')[0]!

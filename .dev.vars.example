@@ -15,3 +15,7 @@ DEV_MAILBOX_URL=
 # 배포 환경에는 wrangler pages secret put으로 넣는다.
 RESEND_API_KEY=
 EMAIL_FROM=
+
+# 다음 판 확률 실험 (/api/v1/predict)에 쓰는 Google AI 스튜디오 API 키.
+# 비어 있으면 예측 API는 503으로 거절한다. VITE_ 접두사를 붙이지 않는다. 브라우저에 공개되면 안 된다.
+GOOGLE_API_KEY=

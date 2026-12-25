@@ -42,10 +42,13 @@ describe('사전', () => {
   })
 
   // 고지문은 "예측하지 않습니다"처럼 이 말을 부정하려고 써야 하므로 notice로 끝나는 키만 예외다.
+  // prediction.*은 실험 기능(09-prediction-design.md)의 문구라 예외다. 단, 이 예외를 쓰려면 고지 키(prediction.notice)가 있어야 한다.
   it.each(LOCALES)('%s에는 예측, 추천, 승률을 뜻하는 표현이 고지문 밖에 없다', (locale) => {
     const banned = /예측|추천|유리|승률|적중|확률|베팅하|predict|recommend|odds|win rate|probabilit|best bet|预测|推荐|胜率|概率|有利|命中/i
-    const found = flatten(dictionaries[locale]).filter(([key, text]) => !/notice$/i.test(key) && banned.test(text))
+    const exempt = (key: string) => /notice$/i.test(key) || key.startsWith('prediction.')
+    const found = flatten(dictionaries[locale]).filter(([key, text]) => !exempt(key) && banned.test(text))
     expect(found).toEqual([])
+    expect(flatten(dictionaries[locale]).some(([key]) => key === 'prediction.notice')).toBe(true)
   })
 })
 
