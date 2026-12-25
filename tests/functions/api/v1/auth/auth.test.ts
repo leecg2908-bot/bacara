@@ -189,6 +189,15 @@ describe('POST /api/v1/auth/code', () => {
     expect((await send(EMAIL, { ip: '198.51.100.9' })).status).toBe(200)
   })
 
+  it('cf-connecting-ip가 없으면 모두 한 묶음(unknown)으로 세어, 구성 실수가 조용히 제한을 푸는 대신 걸리게 한다', async () => {
+    await useUp(db, 'ip:unknown', 'code-request', 20)
+    // 주소를 모르는 요청은 서로 다른 사람이라도 같은 한도를 나눠 쓴다. Cloudflare 밖 구성에서는 의도된 동작이다.
+    expect((await send(EMAIL, { ip: null })).status).toBe(429)
+    expect((await send('stranger@example.com', { ip: null })).status).toBe(429)
+    // 주소가 붙은 요청은 영향을 받지 않는다.
+    expect((await send(EMAIL)).status).toBe(200)
+  })
+
   it('IPv6는 한 사람이 통째로 받는 앞 64비트를 묶어 센다', async () => {
     await useUp(db, 'ip:2001:db8:0:a', 'code-request', 20)
     for (const ip of ['2001:db8:0:a::1', '2001:0DB8:0000:000a:ffff::9', '2001:db8:0:a:1:2:3:4']) expect((await send(EMAIL, { ip })).status, ip).toBe(429)

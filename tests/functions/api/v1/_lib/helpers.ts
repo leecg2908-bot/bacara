@@ -65,7 +65,8 @@ export interface CallOptions {
   cookie?: string
   /** null이면 Origin을 보내지 않는다. */
   origin?: string | null
-  ip?: string
+  /** null이면 cf-connecting-ip를 보내지 않는다(프록시 구성 실수 재현). */
+  ip?: string | null
   headers?: Record<string, string>
   params?: Record<string, string>
 }
@@ -74,7 +75,7 @@ type Handler = (context: { request: Request; env: TestEnv; params: Record<string
 
 export function call(handler: Handler, env: TestEnv, options: CallOptions = {}) {
   const { method = 'GET', url = '/', body, raw, cookie, origin = ORIGIN, ip = '203.0.113.1' } = options
-  const headers = new Headers({ 'cf-connecting-ip': ip })
+  const headers = new Headers(ip === null ? {} : { 'cf-connecting-ip': ip })
   const text = raw ?? (body === undefined ? undefined : JSON.stringify(body))
   if (text !== undefined) headers.set('content-type', 'application/json')
   if (cookie) headers.set('cookie', cookie)
