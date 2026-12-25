@@ -208,8 +208,7 @@ function readPairs(panel: FrameImage, cells: readonly BoardCell[], step: number,
 const slashGreen = (panel: FrameImage, { x, y }: Point, step: number) =>
   Math.min(...[1, -1].map((side) => mean(SLASH_SPOTS.map((away) => greenAt(panel, x + side * away * step, y - side * away * step)))))
 
-/** ties는 집계의 타이 수. 보이는 타이 표시가 이보다 적으면 흐린 칸을 확신하지 않는다. */
-export function readCells(panel: FrameImage, profile: ScreenProfile, ties = 0): CellReading {
+export function readCells(panel: FrameImage, profile: ScreenProfile): CellReading {
   const { palette, columns } = profile
   const part = profile.parts.main
   if (!part) return { cells: [], covered: [], minConfidence: 0 }
@@ -218,7 +217,6 @@ export function readCells(panel: FrameImage, profile: ScreenProfile, ties = 0): 
   const centerOf = ({ col, row }: { col: number; row: number }): Point => ({ x: area.x + (col + 0.5) * step, y: area.y + (row + 0.5) * step })
   const brightness = brightnessOf(panel, profile)
   const cells: BoardCell[] = []
-  const faint = new Set<BoardCell>()
   const empties: BoardSnapshot['covered'] = []
 
   for (let col = 0; col < columns; col += 1) {
@@ -254,11 +252,11 @@ export function readCells(panel: FrameImage, profile: ScreenProfile, ties = 0): 
       const confidence = Math.min(clamp(own / SURE_SHARE), purity, clamp((known - 0.5) / 0.3), hollow)
       const tieMark = tie >= TIE_SHARE || slashGreen(panel, center, step) > SLASH_GREEN * brightness
       const cell: BoardCell = { col, row, winner, tieMark, playerPair: false, bankerPair: false, confidence }
+      // 흐려진 타이일 수 있는 칸은 신뢰도를 깎지 않고 표식만 남긴다. 타이인지 아닌지는 후보 비교가 정한다.
+      if (!tieMark && tie >= FAINT_TIE_SHARE) cell.faintTie = true
       cells.push(cell)
-      if (!cell.tieMark && tie >= FAINT_TIE_SHARE) faint.add(cell)
     }
   }
-  if (cells.filter((cell) => cell.tieMark).length < ties) for (const cell of faint) cell.confidence = Math.min(cell.confidence, 0.5)
   readPairs(panel, cells, step, centerOf, profile)
   const light = clamp(brightness / SURE_BRIGHTNESS)
   const dimmed = <T extends { confidence: number }>(list: readonly T[]) => list.map((cell) => ({ ...cell, confidence: cell.confidence * light }))

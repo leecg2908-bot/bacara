@@ -74,6 +74,16 @@ describe('후보를 화면과 비교', () => {
     const eye = screen.derived!.eye.filter((cell) => cell.col > 0).map((cell) => ({ ...cell, col: cell.col - 1 }))
     expect(checkCandidates([right], { ...screen, derived: { ...screen.derived!, eye } }, narrow)).toMatchObject({ status: 'verified', candidates: [right] })
   })
+
+  it('후보가 기대하는 타이 칸의 표시가 흐려져도 초록 기운이 있으면 버리지 않는다', () => {
+    const right = winnersOf('BPTPB')
+    const screen = look(right)
+    const faded = screen.cells.map((cell) => (cell.tieMark ? { ...cell, tieMark: false, faintTie: true } : cell))
+    expect(checkCandidates([right], { ...screen, cells: faded }, wide)).toMatchObject({ status: 'verified', candidates: [right] })
+    // 초록 기운도 없으면 타이가 놓일 수 없는 그림이므로 버린다.
+    const bare = screen.cells.map((cell) => (cell.tieMark ? { ...cell, tieMark: false } : cell))
+    expect(checkCandidates([right], { ...screen, cells: bare }, wide)).toMatchObject({ status: 'none', candidates: [] })
+  })
 })
 
 describe('처음 연결', () => {
@@ -95,6 +105,23 @@ describe('처음 연결', () => {
     const result = firstCandidates(look(winnersOf('BPTTBT')), wide)
     expect(result.ok && result.candidates.map(toCode).sort()).toEqual(['BPTTBT', 'BPTBTT'].sort())
     expect(result).toMatchObject({ status: 'ambiguous' })
+  })
+
+  it('타이 횟수가 표시보다 많으면 초록 기운 칸도 타이 자리로 참작한다', () => {
+    const winners = winnersOf('BPTTB')
+    const screen = look(winners)
+    // 첫 칸(B)에 초록 기운: 거기서 타이가 흐려졌을 수도, P 칸에 둘이 쌓였을 수도 있다.
+    const cells = screen.cells.map((cell) => (cell.col === 0 ? { ...cell, faintTie: true } : cell))
+    const result = firstCandidates({ ...screen, cells }, wide)
+    expect(result.ok && result.candidates.map(toCode).sort()).toEqual(['BPTTB', 'BTPTB', 'TBPTB'].sort())
+    expect(result).toMatchObject({ status: 'ambiguous' })
+  })
+
+  it('타이가 모두 표시돼 있으면 초록 기운 칸이 있어도 자리를 늘리지 않는다', () => {
+    const winners = winnersOf('BPTPB')
+    const screen = look(winners)
+    const cells = screen.cells.map((cell) => (cell.col === 0 ? { ...cell, faintTie: true } : cell))
+    expect(firstCandidates({ ...screen, cells }, wide)).toMatchObject({ ok: true, status: 'verified', candidates: [winners] })
   })
 
   it('첫 칸의 타이는 첫 결과 앞에 나왔을 수도 있으므로 둘 다 돌려준다', () => {

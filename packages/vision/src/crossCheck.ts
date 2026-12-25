@@ -52,13 +52,25 @@ function countDifferent(drawn: readonly Mark[], seen: readonly Mark[]): number {
   return wrongColor + (drawn.length - found.length) + (seen.length - found.length)
 }
 
+/** 후보가 기대하는 타이 칸에 표시가 없어도 초록 기운(faintTie)이 있으면 흐려진 타이로 보고 버리지 않는다. 그때는 확신(same)까지는 하지 않는다. */
 function compareMain(rounds: readonly RoadInput[], screen: BoardSnapshot, profile: ScreenProfile): Comparison {
-  const mark = (winner: Winner, tie: boolean) => `${winner}${tie ? '+tie' : ''}`
-  const drawn = buildBigRoad(rounds).map((cell) => ({ col: cell.col, row: cell.row, mark: mark(cell.value, cell.tieCount > 0) }))
   // 첫 결과 전의 타이만 있는 화면은 고리가 없어 칸으로 읽히지 않는다. 집계로만 비교한다.
   if (rounds.length > 0 && rounds.every((round) => round.winner === 'tie')) return screen.cells.every((cell) => cell.winner === 'tie') ? 'same' : 'different'
-  const seen = screen.cells.map((cell) => ({ col: cell.col, row: cell.row, mark: mark(cell.winner, cell.tieMark) }))
-  return countDifferent(visibleCells(drawn, profile.columns).cells, seen) === 0 ? 'same' : 'different'
+  const drawn = buildBigRoad(rounds).map((cell) => ({ col: cell.col, row: cell.row, winner: cell.value, tie: cell.tieCount > 0 }))
+  const seen = new Map(screen.cells.map((cell) => [`${cell.col}:${cell.row}`, cell]))
+  let faded = false
+  for (const cell of visibleCells(drawn, profile.columns).cells) {
+    const match = seen.get(`${cell.col}:${cell.row}`)
+    if (!match || match.winner !== cell.winner || (!cell.tie && match.tieMark)) return 'different'
+    if (cell.tie && !match.tieMark) {
+      if (!match.faintTie) return 'different'
+      faded = true
+    }
+    seen.delete(`${cell.col}:${cell.row}`)
+  }
+  // 후보에 없는데 화면에만 있는 칸이 남으면 다르다.
+  if (seen.size > 0) return 'different'
+  return faded ? 'unknown' : 'same'
 }
 
 function compareCounts(rounds: readonly RoadInput[], { counts }: BoardSnapshot): Comparison {
@@ -133,21 +145,23 @@ function narrow(candidates: ReadonlyArray<readonly Winner[]>, screen: BoardSnaps
   return left
 }
 
-/** 표시된 칸마다 한 번 이상, 모두 ties번이 되는 모든 배치. 자리 0은 첫 결과 앞이다. */
-function placeTies(sequence: readonly MainWinner[], marked: readonly number[], ties: number): Winner[][] | null {
+/** 표시된 칸마다 한 번 이상, 초록 기운만 있는 칸(faint)은 없어도 되게, 모두 ties번이 되는 모든 배치. 자리 0은 첫 결과 앞이다. */
+function placeTies(sequence: readonly MainWinner[], marked: readonly number[], faint: readonly number[], ties: number): Winner[][] | null {
+  const spots = [...marked.map((index) => ({ index, least: 1 })), ...faint.map((index) => ({ index, least: 0 }))]
   const placements: Array<Map<number, number>> = []
-  const spread = (index: number, left: number, counts: ReadonlyMap<number, number>): void => {
-    const cell = marked[index]
-    if (cell === undefined) {
+  const spread = (at: number, left: number, counts: ReadonlyMap<number, number>): void => {
+    const spot = spots[at]
+    if (spot === undefined) {
       if (left === 0) placements.push(new Map(counts))
       return
     }
-    const later = marked.length - index - 1
-    for (let count = later === 0 ? left : 1; count >= 1 && count <= left - later; count += 1) {
+    // 남은 자리들이 받아야 하는 최소 타이 수. 마지막 자리는 남는 수를 다 받는다.
+    const later = spots.slice(at + 1).reduce((sum, { least }) => sum + least, 0)
+    for (let count = at === spots.length - 1 ? left : spot.least; count >= spot.least && count <= left - later; count += 1) {
       // 첫 결과 전의 타이도 첫 칸에 표시되므로 첫 칸의 타이는 앞뒤로 나뉠 수 있다.
-      for (let before = 0; before <= (cell === 0 ? count : 0); before += 1) {
+      for (let before = 0; before <= (spot.index === 0 ? count : 0); before += 1) {
         if (placements.length > MAX_CANDIDATES) return
-        spread(index + 1, left - count, new Map([...counts, ...(cell === 0 ? [[0, before] as const] : []), [cell + 1, count - before]]))
+        spread(at + 1, left - count, new Map([...counts, ...(spot.index === 0 ? [[0, before] as const] : []), [spot.index + 1, count - before]]))
       }
     }
   }
@@ -159,20 +173,23 @@ function placeTies(sequence: readonly MainWinner[], marked: readonly number[], t
   })
 }
 
+type Spot = { index: number; col: number; row: number }
 type Decoded =
-  | { ok: true; readings: Array<{ sequence: MainWinner[]; marked: Array<{ index: number; col: number; row: number }> }> }
+  | { ok: true; readings: Array<{ sequence: MainWinner[]; marked: Spot[]; faint: Spot[] }> }
   | { ok: false; reason: 'scrolled' | 'unreadable' }
 
-/** 대로에서 타이를 뺀 순서를 모두 구한다. marked는 타이 표시가 있는 칸과 그 칸에 놓인 판의 위치다. */
+/** 대로에서 타이를 뺀 순서를 모두 구한다. marked는 타이 표시가 있는 칸, faint는 초록 기운만 있는 칸과 그 칸에 놓인 판의 위치다. */
 export function decodeScreen({ cells, counts }: BoardSnapshot, { columns }: ScreenProfile): Decoded {
   const marks = cells.flatMap((cell) => (cell.winner === 'tie' ? [] : [{ col: cell.col, row: cell.row, winner: cell.winner }]))
   const decoded = decodeBigRoad(marks, { columns, mainCount: counts && counts.total - counts.tie })
   if (!decoded.ok) return decoded
   const tieCells = new Set(cells.filter((cell) => cell.tieMark).map((cell) => `${cell.col}:${cell.row}`))
-  const readings = decoded.sequences.map((sequence) => ({
-    sequence,
-    marked: buildBigRoad(toRounds(sequence)).flatMap(({ col, row }, index) => (tieCells.has(`${col}:${row}`) ? [{ index, col, row }] : [])),
-  }))
+  const faintCells = new Set(cells.filter((cell) => !cell.tieMark && cell.faintTie).map((cell) => `${cell.col}:${cell.row}`))
+  const readings = decoded.sequences.map((sequence) => {
+    const drawn = buildBigRoad(toRounds(sequence))
+    const at = (spotted: ReadonlySet<string>): Spot[] => drawn.flatMap(({ col, row }, index) => (spotted.has(`${col}:${row}`) ? [{ index, col, row }] : []))
+    return { sequence, marked: at(tieCells), faint: at(faintCells) }
+  })
   return { ok: true, readings }
 }
 
@@ -188,8 +205,8 @@ export function firstCandidates(screen: BoardSnapshot, profile: ScreenProfile): 
   if (!decoded.ok) return decoded
 
   const candidates: Winner[][] = []
-  for (const { sequence, marked } of decoded.readings) {
-    const placed = placeTies(sequence, marked.map(({ index }) => index), counts?.tie ?? marked.length)
+  for (const { sequence, marked, faint } of decoded.readings) {
+    const placed = placeTies(sequence, marked.map(({ index }) => index), faint.map(({ index }) => index), counts?.tie ?? marked.length)
     if (!placed) return { ok: false, reason: 'too-many-ties' }
     candidates.push(...placed)
   }

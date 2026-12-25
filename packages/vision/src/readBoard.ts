@@ -76,7 +76,7 @@ export function readBoard(frame: FrameImage, region: Region, profile: ScreenProf
   const small = readDerived(panel, profile, 'small')
   const cockroach = readDerived(panel, profile, 'cockroach')
   return {
-    ...readCells(cropped, profile, counts?.tie),
+    ...readCells(cropped, profile),
     counts,
     derived: eye && small && cockroach ? { eye, small, cockroach } : null,
     askRoad: readAsk(panel, profile),

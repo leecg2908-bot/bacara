@@ -83,6 +83,8 @@ export interface BoardCell {
   /** tie는 구슬판을 읽을 때만 나온다. 대로의 타이는 tieMark로 표시한다. */
   winner: Winner
   tieMark: boolean
+  /** 타이 표시로 읽히지는 않지만 초록 기운이 있는 칸. 작은 화면에서 흐려진 타이일 수 있어, 후보 비교가 타이 자리로 참작한다. */
+  faintTie?: boolean
   playerPair: boolean
   bankerPair: boolean
   /** 0~1 */

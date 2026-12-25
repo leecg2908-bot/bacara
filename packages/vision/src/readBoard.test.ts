@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { firstCandidates } from './crossCheck.ts'
 import { evolutionSpeedMobile as profile } from './profiles/evolutionSpeedMobile.ts'
 import { isBlackFrame, readBoard } from './readBoard.ts'
-import { readCells } from './readCells.ts'
 import { matchDigit } from './readCounts.ts'
 import { MIN_CONFIDENCE } from './reconcile.ts'
 import { drawPanel, placeInScreen, roundsOf, smearColor } from './testing/drawPanel.ts'
@@ -43,15 +42,22 @@ describe('로드 판 전체 판독', () => {
     }
   })
 
-  // 뱅커 위의 타이는 색이 번지면 흐려진다. 놓친 줄 모르면 다른 칸의 연속 타이로 적는다.
-  it.each([0.6, 0.63, 0.66, 0.7])('화면이 %s배로 작아 타이 표시를 놓치면 그 칸을 확신하지 않는다', (scale) => {
+  // 뱅커 위의 타이는 색이 번지면 흐려진다. 놓친 칸은 초록 기운(faintTie)으로 남아 후보 비교가 타이 자리로 참작한다.
+  it.each([0.6, 0.63, 0.66, 0.7])('화면이 %s배로 작아 타이 표시를 놓쳐도 원래 순서를 후보에서 잃지 않는다', (scale) => {
     const rounds = roundsOf('BTPTBTPTBTPTBB')
     const panel = drawPanel(rounds, profile, { scale })
     for (const [x, y] of [[2, 2], [3, 2], [2, 3], [3, 3]] as const) {
       const { frame, region } = placeInScreen(panel, { width: panel.width + 6, height: panel.height + 6 }, { x, y })
-      const { cells } = readBoard(smearColor(frame), region, profile)
-      const missed = buildBigRoad(rounds).filter(({ col, row, tieCount }) => tieCount > 0 && !cells.some((cell) => cell.col === col && cell.row === row && cell.tieMark))
-      for (const { col, row } of missed) expect(cells.find((cell) => cell.col === col && cell.row === row)?.confidence, `${x},${y}`).toBeLessThan(MIN_CONFIDENCE)
+      const board = readBoard(smearColor(frame), region, profile)
+      const missed = buildBigRoad(rounds).filter(({ col, row, tieCount }) => tieCount > 0 && !board.cells.some((cell) => cell.col === col && cell.row === row && cell.tieMark))
+      // 놓친 타이 칸에는 초록 기운 표식이 남는다.
+      for (const { col, row } of missed) expect(board.cells.find((cell) => cell.col === col && cell.row === row)?.faintTie, `${x},${y}`).toBe(true)
+      const result = firstCandidates(board, profile)
+      if (!result.ok) {
+        expect(result.reason, `${x},${y}`).toBe('too-many-ties')
+        continue
+      }
+      expect(result.candidates.map(toCode), `${x},${y}`).toContain('BTPTBTPTBTPTBB')
     }
   })
 
@@ -81,9 +87,24 @@ describe('로드 판 전체 판독', () => {
     expect(board.minConfidence).toBeGreaterThan(0.9)
   })
 
-  it('초록이 조금 비치는 칸이 있는데 집계의 타이가 다 보이지 않으면 확신하지 않는다', () => {
-    const panel = drawPanel(roundsOf('BPTPBBPB'), profile, { cover: GREEN_TINGE })
-    expect(readCells(panel, profile, 2).minConfidence).toBeLessThan(MIN_CONFIDENCE)
+  it('초록이 조금 비치는 칸이 있는데 집계의 타이가 다 보이지 않으면 흐려진 타이 후보를 함께 내놓는다', () => {
+    const board = readBoard(drawPanel(roundsOf('BPTPBBPB'), profile, { cover: GREEN_TINGE }), FULL, profile)
+    // 화면의 타이 표시는 1개인데 집계는 타이 2회: 하나는 어딘가에서 흐려졌다.
+    const screen = { ...board, counts: { ...board.counts!, total: 9, tie: 2 } }
+    const result = firstCandidates(screen, profile)
+    expect(result.ok && result.candidates.map(toCode)).toContain('BTPTPBBPB')
+    // 쌓인 타이로 본 후보(BPTTPBBPB)도 함께 내놓아 사용자가 고른다.
+    expect(result.ok && result.candidates.map(toCode)).toContain('BPTTPBBPB')
+    expect(result.ok && result.status).toBe('ambiguous')
+  })
+
+  it('연속 타이가 한 칸에 쌓여 타이 칸 수가 집계보다 적어도, 초록 기운만 비치는 칸을 의심하지 않는다', () => {
+    const board = readBoard(drawPanel(roundsOf('BPTTPBBPB'), profile, { cover: GREEN_TINGE }), FULL, profile)
+    expect(board.counts).toMatchObject({ total: 9, tie: 2 })
+    const tinged = board.cells.find((cell) => cell.col === 0 && cell.row === 0)
+    expect(tinged).toMatchObject({ tieMark: false, faintTie: true })
+    // 쌓인 타이는 후보 자체에 들어 있으므로 집계 대 화면 비교로 신뢰도를 깎지 않는다.
+    expect(board.minConfidence).toBeGreaterThan(0.9)
   })
 
   it('무작위 화면 200장을 그린 뒤 읽으면 원래 순서가 후보에 있다', () => {
