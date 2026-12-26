@@ -70,7 +70,7 @@
 | `EMAIL_UNAVAILABLE` | 로그인 메일을 보내지 못함. Resend 상태와 `RESEND_API_KEY`, `EMAIL_FROM` 확인 |
 | `NOT_CONFIGURED` | `AUTH_SECRET`이 없거나 짧음. 확률 실험 API를 부른 때에도 나옴 |
 | `DECISION_UNAVAILABLE` | 확률 실험의 영상 분석을 Google에서 받지 못함. `GCP_*` 값을 넣은 서버에서만 나온다. 배포한 환경에서 보이면 영상을 Google로 보낼 수 있는 상태이므로 `GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`를 지운다 |
-| `RATE_LIMITED` | 요청 제한에 걸림. 갑자기 늘면 공격이거나 한도가 좁은 것 |
+| `RATE_LIMITED` | 요청 제한에 걸림. 갑자기 늘면 공격이거나 한도가 좁은 것. 확률 실험의 큰 영상이 한꺼번에 몰려도 나옴 |
 | 그 밖의 이름(`Error`, `TypeError` 등) | 예상하지 못한 오류 |
 
 이 로그는 보고 있는 동안만 나온다. 쌓아 두고 알림을 받는 방법은 계정을 만든 뒤 정한다.

@@ -73,8 +73,9 @@ function stubUpstream({ token, decisions }: Upstream = {}) {
 }
 
 const CLIP = btoa('fake-video-bytes!!')
-const post = (cookie: string | undefined, body: unknown) =>
-  call(decision, env, { method: 'POST', url: '/decision', body, ...(cookie === undefined ? {} : { cookie }) })
+/** 브라우저처럼 본문의 크기를 함께 보낸다. */
+const post = (cookie: string | undefined, body: unknown, length = JSON.stringify(body).length) =>
+  call(decision, env, { method: 'POST', url: '/decision', body, headers: { 'content-length': String(length) }, ...(cookie === undefined ? {} : { cookie }) })
 const okBody = { clip: CLIP, mimeType: 'video/mp4' }
 const codeOf = async (response: Response) => ((await response.json()) as { error: { code: string } }).error.code
 
@@ -244,6 +245,89 @@ describe('/api/v1/decision', () => {
     expect((await post(cookie, okBody)).status).toBe(502)
     stubUpstream({ decisions: () => Response.json({ answers: {} }) })
     expect((await post(cookie, okBody)).status).toBe(502)
+  })
+
+  describe('동시에 온 큰 요청', () => {
+    const LARGEST = 36 * 1024 * 1024
+    /** Google이 답하지 않는 동안의 요청들. answer를 부르면 모두 답한다. */
+    function stubWaiting() {
+      let answer = () => {}
+      const waiting = new Promise<void>((resolve) => (answer = resolve))
+      const fetchMock = stubUpstream({ decisions: () => waiting.then(() => Response.json(answers())) })
+      const asked = () => fetchMock.mock.calls.filter(([url]) => String(url) === DECISIONS_URL).length
+      return { answer, asked }
+    }
+    afterEach(() => vi.useRealTimers())
+
+    it('가장 큰 요청 둘까지만 함께 다루고, 넘으면 본문을 읽지 않고 429. 끝나면 다시 받는다', async () => {
+      const { cookie } = await signIn(db, 'a@example.com')
+      const { answer, asked } = stubWaiting()
+      const first = [post(cookie, okBody, LARGEST), post(cookie, okBody, LARGEST)]
+      await expect.poll(asked).toBe(2)
+      for (const length of [LARGEST, 1_000]) {
+        const refused = await post(cookie, okBody, length)
+        expect(refused.status).toBe(429)
+        expect(refused.headers.get('retry-after')).toBe('10')
+        expect(await codeOf(refused)).toBe('RATE_LIMITED')
+      }
+      answer()
+      expect((await Promise.all(first)).map(({ status }) => status)).toEqual([200, 200])
+      expect((await post(cookie, okBody, LARGEST)).status).toBe(200)
+      expect(asked()).toBe(3)
+    })
+
+    it('작은 요청은 여럿이 함께 와도 받는다', async () => {
+      const { cookie } = await signIn(db, 'a@example.com')
+      const { answer, asked } = stubWaiting()
+      const all = Array.from({ length: 6 }, () => post(cookie, okBody, LARGEST / 3))
+      await expect.poll(asked).toBe(6)
+      answer()
+      expect((await Promise.all(all)).map(({ status }) => status)).toEqual(new Array(6).fill(200))
+    })
+
+    it('크기를 알리지 않은 요청은 가장 큰 것으로 센다', async () => {
+      const { cookie } = await signIn(db, 'a@example.com')
+      const { answer, asked } = stubWaiting()
+      const unknown = () => call(decision, env, { method: 'POST', url: '/decision', body: okBody, cookie })
+      const first = [unknown(), unknown()]
+      await expect.poll(asked).toBe(2)
+      expect((await unknown()).status).toBe(429)
+      answer()
+      await Promise.all(first)
+    })
+
+    it('실패한 요청도 자리를 놓는다', async () => {
+      const { cookie } = await signIn(db, 'a@example.com')
+      stubUpstream({ decisions: () => new Response('', { status: 500 }) })
+      for (let count = 0; count < 3; count += 1) expect((await post(cookie, { clip: '!' }, LARGEST)).status).toBe(400)
+      for (let count = 0; count < 3; count += 1) expect((await post(cookie, okBody, LARGEST)).status).toBe(502)
+      stubUpstream()
+      expect((await post(cookie, okBody, LARGEST)).status).toBe(200)
+    })
+
+    it('접속이 끊겨 끝나지 않은 요청은 2분 뒤부터 세지 않는다', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      const { cookie } = await signIn(db, 'a@example.com')
+      const { answer, asked } = stubWaiting()
+      const cut = [post(cookie, okBody, LARGEST), post(cookie, okBody, LARGEST)]
+      await expect.poll(asked).toBe(2)
+      vi.setSystemTime(Date.now() + 119_000)
+      expect((await post(cookie, okBody)).status).toBe(429)
+      vi.setSystemTime(Date.now() + 1_000)
+      const next = post(cookie, okBody)
+      await expect.poll(asked).toBe(3)
+      answer()
+      expect((await next).status).toBe(200)
+      await Promise.all(cut)
+    })
+
+    it('알린 크기가 상한을 넘거나 실제 본문이 알린 것보다 크면 413', async () => {
+      const fetchMock = stubUpstream()
+      const { cookie } = await signIn(db, 'a@example.com')
+      expect((await post(cookie, okBody, LARGEST + 1)).status).toBe(413)
+      expect((await post(cookie, okBody, 10)).status).toBe(413)
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
   })
 
   it('분당 30회를 넘으면 429', async () => {

@@ -74,6 +74,7 @@
 - `POST /api/v1/decision`, 본문 `{ clip: base64, mimeType: 'video/mp4' | 'video/webm' }`, 본문 상한 36MB(클립 약 25MB).
 - GCP 변수(`GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`)가 하나라도 없으면 DB와 Google을 부르지 않고 503 `NOT_CONFIGURED`. 화면에서 실험을 꺼도 이 API는 함께 배포되기 때문에 가장 먼저 본다.
 - 세션 로그인 필수, IP 제한(`syncPerIp`)과 사용자 제한(`decisionPerUser`, 분당 30회, 버킷 `predict`).
+- 실행 공간 하나가 함께 다루는 본문은 모두 72MB(가장 큰 요청 둘)까지다. 넘으면 본문을 읽지 않고 429 `RATE_LIMITED`와 `Retry-After: 10`으로 답한다. Workers 메모리 128MB를 동시에 온 요청이 나눠 쓰기 때문이다. 크기는 `Content-Length`로 세고, 없으면 상한 크기로 본다. 접속이 끊겨 놓지 못한 몫은 2분 뒤부터 세지 않는다. 실제 Cloudflare 배포에서는 재지 않았다.
 - 서비스 계정 JWT(RS256, WebCrypto)를 `oauth2.googleapis.com/token`에서 액세스 토큰으로 교환하고 모듈 스코프에 캐시한다(`_lib/gcpAuth.ts`).
 - Vertex `POST /v1beta1/projects/PROJECT/locations/global/decisions`에 `{ model, input: [video], questions }`를 보낸다. 요청 형식(`input` 블록, `questions` 객체)은 2026-12-26 실호출로 200 응답을 확인했다. `noul` 답은 "예"일 확률 숫자(0~1)이며 0.5 이상을 예로 읽는다. 카드 딜링 영상의 인식률은 12판만 예비로 쟀고(5장) 100판 측정은 아직이다.
 - 응답 `answers`를 `parseHandAnswers`로 검증하고 `gateRecognition`으로 판정해 `{ recognition, verdict }`를 돌려준다. 업스트림 실패나 룰 위반 응답은 502 `DECISION_UNAVAILABLE`.
@@ -97,7 +98,7 @@
 |---|---|
 | core | `handCards`/`exactOdds`/`shoeState`/`predict`/`decisionProtocol` 테스트: 오라클 재현, 합 1, 편향 구성 반응, 완전 열거 대조, 가드, 파서·게이트 분기, 한 슈 3,000개에서 섞였다고 하지 않음 |
 | 저장 | `shoeFormat.test.ts`: `c` 라운드트립, 잘못된 `c` 거절, 카드 포함 200판이 65,536자 이내 |
-| 서버 | `tests/functions/api/v1/decision.test.ts`: 토큰 교환·캐시, 요청 형식, 401/400/429/502/503 |
+| 서버 | `tests/functions/api/v1/decision.test.ts`: 토큰 교환·캐시, 요청 형식, 401/400/413/429/502/503, 동시에 온 큰 요청의 상한 |
 | 웹 | `PredictionPanel.test.tsx`: 이론/정확/카드 부족 표시, 섞인 슈 경고가 뜨고 사라지는 흐름, accept·ask·reject 흐름, 룰 위반 응답 거부, 파일 형식·크기 제한 |
 | 전체 | `npm run check` |
 
