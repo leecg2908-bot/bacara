@@ -54,7 +54,7 @@ for (const purpose of ['calibration', 'check'] as const) {
         String(record.missing),
         `${record.holds.length} (${percent(record.holdRate)})${record.holds.map((hold) => ` ${hold.at}초 ${hold.reason}`).join(',')}`,
         `${record.wrongPairs.length}/${record.automatic}${record.wrongPairs.length > 0 ? ` (${record.wrongPairs.join(', ')}번째)` : ''}`,
-        `${record.delay.middle.toFixed(1)}초/${record.delay.longest.toFixed(1)}초`,
+        `${record.delay.middle.toFixed(2)}초/${record.delay.longest.toFixed(2)}초`,
       ]
       console.log(`| ${cells.join(' | ')} |`)
       if (record.wrong.length > 0 || record.automatic === 0) failed = true
