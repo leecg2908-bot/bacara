@@ -13,7 +13,7 @@
    ```
 
 3. 리더가 `harness-worker` 10개를 한 번에 띄운다. 프롬프트는 "준비라고만 답하세요"면 된다. 답을 끝내는 순간 훅이 첫 작업을 준다.
-4. 모두 끝나면 `status`로 막힌 작업과 후속 과제를 보고, 리더가 `npm run check`와 `npm run test:e2e`로 통합 확인을 한다.
+4. 모두 끝나면 `status`로 막힌 작업을, `.harness/results/*.json`의 `followup`으로 후속 과제를 보고, 리더가 `npm run check`와 `npm run test:e2e`로 통합 확인을 한다.
 5. 하네스 코드를 고치는 작업이 있으면 `cp -R scripts/harness .harness/harness`로 사본을 만들어 `.harness/harness/cli.mjs`로 돌린다. 고치는 도중에 다른 워커의 제출이 깨지지 않는다.
 6. 다음 실행 전에 `.harness/`를 지운다. git에는 올라가지 않는다.
 
