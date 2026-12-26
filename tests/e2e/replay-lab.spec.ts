@@ -414,6 +414,14 @@ test('자동 찾기가 실패해도 직접 가리켜 읽으면 찾지 못했다�
   await shareBoard(page, 'all')
   await expect(status(page)).toContainText('대로를 찾지 못했습니다.')
   await page.evaluate(() => Object.assign(window, { cover: 'none' }))
+  // 공유한 화면은 늦게 바뀐다. 가린 색이 걷힌 뒤에 드래그해야 그 화면을 읽는다.
+  await expect.poll(() => page.evaluate(() => {
+    const context = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d')
+    const video = document.querySelector('video')
+    if (!context || !video) return 0
+    context.drawImage(video, 0, 0, 64, 36)
+    return new Set(context.getImageData(0, 0, 64, 36).data).size
+  })).toBeGreaterThan(20)
   const screen = page.locator('#roi')
   const { width, height } = (await screen.boundingBox())!
   const scale = Math.min(width / 640, height / 360)
@@ -622,8 +630,13 @@ test.describe('접근성', () => {
     await found(page, 41, SEQUENCE.slice(0, 41))
     await page.evaluate(() => Object.assign(window, { cover: 'blink' }))
     expect(await heard(page, 4)).toEqual([])
+  })
 
-    // 알리지 않고 적어 둔 문제라도 직접 누르면 알린다.
+  test('스스로 읽다가 알리지 않고 적어 둔 문제라도 직접 누르면 알린다', async ({ page }) => {
+    await shareBoard(page, 'none')
+    await page.getByLabel('재생 중 자동 판독').check()
+    await found(page, 41, SEQUENCE.slice(0, 41))
+    // 공유한 화면은 늦게 바뀐다. 한 번만 가려야 이 글이 나온 뒤로는 가려진 화면만 읽는다.
     await page.evaluate(() => Object.assign(window, { cover: 'all' }))
     await expect(info(page)).toContainText('집계나 칸이 불명확합니다.')
     const said = heard(page, 1)
