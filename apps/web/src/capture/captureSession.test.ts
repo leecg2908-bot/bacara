@@ -954,6 +954,20 @@ describe('확인 요청', () => {
     expect(rounds().map((round) => round.playerPair)).toEqual([false, false, false, true, false])
   })
 
+  it.each([
+    ['어긋나면 지운다', [4, 5, 3, 4], undefined],
+    ['맞으면 남긴다', [3, 5, 3, 4], [3, 5, 3, 4]],
+  ])('밀린 판의 페어를 화면대로 고칠 때 카드가 그 페어와 %s', async (_, cards, kept) => {
+    const { track, show, session, rounds, capture, recorder } = await setup()
+    await track('BPBP')
+    recorder.dispatch({ type: 'replaceAll', rounds: rounds().map((round, index) => (index === 2 ? { ...round, cards } : round)) })
+    recorder.dispatch({ type: 'remove', roundId: rounds()[1]!.id })
+    show(withPair(boardOf('BPBP'), 2), 7)
+    expect(await capture.resolveHold({ type: 'use-screen', winners: session().candidates[0]! })).toBeNull()
+    expect(rounds()[2]).toMatchObject({ winner: 'banker', playerPair: true })
+    expect(rounds()[2]!.cards).toEqual(kept)
+  })
+
   it('화면에 판이 더 있을 뿐이면 내가 넣은 페어를 바꾸지 않는다', async () => {
     const { track, show, session, rounds, capture, recorder } = await setup()
     await track('BP')

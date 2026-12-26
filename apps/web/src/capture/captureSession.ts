@@ -557,7 +557,9 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
         ...(hasPairs && { playerPair: seen.playerPair, bankerPair: seen.bankerPair }),
         source: 'confirmed',
       }
-      if (!isSameWinner) delete next.cards
+      // 기록 고치기와 같은 규칙: 승패가 바뀌었거나 첫 두 장이 다른데 페어라면 틀린 카드다.
+      const [p1, b1, p2, b2] = next.cards ?? []
+      if (!isSameWinner || (next.playerPair && p1 !== p2) || (next.bankerPair && b1 !== b2)) delete next.cards
       return next
     })
   }
