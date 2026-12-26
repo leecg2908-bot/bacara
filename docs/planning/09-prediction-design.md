@@ -43,6 +43,14 @@
 - `decisionClient.ts`: 클립 → base64 → POST. 응답의 카드를 룰로 다시 확인하고, 서버 판정과 재계산 판정 중 더 보수적인 쪽을 쓴다.
 - `PredictionPanel.tsx`: 항상 확률(정확 계산 또는 이론값)과 근거 문구를 보여 준다. 로그인하면 "영상으로 판 읽기"로 클립을 올린다. 버튼 위에 영상 전체를 Google에 보낸다고 적는다(`prediction.clip.disclosure`). `accept`는 `source: 'auto'`로 기록, `ask`는 읽은 카드·신뢰도·불일치 경고를 보여 주고 확인하면 `'confirmed'`로 기록, `reject`는 안내만 한다.
 
+- `RecordingImport.tsx` + `recordingSegmenter.ts` + `@scoreboard/vision`의 `roundSegments.ts`: 녹화 파일 한 편을 브라우저 안에서 판 단위로 나눈다.
+  1. 1초마다 카드 패널 영역(`DEFAULT_CARD_REGION`, Evolution 세로 화면 기준)의 흰 화소 비율을 잰다(`cardCoverage`).
+  2. 비율이 0.02를 넘는 구간을 한 판으로 묶고(3초 넘게 끊기면 다음 판, 2초 미만은 버림), 앞 6초·뒤 4초를 붙인다(`findRoundSpans`).
+  3. 판마다 카드 패널만 1184px 폭으로 키워 `canvas.captureStream` + `MediaRecorder`로 webm 클립을 만들고 `/api/v1/decision`에 보낸다. 실제 시간으로 다시 담으므로 판 길이만큼 걸린다.
+  4. 결과를 시간순 목록으로 보여 준다. `accept`만 미리 고르고, `ask`는 사람이 고르며, `reject`와 실패한 판은 고를 수 없다. "고른 판 기록"을 누르면 시간순으로 기록한다. 읽지 못한 판 수를 알려 빠진 판을 직접 넣게 한다.
+  - 판마다 카드 패널 영역만 Google에 보낸다는 고지(`prediction.recording.disclosure`)를 버튼 아래에 둔다.
+  - 실측(Chrome, 863초 녹화): 스캔 74초, 35판 분할(파이썬 분석과 같은 결과), 클립 16~21초씩. 브라우저가 만든 클립의 인식 결과는 ffmpeg 클립과 같았다.
+
 ## 4. 검증
 
 | 항목 | 검증 |
@@ -69,6 +77,6 @@
 ## 6. 남은 관문
 
 - **배포하지 않는다.** README, PRD(D-03), 개인정보처리방침은 화면을 기기 안에서만 읽고 서버로 보내지 않는다고 적고 있는데, 이 기능은 영상을 서버를 거쳐 Google로 보낸다. `release-guard.mjs`가 셸의 `VITE_ENABLE_PREDICTION=true`, 코드에서 켠 `features.prediction`, vars나 Pages 비밀값에 든 `GCP_*` 값을 미리보기와 운영 모두에서 막는다. 배포하려면 먼저 이 약속과 약관, 처리방침, Google Play 심사에 미치는 영향을 정하고 나서 점검을 고친다.
-- 영상 라이브 세그멘터(롤링 버퍼 → 판 경계 클립)는 범위 밖이다. 파일 업로드 경로가 end-to-end 검증 통로다.
+- 녹화 파일 세그멘터는 구현했다(3장). 화면 공유 중 실시간으로 판을 잘라 보내는 라이브 세그멘터는 아직 없다. 카드 영역은 Evolution 세로 화면 한 가지만 맞춰 두었다.
 - Decision 2 실호출 인식률 게이트: fixtures 100판 라벨링, 랭크 정확도 ≥ 99.5%, 삼중 교차 불일치 ≤ 0.5%를 통과하기 전까지 기본 비활성을 유지한다.
 - 프리뷰 기간에는 us/eu에서도 데이터 레지던시가 보장되지 않는다.

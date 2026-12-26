@@ -8,6 +8,7 @@ import { useAccount, useServices } from '../../app/ServicesContext.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { ApiError } from '../../sync/apiClient.ts'
 import { CLIP_MIME_TYPES, MAX_CLIP_BYTES, readClip } from './decisionClient.ts'
+import { RecordingImport } from './RecordingImport.tsx'
 import './predictionPanel.css'
 
 type FailReason = 'rejected' | 'unavailable' | 'notConfigured' | 'tooLarge' | 'unsupported' | 'recordFailed'
@@ -112,6 +113,7 @@ export function PredictionPanel({ rounds }: { rounds: readonly Round[] }) {
           )}
           {clip.state === 'recorded' && <p className="muted">{t.prediction.clip.recorded}</p>}
           {clip.state === 'failed' && <p className="muted">{t.prediction.clip[clip.reason]}</p>}
+          <RecordingImport />
         </>
       ) : (
         <p className="muted">{t.prediction.clip.needLogin}</p>
