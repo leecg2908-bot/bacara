@@ -35,7 +35,7 @@
 - GCP 변수(`GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`)가 하나라도 없으면 DB와 Google을 부르지 않고 503 `NOT_CONFIGURED`. 화면에서 실험을 꺼도 이 API는 함께 배포되기 때문에 가장 먼저 본다.
 - 세션 로그인 필수, IP 제한(`syncPerIp`)과 사용자 제한(`decisionPerUser`, 분당 30회, 버킷 `predict`).
 - 서비스 계정 JWT(RS256, WebCrypto)를 `oauth2.googleapis.com/token`에서 액세스 토큰으로 교환하고 모듈 스코프에 캐시한다(`_lib/gcpAuth.ts`).
-- Vertex `POST /v1beta1/projects/PROJECT/locations/global/decisions`에 `{ model, input: [video], questions }`를 보낸다. 요청 형식(`input` 블록, `questions` 객체)은 2026-12-26 실호출로 200 응답을 확인했다. `noul` 답은 "예"일 확률 숫자(0~1)이며 0.5 이상을 예로 읽는다. 카드 딜링 영상으로의 인식률은 아직 측정 전이다.
+- Vertex `POST /v1beta1/projects/PROJECT/locations/global/decisions`에 `{ model, input: [video], questions }`를 보낸다. 요청 형식(`input` 블록, `questions` 객체)은 2026-12-26 실호출로 200 응답을 확인했다. `noul` 답은 "예"일 확률 숫자(0~1)이며 0.5 이상을 예로 읽는다. 카드 딜링 영상의 인식률은 12판만 예비로 쟀고(5장) 100판 측정은 아직이다.
 - 응답 `answers`를 `parseHandAnswers`로 검증하고 `gateRecognition`으로 판정해 `{ recognition, verdict }`를 돌려준다. 업스트림 실패나 룰 위반 응답은 502 `DECISION_UNAVAILABLE`.
 
 ## 3. 웹

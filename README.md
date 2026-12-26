@@ -36,7 +36,7 @@ npm run dev
 | 명령 | 하는 일 |
 |---|---|
 | `npm run check` | 타입, 린트, 단위 시험, 빌드, 패키지 경계, 라이선스, 서버 코드를 한 번에 검사 |
-| `VITE_ENABLE_PREDICTION=true npm run dev` | 다음 판 확률 계산 패널을 켠 개발 서버 ([설계](docs/planning/09-prediction-design.md)). 기록된 카드로 남은 슈를 추적해 정확히 계산한다. 서버에 `GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`를 넣으면 Gemini Decision 2로 판 영상에서 카드를 읽는 기능도 켜진다. 이때 영상은 Google로 보내지며, 배포 점검이 막으므로 로컬에서만 쓴다. 기본 빌드의 "예측하지 않는다"는 약속은 그대로다 |
+| `VITE_ENABLE_PREDICTION=true npm run dev` | 다음 판 확률 계산 패널을 켠 개발 서버 ([설계](docs/planning/09-prediction-design.md)). 기록된 카드로 남은 슈를 추적해 정확히 계산한다. Gemini Decision 2로 판 영상에서 카드를 읽는 기능은 로그인과 서버가 필요해 이 명령만으로는 되지 않는다. `.dev.vars`에 `GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`도 넣고 `VITE_ENABLE_PREDICTION=true npm run dev:functions`로 연다. 이때 영상은 Google로 보내지며, 배포 점검이 막으므로 로컬에서만 쓴다. 기본 빌드의 "예측하지 않는다"는 약속은 그대로다 |
 | `npm test` | 단위 시험만 |
 | `npm run test:e2e` | 브라우저 시험. 처음 한 번은 `npx playwright install chromium` 필요 |
 | `npm run android:check` | 안드로이드 앱 단위 시험, 라이선스 검사, 디버그 및 R8 축소 릴리스 빌드(`io.github.leecg2908.bacara`), Google Play용 묶음(.aab). JDK 21 이상과 안드로이드 SDK 37 필요. `ANDROID_SERVER_ORIGIN=https://...` 환경 변수를 주면 Android Keystore 기반 로그인·원격 프로필 킬스위치가 켜지고(`-PserverOrigin`은 gradlew를 직접 부를 때만 동작), `ANDROID_KEYSTORE_*` 환경변수를 주면 릴리스 서명까지 적용 |

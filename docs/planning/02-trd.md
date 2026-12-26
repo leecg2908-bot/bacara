@@ -12,7 +12,7 @@
 | DB | Cloudflare D1 | 새 데이터베이스 생성 |
 | 기기 저장 | IndexedDB | 슈가 늘어나므로 localStorage 대신 사용 |
 | 화면 인식 | TypeScript 색상 판별, Web Worker | AI 모델 없이 시작. 부족하면 재검토 |
-| 이메일 발송 | 미정 | 로그인 코드 발송용. P5 전에 선택 |
+| 이메일 발송 | Resend HTTP API | 로그인 코드 발송용. 계정과 도메인 인증은 아직 없다 (H-05) |
 | 테스트 | Vitest, Playwright, axe | 기준 저장소와 동일 |
 | Node.js | 24.2 이상 | 이 PC에는 v24.18.0이 설치돼 있으나 v22.23.1이 먼저 실행됨 **[확인]** |
 
@@ -38,7 +38,7 @@ flowchart LR
 **원칙**
 - 저장하는 것은 판 결과뿐이다. 로드와 問路는 항상 다시 계산한다.
 - 자동과 수동 입력은 같은 명령을 거쳐 기록에 반영한다.
-- 영상과 이미지는 기기 밖으로 나가지 않으며 저장하지 않는다.
+- 영상과 이미지는 기기 밖으로 나가지 않으며 저장하지 않는다. 확률 실험의 영상 분석(`09-prediction-design.md`)만 영상을 서버와 Google로 보내므로 기본 빌드에서 끄고 배포하지 않는다.
 
 ### 폴더 구조
 
@@ -48,6 +48,7 @@ apps/android/        Capacitor 앱과 Kotlin 플러그인
 packages/core/       로드, 問路, 슈 기록 (외부 의존성 없음)
 packages/vision/     대로 판독, 검산, 대조 (DOM 의존성 없음)
 functions/api/v1/    서버 API
+workers/maintenance/ 기한이 지난 서버 데이터를 지우는 예약 Worker
 migrations/          D1 스키마
 fixtures/            시험용 정답 데이터
 ```
@@ -207,6 +208,8 @@ export interface Round {
   winner: 'banker' | 'player' | 'tie'
   playerPair: boolean
   bankerPair: boolean
+  /** 딜 순서의 카드 값 0~9. 확률 실험에서 인식했을 때만 있다 (09-prediction-design.md) */
+  cards?: number[]
   source: RoundSource
   recordedAt: number
 }
@@ -258,7 +261,7 @@ export type LedgerCommand =
 1. **가져오기:** 가장 최근 장면 한 장만 들고 있다가 0.5초마다 읽는다 **[가설]**. 그 사이의 장면과, 앞 장면을 읽는 동안 온 장면은 버린다. 화면이 멈춰 새 장면이 없으면 마지막에 읽은 값을 다시 쓴다. 자동 기록 중 30초 넘게 새 장면이 없거나 브라우저가 전달을 멈추면 읽지 못한 것으로 본다. 화면이 멈춰도 같은 장면을 계속 보내는 브라우저에서는 앞 장면과 화소가 모두 같으면 새 장면으로 치지 않는다.
 2. **위치 찾기:** 저장된 위치가 있으면 먼저 써 보고, 거기서 읽히지 않으면 찾는다. 집계 앞의 P·B·T 동그라미(`anchors`)로 로드 판의 위치를 정하고, 로드 판이 여럿 보이면 집계가 읽히는 것을 고른다. 찾지 못하면 사용자가 네 모서리를 맞춘다. 로드 판의 폭이 기준 크기의 0.6배보다 작은데 읽지 못하면, 다시 맞춰도 풀리지 않으므로 작다고 알린다. 위치는 화면 종류와 가로세로 비율별로 저장한다.
 3. **자르기:** 로드 판만 남겨 프로필의 기준 크기(`panelSize`)로 맞춘다. 그 안에서 대로, 집계, 중국점, 問路의 위치는 화면 프로필이 정한다.
-4. **칸 판독:** 대로를 6행과 프로필의 열 수로 나눈다. 칸마다 빈칸, 뱅커, 플레이어와 타이 표시, 페어 점, 신뢰도를 구한다. 타이 표시가 흐릿한데 집계의 타이 수보다 적게 찾았으면 그 칸의 신뢰도를 낮춘다.
+4. **칸 판독:** 대로를 6행과 프로필의 열 수로 나눈다. 칸마다 빈칸, 뱅커, 플레이어와 타이 표시, 페어 점, 신뢰도를 구한다. 타이 표시로 읽히지 않지만 초록 기운이 있는 칸은 신뢰도를 낮추지 않고 `faintTie`로 표시하며, 타이인지는 후보를 비교할 때 정한다.
 5. **검산값 판독:** 집계 숫자와 중국점 3개의 색을 읽는다. 問路가 보이면 함께 읽는다.
 6. **안정화:** 같은 결과가 연속 3장 나와야 확정한다 **[가설]**. 대로와 집계만 비교한다. 페어, 중국점, 問路는 한 장씩 다르게 읽혀도 다시 세지 않는다.
 7. **대조:** 6.3의 규칙으로 추가, 유지, 대기, 확인 요청 중 하나를 고른다.
@@ -303,6 +306,8 @@ export interface BoardCell {
   row: number
   winner: 'banker' | 'player' | 'tie'
   tieMark: boolean
+  /** 타이 표시로 읽히지 않지만 초록 기운이 있는 칸 */
+  faintTie?: boolean
   playerPair: boolean
   bankerPair: boolean
   confidence: number
@@ -468,6 +473,8 @@ export interface BoardSnapshot {
 | GET | `/api/v1/shoes?cursor=` | 바뀐 슈 목록 | 필요 |
 | PUT | `/api/v1/shoes/:id` | 슈 저장. 이전 `revision` 필수 | 필요 |
 | DELETE | `/api/v1/shoes/:id?revision=` | 슈 삭제 표시. 이전 `revision` 필수 | 필요 |
+| GET | `/api/v1/health` | 서버가 살아 있는지 확인 | 불필요 |
+| POST | `/api/v1/decision` | 확률 실험의 영상 분석 (`09-prediction-design.md`). `GCP_*` 값이 없으면 503 | 필요 |
 
 오류는 `{ "error": { "code": "REVISION_CONFLICT", "message": "..." } }` 형식이다. 화면은 `code`로 번역 문구를 고른다. 슈의 저장과 삭제가 409로 거절되면 서버에 있는 지금 슈를 `error.shoe`에 함께 담는다. 서버에 내 슈가 없으면 `shoe`가 없다.
 
@@ -487,7 +494,7 @@ export interface BoardSnapshot {
 
 - 로그인 코드: 6자리, 10분 유효, 5회 실패 시 폐기. 해시만 저장한다.
 - 코드 요청 응답은 가입 여부와 관계없이 같게 한다.
-- 웹 세션은 `HttpOnly`, `Secure`, `SameSite=Lax` 쿠키를 쓰고, 변경 요청은 `Origin`을 확인한다. 안드로이드 앱은 Android Keystore의 키로 암호화한 저장소에 토큰을 둔다(`ServerGateway.kt`).
+- 웹 세션은 `HttpOnly`, `Secure`, `SameSite=Lax` 쿠키를 쓰고, 변경 요청은 `Origin`을 확인한다. 안드로이드 앱은 Android Keystore의 키로 암호화한 저장소에 토큰을 둔다(`TokenVault.kt`).
 - 이메일과 IP별로 요청을 제한한다. IP는 원문 대신 HMAC 값으로 저장한다.
 - 모든 슈 조회와 변경은 세션의 `user_id`로 제한한다.
 - CSV 값이 `=`, `+`, `-`, `@`로 시작하면 앞에 작은따옴표를 붙인다. 앞에 공백이나 보이지 않는 문자가 있거나 전각 기호(`＝` 등)로 시작해도 같다. 한글이 Excel에서 깨지지 않게 CSV에는 BOM을 붙인다.
