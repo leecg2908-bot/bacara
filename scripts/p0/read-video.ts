@@ -53,7 +53,8 @@ function readPart(start: number, seconds: number): Promise<Panel[]> {
       const size = width * height * 3
       done(
         Array.from({ length: Math.floor(all.length / size) }, (_, index) => ({
-          at: start + index / FPS,
+          // fps 여과기는 간격의 처음이 아니라 가운데에 보이던 장면을 고른다.
+          at: start + (index + 0.5) / FPS,
           pixels: all.subarray(index * size, (index + 1) * size),
         })),
       )
@@ -65,7 +66,7 @@ const partSeconds = Math.ceil(truth.video.durationSeconds / PARTS)
 const panels = (await Promise.all(Array.from({ length: PARTS }, (_, part) => readPart(part * partSeconds, partSeconds)))).flat()
 
 const templates: DigitTemplates = DIGIT_SAMPLES.flatMap((sample) => {
-  const panel = panels.find((candidate) => candidate.at === sample.at)
+  const panel = panels.find((candidate) => Math.floor(candidate.at * FPS) === sample.at * FPS)
   if (!panel) throw new Error(`${sample.at}초 장면이 없습니다.`)
   return (['total', 'player', 'banker', 'tie'] as const).flatMap((area) => {
     const digits = String(sample[area])
@@ -180,7 +181,7 @@ for (const [name, checks] of [
   })
   delays.sort((a, b) => a - b)
   if (delays.length > 0) {
-    console.log(`  배너가 나온 뒤 기록까지: 가운데값 ${delays[Math.floor(delays.length / 2)]?.toFixed(1)}초, 가장 늦은 경우 ${delays.at(-1)?.toFixed(1)}초`)
+    console.log(`  배너가 나온 뒤 기록까지: 가운데값 ${delays[Math.floor(delays.length / 2)]?.toFixed(2)}초, 가장 늦은 경우 ${delays.at(-1)?.toFixed(2)}초`)
   }
   if (checks.counts && (wrong > 0 || missing > 0)) failed = true
 }
