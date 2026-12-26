@@ -136,7 +136,8 @@ export async function createAndroidApp(bridge: NativeBridge, settings: SettingsS
         if (endScreen === pendingEnd) endScreen = end
         const target = canvas.transferControlToOffscreen()
         send({ type: 'native', preview: target }, [target])
-        if (earlyEnd) end(earlyEnd)
+        // 부르는 쪽은 reader를 받기 전에 온 끝을 이 화면의 것으로 알아보지 못한다.
+        if (earlyEnd) setTimeout(end, 0, earlyEnd)
         return reader
       } catch (error) {
         if (endScreen === pendingEnd) endScreen = null

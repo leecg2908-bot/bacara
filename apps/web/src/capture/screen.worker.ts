@@ -10,6 +10,8 @@ const scope = self as unknown as {
 }
 
 const READ_EVERY_MS = 500
+/** 앱은 장면을 먼저 끊고 그다음에 끝난 이유를 알린다. 알림이 닿으면 이 Worker는 바로 없어진다. */
+const END_NOTICE_MS = 2000
 const canvas = new OffscreenCanvas(1, 1)
 const context = canvas.getContext('2d', { willReadFrequently: true })
 
@@ -55,6 +57,8 @@ async function follow(readable: ReadableStream<VideoFrame>) {
   scope.postMessage({ type: 'ended' })
 }
 
+const rest = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
 /** 안드로이드 앱에 장면을 하나씩 달라고 한다. 앞 장면을 다 읽은 뒤에 달라고 하므로 쌓이지 않는다. */
 async function followApp(preview: OffscreenCanvas) {
   const brush = preview.getContext('2d')
@@ -63,6 +67,7 @@ async function followApp(preview: OffscreenCanvas) {
     const picture = await takeNative(frames.wanted())
     if (picture === 'gone') {
       // 캡처가 끝났다(410). 앱의 끝남 알림이 누락돼도 여기서 폴링을 멈추고 끝났다고 알린다.
+      await rest(END_NOTICE_MS)
       scope.postMessage({ type: 'ended' })
       return
     }
@@ -75,7 +80,7 @@ async function followApp(preview: OffscreenCanvas) {
       // 미리보기가 나중에 붙을 수 있어 새 장면이 없어도 다시 그린다.
       brush.putImageData(new ImageData(shown.pixels, shown.width, shown.height), 0, 0)
     }
-    await new Promise((resolve) => setTimeout(resolve, Math.max(0, READ_EVERY_MS - (performance.now() - startedAt))))
+    await rest(Math.max(0, READ_EVERY_MS - (performance.now() - startedAt)))
   }
 }
 

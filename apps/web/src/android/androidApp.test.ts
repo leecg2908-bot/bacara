@@ -1,7 +1,11 @@
+import { SCREEN_PROFILES } from '@scoreboard/vision'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createCaptureSession } from '../capture/captureSession.ts'
 import type { FromWorker, ToWorker } from '../capture/protocol.ts'
 import { features } from '../features.ts'
-import type { SettingsStore } from '../state/types.ts'
+import type { CalibrationStore, SettingsStore } from '../state/types.ts'
+import { createValue } from '../state/value.ts'
+import { fakeServices } from '../testing/fakeServices.ts'
 import { createAndroidApp, type NativeBridge } from './androidApp.ts'
 
 const initialAccount = features.account
@@ -119,7 +123,22 @@ describe('안드로이드 화면 공유', () => {
     delayed.tell('ended', { reason: 'locked' })
     resolveStart({ id: 9 })
     await opening
-    expect(delayed.events.onEnd).toHaveBeenCalledExactlyOnceWith('locked')
+    await vi.waitFor(() => expect(delayed.events.onEnd).toHaveBeenCalledExactlyOnceWith('locked'))
+  })
+
+  it('시작 응답 전에 끝난 캡처도 세션이 끊긴 이유를 알고, 맞추는 중에 멈춰 있지 않는다', async () => {
+    let resolveStart: (value: { id: number }) => void = () => {}
+    const { app, tell } = await setup({ start: new Promise<{ id: number }>((resolve) => (resolveStart = resolve)) })
+    const { recorder, device } = fakeServices()
+    const profiles = { ...createValue(SCREEN_PROFILES), refresh: async () => {} }
+    const calibrations = createValue([]) as unknown as CalibrationStore
+    const capture = createCaptureSession({ recorder, device, profiles, calibrations, openScreen: app.openScreen, now: () => 0, newId: () => 'r' })
+    const selecting = capture.selectScreen(SCREEN_PROFILES[0]!.id)
+    tell('ended', { reason: 'locked' })
+    resolveStart({ id: 9 })
+    await selecting
+    await vi.waitFor(() => expect(capture.getSnapshot()).toMatchObject({ state: 'lost', lostReason: 'locked' }))
+    capture.dispose()
   })
 
   it('화면을 다시 고르다 취소해도 쓰던 캡처가 끊긴 것을 알린다', async () => {
