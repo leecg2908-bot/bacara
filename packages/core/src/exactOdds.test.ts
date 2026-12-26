@@ -30,34 +30,35 @@ describe('exactOdds', () => {
     expect(noHigh.tie).toBeGreaterThan(0.095156)
   })
 
-  it('몬테카를로와 5σ(0.4%p) 안에서 맞는다', () => {
-    const counts = [100, 30, 32, 20, 32, 32, 25, 32, 32, 18]
-    const exact = exactOdds(counts)
-    let seed = 12345
-    const random = () => {
-      seed = (seed * 1664525 + 1013904223) % 4294967296
-      return seed / 4294967296
-    }
-    const basePool = counts.flatMap((count, value) => new Array<number>(count).fill(value))
-    const trials = 400_000
+  it.each([
+    [[100, 30, 32, 20, 32, 32, 0, 0, 0, 0]],
+    [[100, 0, 0, 0, 0, 32, 25, 32, 32, 18]],
+    [[0, 30, 0, 20, 32, 0, 25, 32, 0, 18]],
+    [[7, 0, 3, 0, 1, 0, 2, 0, 5, 1]],
+  ])('readHand로 한 장씩 나눠 준 열거와 맞는다: %j', (counts) => {
+    const left = [...counts]
+    const dealt: number[] = []
     const tally = { banker: 0, player: 0, tie: 0 }
-    for (let trial = 0; trial < trials; trial += 1) {
-      const pool = basePool.slice()
-      const dealt: number[] = []
-      for (let i = 0; i < 6; i += 1) {
-        const index = Math.floor(random() * pool.length)
-        dealt.push(pool[index]!)
-        pool[index] = pool[pool.length - 1]!
-        pool.pop()
+    const deal = (weight: number, remaining: number): void => {
+      const hand = readHand(dealt)
+      if (hand) {
+        tally[hand.winner] += weight
+        return
       }
-      // 딜 순서대로 앞에서부터 쓰되, 필요한 장수만 읽는다.
-      const length = [4, 5, 6].find((n) => readHand(dealt.slice(0, n)) !== null)!
-      tally[readHand(dealt.slice(0, length))!.winner] += 1
+      for (let value = 0; value < 10; value += 1) {
+        const count = left[value]!
+        if (count === 0) continue
+        left[value] = count - 1
+        dealt.push(value)
+        deal((weight * count) / remaining, remaining - 1)
+        dealt.pop()
+        left[value] = count
+      }
     }
-    for (const key of ['banker', 'player', 'tie'] as const) {
-      expect(Math.abs(tally[key] / trials - exact[key])).toBeLessThan(0.004)
-    }
-  }, 30_000)
+    deal(1, counts.reduce((total, count) => total + count, 0))
+    const exact = exactOdds(counts)
+    for (const key of ['banker', 'player', 'tie'] as const) expect(exact[key]).toBeCloseTo(tally[key], 12)
+  })
 
   it('잘못된 입력은 RangeError다', () => {
     expect(() => exactOdds([1, 2, 3])).toThrow(RangeError)
