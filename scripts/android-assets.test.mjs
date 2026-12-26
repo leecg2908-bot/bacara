@@ -103,15 +103,15 @@ describe('웹 빌드 결과를 앱에 넣기', () => {
   })
 })
 
-describe('apps/web/.env.local에 남은 값', { timeout: 60_000 }, () => {
+describe('apps/web의 .env 파일에 남은 값', { timeout: 60_000 }, () => {
   afterEach(() => vi.unstubAllEnvs())
 
-  /** 진짜 features.ts를 Vite로 빌드한다. .env.local은 저장소가 아니라 임시 폴더에 둔다. */
-  async function buildFeatures(env) {
+  /** 진짜 features.ts를 Vite로 빌드한다. .env 파일은 저장소가 아니라 임시 폴더에 둔다. */
+  async function buildFeatures(env, file = '.env.local') {
     // vitest가 회귀 시험용으로 켜 둔 값은 앱을 만드는 셸에 없다.
     for (const name of ['VITE_ENABLE_CAPTURE', 'VITE_ENABLE_PREDICTION']) vi.stubEnv(name, undefined)
     const { root, write } = makeRepo()
-    write('apps/web/.env.local', env)
+    write(`apps/web/${file}`, env)
     await build({
       configFile: false,
       logLevel: 'silent',
@@ -122,9 +122,12 @@ describe('apps/web/.env.local에 남은 값', { timeout: 60_000 }, () => {
     return root
   }
 
-  it('자동 인식을 켠 채 만든 웹 빌드는 거절한다', async () => {
-    const root = await buildFeatures('VITE_ENABLE_CAPTURE=true\n')
-    expect(() => copyAssets(root)).toThrow('VITE_ENABLE_CAPTURE')
+  it.each([
+    ['.env.local', 'VITE_ENABLE_CAPTURE=true\n'],
+    ['.env.production', 'VITE_ENABLE_CAPTURE="true"\n'],
+  ])('%s이 자동 인식을 켠 웹 빌드는 거절하고, 볼 곳을 알린다', async (file, env) => {
+    const root = await buildFeatures(env, file)
+    expect(() => copyAssets(root)).toThrow('apps/web의 .env 파일에서 VITE_ENABLE_CAPTURE')
   })
 
   it('실험을 켜지 않으면 막지 않는다', async () => {

@@ -115,6 +115,26 @@ class ServerGatewayTest {
     }
 
     @Test
+    fun `서버의 답이 늦어 앱 내장 파일로 넘겼어도 늦게 온 차단 목록은 다음에 물을 때 쓴다`() {
+        val list = """{"disabled":["evolution-speed-mobile"]}"""
+        val server = ServerSocket(0, 5, InetAddress.getLoopbackAddress())
+        val gateway = ServerGateway("https://app.example", MemoryTokens()) { UrlConnectionTransport.execute(it.copy(url = "http://127.0.0.1:${server.localPort}/")) }
+        server.use {
+            val answered = thread(isDaemon = true) {
+                val client = it.accept()
+                Thread.sleep(4_500)
+                // 연결을 바로 닫으면 답이 버려질 수 있어 열어 둔다.
+                runCatching { client.getOutputStream().write("HTTP/1.1 200 OK\r\ncontent-length: ${list.length}\r\n\r\n$list".toByteArray()) }
+            }
+            assertNull(gateway.fetchProfiles())
+            answered.join()
+        }
+        // 서버는 이미 닫혔다. 늦게 온 답을 옮겨 적을 때까지만 기다린다.
+        repeat(50) { if (gateway.fetchProfiles() == null) Thread.sleep(100) }
+        assertEquals(list, gateway.fetchProfiles()?.let { String(it) })
+    }
+
+    @Test
     fun `서버에서 읽은 차단 목록은 나중에 서버를 읽지 못해도 풀리지 않는다`() {
         var isDown = false
         val gateway = ServerGateway("https://app.example", MemoryTokens()) {

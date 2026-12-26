@@ -67,7 +67,7 @@ private val TOKEN_PATTERN = Regex("^[A-Za-z0-9_-]{43}$")
 private val ALLOWED_METHODS = setOf("GET", "POST", "PUT", "DELETE")
 
 /** 웹 화면은 5초에 그만둔다(profileFlags.ts). 그 전에 앱 안의 파일로 답할 시간을 남긴다. */
-private const val PROFILES_WAIT_MS = 4_000
+private const val PROFILES_WAIT_MS = 4_000L
 
 /** HTTPS 순수 출처(`https://host` 또는 `https://host:port`)만 허용한다. */
 fun normalizeServerOrigin(raw: String?): String? {
@@ -111,25 +111,25 @@ class ServerGateway(
     /** 서버의 최신 `/config/profiles.json`을 읽는다. 읽지 못하면 마지막으로 읽은 것을, 그것도 없으면 null을 돌려주어 앱 안의 파일로 이어 간다. */
     fun fetchProfiles(): ByteArray? {
         val base = origin ?: return null
-        val asking = FutureTask {
-            transport.execute(
+        val asking = FutureTask<Unit> {
+            val response = transport.execute(
                 OutboundRequest(
                     method = "GET",
                     url = "$base/config/profiles.json",
                     headers = mapOf("accept" to "application/json", "cache-control" to "no-cache"),
                     body = null,
-                    timeoutMs = PROFILES_WAIT_MS,
+                    timeoutMs = 15_000,
                 ),
             )
+            val text = String(response.body, Charsets.UTF_8).trim()
+            if (response.status == 200 && text.startsWith("{") && text.contains("\"disabled\"")) lastProfiles = response.body
         }
         // 연결의 시간 제한은 연결과 읽기마다 따로 센다. 답을 조금씩 보내는 서버까지 막으려면 전체 시간을 따로 재야 한다.
         thread(isDaemon = true) { asking.run() }
         try {
-            val response = asking.get(PROFILES_WAIT_MS.toLong(), TimeUnit.MILLISECONDS)
-            val text = String(response.body, Charsets.UTF_8).trim()
-            if (response.status == 200 && text.startsWith("{") && text.contains("\"disabled\"")) lastProfiles = response.body
+            asking.get(PROFILES_WAIT_MS, TimeUnit.MILLISECONDS)
         } catch (_: Exception) {
-            // 읽지 못했거나 시간이 다 됐다.
+            // 읽지 못했거나 시간이 다 됐다. 연결은 끊지 않으므로 늦게 온 목록은 다음에 물을 때 쓴다.
         }
         return lastProfiles
     }

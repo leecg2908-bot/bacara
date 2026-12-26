@@ -41,12 +41,12 @@ export function copyAssets(root) {
   const bundles = join(dist, 'assets')
   const scripts = existsSync(bundles) ? readdirSync(bundles).filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(bundles, file), 'utf8')) : []
   if (scripts.some((text) => text.includes('/api/v1/decision'))) {
-    throw new Error('확률 실험이 켜진 웹 빌드는 안드로이드 앱에 넣을 수 없다. 셸과 apps/web/.env.local에서 VITE_ENABLE_PREDICTION을 끄고 다시 빌드한다.')
+    throw new Error('확률 실험이 켜진 웹 빌드는 안드로이드 앱에 넣을 수 없다. 셸과 apps/web의 .env 파일에서 VITE_ENABLE_PREDICTION을 끄고 다시 빌드한다.')
   }
   const switches = scripts.flatMap((text) => [...text.matchAll(CAPTURE_SWITCH)].map(([, value]) => value))
   if (switches.length === 0) throw new Error('웹 빌드에서 자동 인식 스위치를 찾지 못해 꺼졌는지 확인할 수 없다. features.ts나 빌드 결과의 모양이 바뀌었으면 android-assets.mjs를 고친다.')
   if (switches.includes('!0')) {
-    throw new Error('자동 인식이 켜진 웹 빌드는 안드로이드 앱에 넣을 수 없다. 셸과 apps/web/.env.local에서 VITE_ENABLE_CAPTURE를 끄고 다시 빌드한다.')
+    throw new Error('자동 인식이 켜진 웹 빌드는 안드로이드 앱에 넣을 수 없다. 셸과 apps/web의 .env 파일에서 VITE_ENABLE_CAPTURE를 끄고 다시 빌드한다.')
   }
   const page = pageForApp(readFileSync(join(dist, 'index.html'), 'utf8'), readFileSync(join(dist, '_headers'), 'utf8'))
 
