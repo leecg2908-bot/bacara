@@ -1,6 +1,6 @@
 // 동기화가 쓰는 기기 저장소. 서버 응답을 반영하는 규칙이 모두 여기에 있다 (TRD 7장, DB 설계 5~6장).
 // 두 쪽이 판을 다르게 바꿨으면 합치지 않고 기기 슈를 사본으로 옮긴다. 어느 쪽의 판도 버리지 않는다.
-import { decodeSyncShoe } from '@scoreboard/core'
+import { decodeSyncShoe, SYNC_FORMAT } from '@scoreboard/core'
 import type { Shoe } from '@scoreboard/core'
 import { requestResult, transact } from './db.ts'
 import { contentOf, SYNC_KEY } from './shoeStore.ts'
@@ -292,18 +292,22 @@ export function createSyncStore({ db, shoes, newId }: SyncStoreOptions): SyncSto
         if (!record || record.cursor !== expected) return 'cleared'
         let isHeld = false
         let future = record.unsupportedVersion ?? 0
+        let skippedFormat = record.skippedFormat
         for (const value of list) {
           const decoded = decodeSyncShoe(value)
           if (decoded.ok) {
             if (!(await applyOne(writer, decoded.value))) isHeld = true
             continue
           }
-          // 더 새 앱이 올린 슈는 아직 읽지 못한다. 커서는 그대로 전진하되 버전을 적어 둔다. 앱이 그 버전을 알게 되면 처음부터 다시 받는다(syncEngine).
-          const version = typeof value === 'object' && value !== null ? (value as { schemaVersion?: unknown }).schemaVersion : undefined
-          if (decoded.error.code === 'unknown-version' && typeof version === 'number' && version > future) future = version
+          // 더 새 앱이 올린 슈는 아직 읽지 못한다. 커서는 그대로 전진하되 버전과 지금 아는 형식을 적어 둔다. 앱이 읽을 수 있게 되면 처음부터 다시 받는다(syncEngine).
+          const { code, field } = decoded.error
+          if (code === 'unknown-version' && field === 'schemaVersion') future = Math.max(future, (value as { schemaVersion: number }).schemaVersion)
+          if (code === 'unknown-version' || code === 'unknown-key') skippedFormat = SYNC_FORMAT
         }
         if (isHeld) return 'held'
-        if (cursor !== null) await putRecord(writer.tx, { ...record, cursor, ...(future > 0 && { unsupportedVersion: future }) })
+        if (cursor !== null) {
+          await putRecord(writer.tx, { ...record, cursor, ...(future > 0 && { unsupportedVersion: future }), ...(skippedFormat !== undefined && { skippedFormat }) })
+        }
         return 'applied'
       }),
 

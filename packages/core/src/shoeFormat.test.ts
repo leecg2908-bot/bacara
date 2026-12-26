@@ -9,6 +9,7 @@ import {
   parseShoeExport,
   shoesToCsv,
   shoesToJson,
+  SYNC_FORMAT,
   toSyncShoe,
 } from './shoeFormat.ts'
 import type { Round, Shoe } from './types.ts'
@@ -318,6 +319,13 @@ describe('서버로 보내는 형식', () => {
       error: { code: 'unknown-key' },
     })
   })
+})
+
+test('동기화 형식 표시에는 서버로 보내는 모든 키가 들어 있다', () => {
+  const sent = toSyncShoe(shoe({ deletedAt: T0, rounds: [round({ cards: [4, 1, 5, 2] })] }))
+  const used = [sent, sent.rounds, ...sent.rounds.rounds].flatMap((value) => Object.keys(value))
+  const known = (JSON.parse(SYNC_FORMAT) as unknown[]).flat()
+  expect(used.filter((key) => !known.includes(key))).toEqual([])
 })
 
 describe('CSV 내보내기', () => {

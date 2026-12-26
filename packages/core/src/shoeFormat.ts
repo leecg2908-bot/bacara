@@ -92,8 +92,22 @@ const isCount = (value: unknown, max = Number.MAX_SAFE_INTEGER): value is number
 const isTime = (value: unknown): value is number => isCount(value, MAX_TIME)
 
 const isUuid = (value: unknown): value is string => typeof value === 'string' && UUID.test(value)
+
+const LATEST_VERSION = 1
 /** 이 앱이 아직 모르는, 더 새 앱의 형식 버전인지. 백업의 v와 슈의 schemaVersion에 같이 쓴다. */
-export const isFutureVersion = (value: unknown): boolean => typeof value === 'number' && Number.isSafeInteger(value) && value > 1
+export const isFutureVersion = (value: unknown): boolean => typeof value === 'number' && Number.isSafeInteger(value) && value > LATEST_VERSION
+
+const roundKeys = ['id', 'w', 'pp', 'bp', 's', 't']
+const roundOptionalKeys = ['c']
+const roundsKeys = ['v', 'rounds']
+const shoeKeys = ['id', 'title', 'status', 'rounds', 'startedAt', 'updatedAt', 'revision', 'schemaVersion']
+const syncOptionalKeys = ['deletedAt']
+
+/**
+ * 이 앱이 읽을 수 있는 동기화 형식. 검증에 쓰는 키 목록으로 만들어, 키를 더하거나 버전을 올리면 저절로 달라진다.
+ * 동기화는 읽지 못한 슈를 건너뛸 때 이 값을 적어 두고, 값이 달라지면 처음부터 다시 받는다.
+ */
+export const SYNC_FORMAT = JSON.stringify([LATEST_VERSION, shoeKeys, syncOptionalKeys, roundsKeys, roundKeys, roundOptionalKeys])
 
 // 제어 문자(Cc)와 양방향 제어 문자는 제목 표시를 깨뜨리거나 뒤집는다. 이미 내보낸 백업과 호환되게 거절하지 않고 지운다.
 const TITLE_CONTROL = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu
@@ -126,7 +140,7 @@ export function encodeRounds(rounds: readonly Round[]): RoundsJson {
 
 function decodeRound(input: unknown, index: number): FormatResult<Round> {
   if (!isObject(input)) return fail('not-object', undefined, index)
-  const shape = shapeError(input, ['id', 'w', 'pp', 'bp', 's', 't'], ['c'])
+  const shape = shapeError(input, roundKeys, roundOptionalKeys)
   if (shape) return fail(shape, undefined, index)
   const { id, w, pp, bp, c, s, t } = input
   const winner = winners.get(w)
@@ -148,7 +162,7 @@ function decodeRound(input: unknown, index: number): FormatResult<Round> {
 export function decodeRounds(input: unknown): FormatResult<Round[]> {
   if (!isObject(input)) return fail('not-object')
   if (isFutureVersion(input.v)) return fail('unknown-version', 'v')
-  const shape = shapeError(input, ['v', 'rounds'])
+  const shape = shapeError(input, roundsKeys)
   if (shape) return fail(shape)
   if (input.v !== 1) return fail('invalid-value', 'v')
   const list = input.rounds
@@ -198,8 +212,6 @@ export function toSyncShoe(shoe: Shoe): SyncShoe {
   }
 }
 
-const shoeKeys = ['id', 'title', 'status', 'rounds', 'startedAt', 'updatedAt', 'revision', 'schemaVersion']
-
 function decodeShoe(input: unknown, optional: readonly string[]): FormatResult<Shoe> {
   if (!isObject(input)) return fail('not-object')
   if (isFutureVersion(input.schemaVersion)) {
@@ -238,7 +250,7 @@ function decodeShoe(input: unknown, optional: readonly string[]): FormatResult<S
 
 /** 서버가 받은 슈 본문을 검증한다. conflictOf가 있으면 거절한다. 본문 크기 제한은 호출자가 둔다. */
 export function decodeSyncShoe(input: unknown): FormatResult<Shoe> {
-  return decodeShoe(input, ['deletedAt'])
+  return decodeShoe(input, syncOptionalKeys)
 }
 
 /** 한 슈도 여러 슈도 같은 형식이다. 숨긴 슈를 뺄지는 호출자가 정한다. */
@@ -267,7 +279,7 @@ export function decodeShoeExport(input: unknown): FormatResult<Shoe[]> {
   const shoes: Shoe[] = []
   const ids = new Set<string>()
   for (let index = 0; index < input.shoes.length; index++) {
-    const result = decodeShoe(input.shoes[index], ['deletedAt', 'conflictOf'])
+    const result = decodeShoe(input.shoes[index], [...syncOptionalKeys, 'conflictOf'])
     // index는 판이 아니라 슈의 위치다.
     if (!result.ok) return fail(result.error.code, result.error.field, index)
     if (ids.has(result.value.id)) return fail('duplicate-id', 'id', index)

@@ -32,6 +32,8 @@ export interface SyncRecord {
   lastSyncedAt: number | null
   /** 받다가 읽지 못하고 건너뛴 슈의 가장 높은 schemaVersion. 앱이 그 버전을 알게 되면 처음부터 다시 받고 지운다. */
   unsupportedVersion?: number
+  /** 모르는 키나 버전이 든 슈를 건너뛰었을 때 앱이 알던 형식(SYNC_FORMAT). 앱의 형식이 달라지면 처음부터 다시 받고 지운다. */
+  skippedFormat?: string
 }
 
 /** 한 트랜잭션 안에서 슈를 바꾸는 도구. 동기화가 쓴다. */

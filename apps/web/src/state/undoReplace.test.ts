@@ -51,6 +51,11 @@ describe('판을 통째로 바꾼 뒤 되돌리기', () => {
     expect(undoAfter(replaced, { id: 'a', rounds: [roundOf('r1'), roundOf('다른판'), roundOf('r3')] })).not.toHaveBeenCalled()
   })
 
+  it('다른 기기가 교체분에 카드만 더했어도 덮어쓰지 않는다', () => {
+    const replaced = { id: 'a', rounds: [roundOf('r1')] }
+    expect(undoAfter(replaced, { id: 'a', rounds: [{ ...roundOf('r1'), cards: [1, 4, 2, 5] }] })).not.toHaveBeenCalled()
+  })
+
   // 다른 탭과 동시에 바꾸면 이 탭의 기록은 새 번호의 사본으로 이어진다.
   it('충돌로 사본이 됐어도 되돌린다', () => {
     expect(undoAfter(shoe, { ...shoe, id: 'b', conflictOf: 'a' })).toHaveBeenCalledExactlyOnceWith({ type: 'undo' })

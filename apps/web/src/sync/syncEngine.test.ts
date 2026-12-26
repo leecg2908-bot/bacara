@@ -1,5 +1,6 @@
 import { IDBDatabase, IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
+import { parseShoeExport, shoesToJson, SYNC_FORMAT } from '@scoreboard/core'
 import type { Shoe } from '@scoreboard/core'
 import { createFakeChannels, createFakeLocks, createManualTimer } from '../state/testing/fakes.ts'
 import { createRecorder } from '../state/recorder.ts'
@@ -181,6 +182,155 @@ describe('더 새 앱이 올린 슈', () => {
     expect(server.log[0]).toBe('GET ')
     expect(await pc.list()).toEqual(['', 'BP'])
     expect((await pc.store.readRecord())?.unsupportedVersion).toBeUndefined()
+  })
+
+  const wire = { id: 'r1', w: 'B', pp: 0, bp: 0, s: 'm', t: 1 }
+  it.each([
+    ['판에 모르는 키가', { rounds: { v: 1, rounds: [{ ...wire, next: 1 }] } }],
+    ['슈에 모르는 키가', { next: 1 }],
+    ['판 묶음에 모르는 버전이', { rounds: { v: 2, rounds: [wire] } }],
+    ['슈에 모르는 버전이', { schemaVersion: 9 }],
+  ])('%s 있어도 건너뛰고 한 번만 받으며, 아는 형식이 달라지면 처음부터 다시 받아 채운다', async (_, unknown) => {
+    const server = createFakeServer()
+    const readable = { ...shoeOf('', { id: '99999999-0000-4000-8000-000000000001', status: 'closed', updatedAt: 999_999, revision: 1 }), rounds: { v: 1, rounds: [wire] } }
+    server.rows.set(readable.id, { ...readable, ...unknown } as never)
+    const pc = await device(server)
+    await pc.sync.syncNow()
+    expect(await pc.list()).toEqual([])
+    // 그 뒤에 올라온 슈를 받아 커서가 5초 넘게 앞서간다.
+    const later = { ...readable, id: '99999999-0000-4000-8000-000000000002', updatedAt: 1_999_999, rounds: { v: 1, rounds: [] } }
+    server.rows.set(later.id, later as never)
+    await pc.sync.syncNow()
+    server.log.length = 0
+    await pc.sync.syncNow()
+    expect(server.log).toEqual([`GET ${1_999_999 - 5000}`])
+    expect(await pc.store.readRecord()).toMatchObject({ skippedFormat: SYNC_FORMAT })
+
+    // 앱을 업데이트했다. 적힌 형식을 예전 것으로, 서버 슈를 읽히는 형식으로 바꿔 흉내 낸다.
+    await pc.store.writeRecord({ skippedFormat: '예전 앱의 형식' })
+    server.rows.set(readable.id, readable as never)
+    server.log.length = 0
+    await pc.sync.syncNow()
+    expect(server.log[0]).toBe('GET ')
+    expect(await pc.list()).toEqual(['', 'B'])
+    expect((await pc.store.readRecord())?.skippedFormat).toBeUndefined()
+  })
+})
+
+describe('카드가 든 판', () => {
+  const CARDS = [4, 1, 5, 2]
+  const HAND: RoundInput = { winner: 'player', playerPair: false, bankerPair: false, cards: CARDS }
+  /** 판마다 결과와 카드. 예: 'P4152 B' */
+  const hands = (shoe: Pick<Shoe, 'rounds'> | null | undefined) =>
+    (shoe?.rounds ?? []).map((round) => letters({ rounds: [round] }) + (round.cards ?? []).join('')).join(' ')
+  const listed = async ({ shoes }: Awaited<ReturnType<typeof device>>) => (await shoes.list()).map(hands).sort()
+  const board = ({ recorder }: Awaited<ReturnType<typeof device>>) => hands(recorder.getSnapshot().shoe)
+
+  /** 휴대폰에서 카드가 든 판과 없는 판을 적고, 두 기기를 맞춘 뒤 PC에서 그 슈를 연다. */
+  async function shared(first: RoundInput = HAND) {
+    const server = createFakeServer()
+    const [phone, pc] = [await device(server), await device(server)]
+    expect(phone.recorder.record(first)).toBeNull()
+    await phone.record('B')
+    await phone.sync.syncNow()
+    await pc.sync.syncNow()
+    const [shoe] = await pc.shoes.list()
+    await pc.recorder.openShoe(shoe!.id)
+    return { server, phone, pc, id: shoe!.id }
+  }
+  /** 판과 결과는 그대로 두고 첫 판에 카드만 더한다. */
+  const addCards = async ({ recorder }: Awaited<ReturnType<typeof device>>) => {
+    const [first, ...rest] = recorder.getSnapshot().shoe!.rounds
+    expect(recorder.dispatch({ type: 'replaceAll', rounds: [{ ...first!, cards: CARDS }, ...rest] })).toBeNull()
+    await recorder.settled()
+  }
+
+  it('다른 기기에서 이어 적고 돌아와도, 백업 파일로 새 기기에 옮겨도 그대로다', async () => {
+    const { server, phone, pc, id } = await shared()
+    expect(server.rows.get(id)?.rounds.rounds.map((round) => round.c)).toEqual([CARDS, undefined])
+    expect(board(pc)).toBe('P4152 B')
+    await pc.record('T')
+    await pc.sync.syncNow()
+    await phone.sync.syncNow()
+    await phone.recorder.settled()
+    expect(board(phone)).toBe('P4152 B T')
+    expect(await listed(phone)).toEqual(['P4152 B T'])
+
+    const file = parseShoeExport(shoesToJson(await phone.shoes.list()))
+    const restored = await device(createFakeServer(), { login: null })
+    expect(await restored.shoes.importShoes(file.ok ? file.value : [])).toBe(1)
+    expect(await listed(restored)).toEqual(['P4152 B T'])
+  })
+
+  it('판을 서로 다르게 바꿔 갈라진 슈와 사본에 모두 남는다', async () => {
+    const { server, phone, pc } = await shared()
+    await pc.record('T')
+    await pc.sync.syncNow()
+    await phone.record('P')
+    await phone.sync.syncNow()
+    await phone.recorder.settled()
+    expect(await listed(phone)).toEqual(['P4152 B P', 'P4152 B T'])
+    expect(board(phone)).toBe('P4152 B P')
+    await phone.sync.syncNow()
+    await pc.sync.syncNow()
+    expect(await listed(pc)).toEqual(['P4152 B P', 'P4152 B T'])
+    expect(server.visible()).toEqual(['PBP', 'PBT'])
+  })
+
+  it('다른 기기의 판을 받는 순간에 판을 적어 사본으로 옮겨도 남는다', async () => {
+    const { server, phone, pc } = await shared()
+    await pc.record('T')
+    await pc.sync.syncNow()
+    server.interruptWith((method, when) => {
+      if (method !== 'GET' || when !== 'after') return
+      server.interruptWith(null)
+      void Promise.resolve().then(() => phone.type('P'))
+    })
+    await phone.sync.syncNow()
+    await phone.recorder.settled()
+    expect(await phone.list()).toEqual(['PBP*', 'PBT'])
+    expect(await listed(phone)).toEqual(['P4152 B P', 'P4152 B T'])
+  })
+
+  it('다른 계정으로 로그인해 처음부터 올려도 남는다', async () => {
+    const { server, phone, id } = await shared()
+    server.rows.clear()
+    await phone.sync.signIn(accountOf('other@example.com'))
+    await phone.sync.syncNow()
+    expect(server.rows.get(id)?.rounds.rounds.map((round) => round.c)).toEqual([CARDS, undefined])
+    expect(await listed(phone)).toEqual(['P4152 B'])
+  })
+
+  it('카드만 더한 것도 바뀐 것으로 보고, 다른 기기에서 이름만 바꿨으면 둘 다 남긴다', async () => {
+    const { phone, pc, id } = await shared({ ...HAND, cards: undefined })
+    await phone.shoes.rename(id, '3번 테이블')
+    await phone.sync.syncNow()
+    await addCards(pc)
+    await pc.sync.syncNow()
+    expect(await listed(pc)).toEqual(['P4152 B'])
+
+    await phone.sync.syncNow()
+    await phone.recorder.settled()
+    expect(await phone.shoes.list()).toEqual([expect.objectContaining({ id, title: '3번 테이블' })])
+    // 기록판에도 바로 보이고, 이어 적어도 같은 슈에 남는다.
+    expect(board(phone)).toBe('P4152 B')
+    await phone.record('T')
+    expect(await listed(phone)).toEqual(['P4152 B T'])
+  })
+
+  it('보내는 동안 카드만 더해도 다음에 다시 보낸다', async () => {
+    const { server, phone, id } = await shared({ ...HAND, cards: undefined })
+    await phone.record('T')
+    server.interruptWith((method, when) => {
+      if (method !== 'PUT' || when !== 'before') return
+      server.interruptWith(null)
+      void addCards(phone)
+    })
+    await phone.sync.syncNow()
+    await phone.recorder.settled()
+    await phone.sync.syncNow()
+    expect(server.rows.get(id)?.rounds.rounds[0]?.c).toEqual(CARDS)
+    expect(phone.sync.getSnapshot()).toMatchObject({ state: 'idle', pendingCount: 0 })
   })
 })
 

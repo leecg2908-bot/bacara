@@ -98,6 +98,17 @@ describe('기록', () => {
     expect((await shoes.getActive())?.rounds.map((round) => round.cards)).toEqual([[4, 1, 5, 2], undefined])
   })
 
+  it('카드가 든 판은 이어 적어 다시 저장하고 앱을 다시 열어도 그대로다', async () => {
+    const { tab } = await world()
+    const first = await tab()
+    first.recorder.record({ ...P, cards: [4, 1, 5, 2] })
+    await first.recorder.settled()
+    first.recorder.record({ ...B, cards: [1, 3, 2, 4, 6, 5] })
+    await first.recorder.settled()
+    const { recorder } = await tab()
+    expect(recorder.getSnapshot().shoe?.rounds.map((round) => round.cards)).toEqual([[4, 1, 5, 2], [1, 3, 2, 4, 6, 5]])
+  })
+
   it('수정, 끼워 넣기, 되돌리기를 저장한다', async () => {
     const { tab } = await world()
     const { recorder, rounds, stored } = await tab()
