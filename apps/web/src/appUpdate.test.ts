@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { reloadOnMissingChunk, watchForUpdate } from './appUpdate.ts'
+import { canReload, reloadOnMissingChunk, watchForUpdate } from './appUpdate.ts'
+import { fakeServices } from './testing/fakeServices.ts'
 
 function fakeContainer({ controlled = true, waiting = false } = {}) {
   const registration = Object.assign(new EventTarget(), {
@@ -117,7 +118,7 @@ describe('reloadOnMissingChunk', () => {
     const reload = vi.fn()
     let time = 100_000
     const target = view()
-    reloadOnMissingChunk(target, reload, () => time)
+    reloadOnMissingChunk(target, reload, () => true, () => time)
     expect(fire(target).defaultPrevented).toBe(true)
     expect(reload).toHaveBeenCalledTimes(1)
     // 새로고침한 직후의 실패는 서버 문제다. 화면의 오류 안내에 맡긴다.
@@ -138,8 +139,28 @@ describe('reloadOnMissingChunk', () => {
         },
       } as unknown as Storage,
     })
-    reloadOnMissingChunk(denied, reload)
+    reloadOnMissingChunk(denied, reload, () => true)
     expect(fire(denied).defaultPrevented).toBe(false)
     expect(reload).not.toHaveBeenCalled()
+  })
+
+  it('저장하지 못한 판이 있거나 화면을 공유하는 동안에는 새로고침하지 않고, 끝나면 다시 한다', () => {
+    const { services, device, screen } = fakeServices()
+    const reload = vi.fn()
+    const target = view()
+    reloadOnMissingChunk(target, reload, () => canReload(services))
+    for (const saveState of ['saving', 'failed'] as const) {
+      device.set({ ...device.getSnapshot(), saveState })
+      expect(fire(target).defaultPrevented, saveState).toBe(false)
+    }
+    device.set({ ...device.getSnapshot(), saveState: 'saved' })
+    for (const state of ['calibrating', 'syncing', 'tracking', 'hold'] as const) {
+      screen.session.set({ ...screen.session.getSnapshot(), state })
+      expect(fire(target).defaultPrevented, state).toBe(false)
+    }
+    expect(reload).not.toHaveBeenCalled()
+    screen.session.set({ ...screen.session.getSnapshot(), state: 'lost' })
+    expect(fire(target).defaultPrevented).toBe(true)
+    expect(reload).toHaveBeenCalledOnce()
   })
 })

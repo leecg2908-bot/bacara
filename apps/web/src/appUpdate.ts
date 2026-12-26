@@ -1,5 +1,5 @@
 // 서비스 워커 등록과 새 버전 적용. 사용자가 누르기 전에는 새 버전으로 바꾸지 않는다.
-import type { Readable } from './state/types.ts'
+import type { Readable, Services } from './state/types.ts'
 import { createValue } from './state/value.ts'
 
 interface AppUpdate {
@@ -45,13 +45,25 @@ export async function watchForUpdate(container: ServiceWorkerContainer, reload: 
   }
 }
 
+/** 새로고침하면 저장하지 못한 기록을 잃거나 화면 공유가 끊기는 때가 아닌지 */
+export function canReload({ device, capture }: Pick<Services, 'device' | 'capture'>): boolean {
+  const { state } = capture.getSnapshot()
+  return device.getSnapshot().saveState === 'saved' && (state === 'idle' || state === 'lost')
+}
+
 /**
  * 열어 둔 채 배포가 몇 번 지난 탭은 lazy 화면의 파일이 캐시 어디에도 없어 불러오기에 실패한다.
- * 한 번 새로고침해 새 버전으로 연다. 기록은 기기 저장소에 있어 잃지 않는다.
+ * 한 번 새로고침해 새 버전으로 연다. 잃을 것이 있으면 화면의 오류 안내에 맡긴다.
  */
-export function reloadOnMissingChunk(view: EventTarget & { sessionStorage: Storage }, reload: () => void, now: () => number = Date.now): void {
+export function reloadOnMissingChunk(
+  view: EventTarget & { sessionStorage: Storage },
+  reload: () => void,
+  isSafe: () => boolean,
+  now: () => number = Date.now,
+): void {
   const KEY = 'reloaded-for-chunk'
   view.addEventListener('vite:preloadError', (event) => {
+    if (!isSafe()) return
     try {
       const last = Number(view.sessionStorage.getItem(KEY) ?? 0)
       // 새로고침한 직후에 또 실패하면(서버 문제) 무한 새로고침하지 않고 화면의 오류 안내에 맡긴다.
@@ -73,8 +85,8 @@ export const appUpdateReady: Readable<boolean> = ready
 export const applyAppUpdate = () => update?.apply()
 export const cancelAppUpdate = () => update?.cancel()
 
-export function startAppUpdate(): void {
-  reloadOnMissingChunk(window, () => window.location.reload())
+export function startAppUpdate(services: Pick<Services, 'device' | 'capture'>): void {
+  reloadOnMissingChunk(window, () => window.location.reload(), () => canReload(services))
   if (!('serviceWorker' in navigator)) return
   // 등록하지 못해도 온라인에서는 그대로 쓸 수 있다.
   watchForUpdate(navigator.serviceWorker, () => window.location.reload(), ready).then(

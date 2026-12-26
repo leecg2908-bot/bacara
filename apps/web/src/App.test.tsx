@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from './App.tsx'
 import { ServicesContext } from './app/ServicesContext.ts'
 import { features } from './features.ts'
-import { fakeServices } from './testing/fakeServices.ts'
+import { fakeServices, shoeOf } from './testing/fakeServices.ts'
 
 const initialCapture = features.capture
 
@@ -76,6 +76,19 @@ it('화면 파일을 받지 못하면 알리고 새로고침하게 하며, 다�
   expect(reload).toHaveBeenCalledOnce()
   await user.click(screen.getAllByRole('link', { name: '기록판' })[0]!)
   expect(await screen.findByRole('heading', { level: 1, name: '기록판' })).toBeTruthy()
+})
+
+it('저장하지 못한 판이 있는데 화면을 불러오지 못하면, 새로고침하기 전에 저장하도록 알린다', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  vi.doMock('./screens/account/AccountScreen.tsx', () => Promise.reject(new Error('offline')))
+  window.history.replaceState(null, '', '/account')
+  render(
+    <ServicesContext value={fakeServices({ shoes: [shoeOf('BP')], device: { saveState: 'failed' } }).services}>
+      <App />
+    </ServicesContext>,
+  )
+  expect(await screen.findByRole('heading', { level: 1, name: '화면을 불러오지 못했어요' })).toBeTruthy()
+  expect(within(screen.getByRole('alert')).getByRole('button', { name: 'JSON 내보내기' })).toBeTruthy()
 })
 
 it('화면이 그리다 오류를 내면 흰 화면 대신 알림으로 바뀌고, 다른 화면으로 옮기면 복구된다', async () => {

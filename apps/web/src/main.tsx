@@ -36,4 +36,4 @@ createRoot(root).render(
 )
 
 // 개발 서버에서는 저장된 옛 파일이 나오지 않게 쓰지 않는다. 앱은 파일을 모두 가지고 있어 쓰지 않는다.
-if (import.meta.env.PROD && !bridge) startAppUpdate()
+if (import.meta.env.PROD && !bridge) startAppUpdate(services)

@@ -116,7 +116,7 @@ function Loading() {
 function LoadError() {
   const { t } = useI18n()
   return (
-    <AppShell title={t.common.loadError}>
+    <AppShell title={t.common.loadError} records>
       <p>
         <button type="button" className="button button-primary" onClick={() => window.location.reload()}>
           {t.common.reload}
