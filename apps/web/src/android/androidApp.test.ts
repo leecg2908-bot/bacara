@@ -129,7 +129,7 @@ describe('안드로이드 화면 공유', () => {
   it('시작 응답 전에 끝난 캡처도 세션이 끊긴 이유를 알고, 맞추는 중에 멈춰 있지 않는다', async () => {
     let resolveStart: (value: { id: number }) => void = () => {}
     const { app, tell } = await setup({ start: new Promise<{ id: number }>((resolve) => (resolveStart = resolve)) })
-    const { recorder, device } = fakeServices()
+    const { recorder, device } = fakeServices().services
     const profiles = { ...createValue(SCREEN_PROFILES), refresh: async () => {} }
     const calibrations = createValue([]) as unknown as CalibrationStore
     const capture = createCaptureSession({ recorder, device, profiles, calibrations, openScreen: app.openScreen, now: () => 0, newId: () => 'r' })
