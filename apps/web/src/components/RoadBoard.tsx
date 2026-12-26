@@ -4,6 +4,7 @@ import type { DerivedRoadName, RoadColor, Roads, Round } from '@scoreboard/core'
 import { useSettings } from '../app/ServicesContext.ts'
 import { useI18n } from '../i18n/useI18n.ts'
 import type { I18n } from '../i18n/useI18n.ts'
+import { keepFocus } from '../layout/keepFocus.ts'
 import { BeadShape, BigRoadShape, DerivedShape, PairDots } from './marks.tsx'
 import './roadBoard.css'
 
@@ -46,7 +47,14 @@ export const RoadBoard = memo(function RoadBoard({ kind, roads, rounds, preview,
       <header className="road-header">
         <Heading id={titleId}>{t.common.road[kind]}</Heading>
         {!following && (
-          <button type="button" className="road-latest" onClick={goToLatest}>
+          <button
+            type="button"
+            className="road-latest"
+            onClick={() => {
+              goToLatest()
+              requestAnimationFrame(keepFocus)
+            }}
+          >
             <span>{t.common.road_board.latest}</span>
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M3 3.5L7.5 8L3 12.5M8.5 3.5L13 8L8.5 12.5" />

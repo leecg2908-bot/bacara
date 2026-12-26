@@ -16,10 +16,13 @@ export function ActionBar() {
   const { state } = useCapture()
   const floating = useFloating()
   const toast = useToast()
-  const [confirming, setConfirming] = useState(false)
+  /** 닫을지 묻고 있는 슈 */
+  const [askedId, setAskedId] = useState<string | null>(null)
+  // 묻는 사이에 슈가 바뀌거나(자동으로 시작한 새 슈, 다른 탭) 비면 잊는다. 남겨 두면 보지 않은 슈를 닫거나 다음 판을 넣을 때 저절로 열린다.
+  if (askedId && (askedId !== shoe?.id || shoe.rounds.length === 0)) setAskedId(null)
 
   const start = async () => {
-    setConfirming(false)
+    setAskedId(null)
     const previousId = shoe?.id
     const { undo } = await recorder.startNewShoe()
     // 저장하지 못하면 슈가 바뀌지 않는다. 이유는 저장 실패 알림이 말한다.
@@ -27,7 +30,7 @@ export function ActionBar() {
     toast.show({ message: t.board.newShoe.started, onUndo: () => void undo(), kind: 'new-shoe' })
   }
   const open = () => {
-    if (shoe?.rounds.length) setConfirming(true)
+    if (shoe?.rounds.length) setAskedId(shoe.id)
     else toast.show({ message: t.board.newShoe.alreadyEmpty })
   }
   return (
@@ -52,7 +55,7 @@ export function ActionBar() {
         {t.board.newShoe.open}
       </button>
       {features.capture && !canCapture && <p className="muted">{t.auto.unsupported}</p>}
-      {confirming && shoe && <NewShoeDialog shoe={shoe} onConfirm={() => void start()} onClose={() => setConfirming(false)} />}
+      {askedId && shoe && <NewShoeDialog shoe={shoe} onConfirm={() => void start()} onClose={() => setAskedId(null)} />}
     </div>
   )
 }

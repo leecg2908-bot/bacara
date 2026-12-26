@@ -358,6 +358,34 @@ describe('M-03 새 슈', () => {
     expect(screen.getByText('지금 슈가 비어 있어서 그대로 써요')).toBeTruthy()
   })
 
+  it('묻는 사이에 슈가 자동으로 바뀌면 닫고, 다음 판을 넣어도 저절로 다시 열리지 않는다', async () => {
+    const { text, user, services } = open({ shoes: [shoeOf('BPT')] })
+    await user.click(button('새 슈'))
+    await act(async () => void (await services.recorder.startNewShoe()))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await user.click(button('뱅커'))
+    expect(text()).toBe('B')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('묻는 사이에 슈가 지워지거나 비면 닫고, 다음 판을 넣어도 저절로 다시 열리지 않는다', async () => {
+    const deleted = open({ shoes: [shoeOf('BPT')] })
+    await deleted.user.click(button('새 슈'))
+    await act(() => deleted.services.clearDevice())
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await deleted.user.click(button('뱅커'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    cleanup()
+    const undone = open()
+    await undone.user.click(button('뱅커'))
+    await undone.user.click(button('새 슈'))
+    // 대화상자가 열려 있어도 떠 있는 창에서는 되돌릴 수 있다.
+    act(() => void undone.services.recorder.dispatch({ type: 'undo' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await undone.user.click(button('플레이어'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('저장하지 못해 새 슈를 시작하지 못하면 시작했다고 하지 않는다', async () => {
     const { user, services } = open({ shoes: [shoeOf('BPT')] })
     services.recorder.startNewShoe = async () => ({ undo: async () => {} })

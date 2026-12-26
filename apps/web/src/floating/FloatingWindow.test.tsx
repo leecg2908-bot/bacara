@@ -183,10 +183,25 @@ describe('입력', () => {
   })
 
   it('되돌릴 것이 없으면 되돌리기를 막는다', async () => {
-    const { user } = show()
-    expect(button('되돌리기').disabled).toBe(true)
+    const { user, recorded } = show()
+    const isOff = () => button('되돌리기').getAttribute('aria-disabled') === 'true'
+    expect(isOff()).toBe(true)
+    await user.click(button('되돌리기'))
+    expect(recorded()).toBe('')
+    expect(screen.queryByText(/되돌렸어요/)).toBeNull()
     await user.click(button('뱅커'))
+    expect(isOff()).toBe(false)
+  })
+
+  it('키보드로 마지막 판을 되돌려도 초점이 되돌리기에 남는다', async () => {
+    const { user, recorded } = show()
+    await user.click(button('뱅커'))
+    act(() => button('되돌리기').focus())
+    await user.keyboard('{Enter}')
+    expect(recorded()).toBe('')
+    // disabled가 되면 브라우저가 초점을 거둔다.
     expect(button('되돌리기').disabled).toBe(false)
+    expect(document.activeElement).toBe(button('되돌리기'))
   })
 
   it('진동 설정을 따른다', async () => {

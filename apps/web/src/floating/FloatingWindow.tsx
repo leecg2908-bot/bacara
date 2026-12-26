@@ -129,8 +129,9 @@ function FloatInput({ view }: { view: Window | undefined }) {
   const record = (winner: Winner) => void input.record({ winner, bankerPair: false, playerPair: false })
   useShortcuts(disabled ? undefined : view, record, undo)
 
+  // 마지막 판을 되돌리면 버튼이 꺼지는데, disabled는 그때 초점을 잃으므로 aria-disabled를 쓴다.
   const undoButton = (
-    <button type="button" className="button float-undo" aria-label={t.common.undo} disabled={disabled || !canUndo} onClick={undo}>
+    <button type="button" className="button float-undo" aria-label={t.common.undo} disabled={disabled} aria-disabled={!canUndo} onClick={() => canUndo && undo()}>
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4" />
       </svg>

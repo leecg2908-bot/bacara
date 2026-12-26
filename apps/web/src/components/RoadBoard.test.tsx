@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { buildAskRoad, buildRoads } from '@scoreboard/core'
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -132,6 +132,19 @@ describe('최신 열로 이동', () => {
     expect(scroller.scrollLeft).toBe((21 + 2) * 20 - 100)
     fireEvent.scroll(scroller)
     expect(screen.queryByRole('button', { name: '최신으로' })).toBeNull()
+  })
+
+  it('누른 버튼이 사라지면 초점을 본문에 둔다', async () => {
+    const { container } = render(
+      <main id="content" tabIndex={-1}>
+        {board(alternating(20))}
+      </main>,
+    )
+    fireEvent.scroll(sized(container))
+    act(() => screen.getByRole('button', { name: '최신으로' }).focus())
+    await userEvent.keyboard('{Enter}')
+    expect(screen.queryByRole('button', { name: '최신으로' })).toBeNull()
+    await waitFor(() => expect(document.activeElement?.id).toBe('content'))
   })
 })
 
