@@ -4,10 +4,11 @@ export const prediction = defineMessages({
   ko: {
     title: '다음 판 확률 계산 (실험)',
     notice: '계산된 값일 뿐입니다. 바카라의 각 판은 독립 시행이므로 승부를 예측하지 못하며, 베팅을 권하지 않습니다.',
-    range: '남은 카드 구성이 바뀌어도 값은 기본 확률에서 ±1%p 안팎으로만 움직여요',
+    range: '값은 대개 기본 확률에서 ±1%p 안에 머물지만, 남은 카드가 1덱(52장)보다 적은 슈 막바지에는 더 크게 움직일 수 있어요',
     basis: {
       exact: '카드 {cards}장({rounds}판)을 뺀 남은 {remaining}장으로 정확히 계산했어요',
       theoretical: '기록된 카드가 없어 8덱 이론 확률을 보여 줘요',
+      tooFewLeft: '기록한 카드를 빼면 {remaining}장만 남아 다음 판을 계산할 수 없어요. 8덱 이론 확률을 보여 줘요',
     },
     recording: {
       pick: '녹화 파일로 한 슈 읽기',
@@ -53,10 +54,11 @@ export const prediction = defineMessages({
   en: {
     title: 'Next-round probability calculation (experimental)',
     notice: 'These are calculated values only. Each baccarat round is independent, so this cannot predict outcomes. This is not betting advice.',
-    range: 'However the remaining cards change, the values stay within about ±1 percentage point of the base probabilities',
+    range: 'The values usually stay within ±1 percentage point of the base probabilities, but near the end of a shoe, with less than one deck (52 cards) left, they can move further',
     basis: {
       exact: 'Calculated exactly from the {remaining} cards left after removing {cards} recorded cards (rounds with cards: {rounds})',
       theoretical: 'No cards recorded, so this shows the 8-deck theoretical probabilities',
+      tooFewLeft: 'Too few cards are left after removing the recorded ones to calculate the next round (cards left: {remaining}), so this shows the 8-deck theoretical probabilities',
     },
     recording: {
       pick: 'Read a shoe from a recording',
@@ -102,10 +104,11 @@ export const prediction = defineMessages({
   'zh-Hans': {
     title: '下一局概率计算（实验）',
     notice: '这仅是计算值。百家乐每局相互独立，因此无法预测结果。不构成投注建议。',
-    range: '无论剩余牌组如何变化，数值只会在基础概率上下约 ±1 个百分点内浮动',
+    range: '数值通常在基础概率上下 1 个百分点以内，但到牌靴末段、剩余牌不足一副（52 张）时，波动可能更大',
     basis: {
       exact: '已扣除{cards}张牌（{rounds}局），按剩余{remaining}张精确计算',
       theoretical: '没有记录的牌，显示 8 副牌的理论概率',
+      tooFewLeft: '扣除已记录的牌后只剩{remaining}张，无法计算下一局，显示 8 副牌的理论概率',
     },
     recording: {
       pick: '从录屏读取一靴',

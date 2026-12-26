@@ -1,6 +1,7 @@
 // 다음 판의 뱅커/플레이어/타이 확률 (설계 docs/planning/09-prediction-design.md).
 // 기록된 카드로 슈의 남은 구성을 추적하고 드로잉 룰 전수 열거로 정확한 조건부 확률을 계산한다.
-// 승부 예측이 아니다. 기본값에서 ±1%p 안쪽으로만 움직이며 베팅을 권하지 않는다.
+// 승부 예측이 아니며 베팅을 권하지 않는다. 값은 대개 기본값에서 ±1%p 안에 머물지만,
+// 남은 카드가 1덱(52장)보다 적은 슈 막바지에는 더 크게 움직일 수 있다(측정은 설계 문서 0장).
 import { exactOdds, type Probability } from './exactOdds.ts'
 import { createShoeState, isValidObservation, observeCards, totalCards } from './shoeState.ts'
 import type { Round, Winner } from './types.ts'
@@ -18,8 +19,8 @@ const OUTCOMES = ['banker', 'player', 'tie'] as const satisfies readonly Winner[
 
 export interface Prediction {
   probabilities: Probability
-  /** exact: 관측 카드로 계산. theoretical: 관측 카드가 없어 이론값 */
-  basis: 'exact' | 'theoretical'
+  /** exact: 관측 카드로 계산. theoretical: 관측 카드가 없어 이론값. tooFewLeft: 남은 카드가 6장보다 적어 이론값 */
+  basis: 'exact' | 'theoretical' | 'tooFewLeft'
   /** 카드가 기록되어 계산에 쓴 판 수 */
   observedRounds: number
   observedCards: number
@@ -43,7 +44,8 @@ export function predictNextProbabilities(rounds: readonly Pick<Round, 'cards'>[]
   }
   const remainingCards = totalCards(state)
   if (observedCards === 0 || remainingCards < 6) {
-    return { probabilities: { ...THEORETICAL_PROBABILITY }, basis: 'theoretical', observedRounds, observedCards, remainingCards }
+    const basis = observedCards === 0 ? 'theoretical' : 'tooFewLeft'
+    return { probabilities: { ...THEORETICAL_PROBABILITY }, basis, observedRounds, observedCards, remainingCards }
   }
   return { probabilities: exactOdds(state.counts), basis: 'exact', observedRounds, observedCards, remainingCards }
 }

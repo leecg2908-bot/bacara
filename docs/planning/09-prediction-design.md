@@ -11,9 +11,23 @@
 
 - Decision 2(`gemini-decision-2`, Vertex AI Decisions API 전용)는 판 영상 클립에서 딜링된 카드를 `choice`/`noul` 질문으로 읽는다. "다음 승자"를 모델에게 직접 묻지 않는다. 보정된 모델은 기본 확률만 되풀이하므로 정보가 없다.
 - 읽은 카드를 슈의 남은 구성에서 빼고, 바카라 드로잉 룰 전수 열거로 다음 판 P(B)/P(P)/P(T)를 정확히 계산한다.
-- 이 값은 8덱 기본값(B 45.86%, P 44.62%, T 9.52%)에서 ±1%p 안팎으로만 움직인다. 정확한 조건부 확률 계산기이며 승부 예측기가 아니다. 150슈·12,558판 시뮬레이션에서 정확 엔진의 Brier score는 0.5796으로 이론값 고정(0.5803)과 거의 같고, 기존 전이 빈도 방식(0.5830)보다 낫다.
-- 화면에 고지(`prediction.notice`)와 ±1%p 안내를 항상 보여 주고, 베팅을 권하지 않는다.
+- 이 값은 대개 8덱 기본값(B 45.86%, P 44.62%, T 9.52%)에서 ±1%p 안에 머물지만, 남은 카드가 1덱(52장)보다 적은 슈 막바지에는 더 크게 움직일 수 있다(아래 표). 정확한 조건부 확률 계산기이며 승부 예측기가 아니다. 150슈·12,558판 시뮬레이션에서 정확 엔진의 Brier score는 0.5796으로 이론값 고정(0.5803)과 거의 같고, 기존 전이 빈도 방식(0.5830)보다 낫다.
+- 화면에 고지(`prediction.notice`)와 변동 폭 안내(`prediction.range`)를 항상 보여 주고, 베팅을 권하지 않는다.
 - 실험 플래그(`features.prediction`, `VITE_ENABLE_PREDICTION=true`) 뒤에 두어 기본 빌드의 "예측하지 않는다"는 약속을 지킨다.
+
+변동 폭 측정(2026-12-26): 드로우 룰대로 끝까지 나눈 모의 8덱 240슈(시드 고정)에서 모든 판의 카드를 뺐을 때, B/P/T 가운데 기본값에서 가장 많이 벗어난 값의 크기다.
+
+| 계산에 쓴 남은 카드 | 계산한 판 | 중앙값 | 99%가 이 안 | 최대 | 1%p를 넘은 판 |
+|---|---|---|---|---|---|
+| 104장 이상 | 15,099 | 0.08%p | 0.43%p | 0.75%p | 0% |
+| 52~103장 | 2,546 | 0.25%p | 0.79%p | 0.91%p | 0% |
+| 26~51장 | 1,241 | 0.38%p | 1.35%p | 2.06%p | 4.8% |
+| 14~25장 | 590 | 0.68%p | 2.56%p | 6.17%p | 28.1% |
+| 6~13장 | 377 | 1.39%p | 16.44%p | 27.15%p | 64.2% |
+
+- 1덱이 경계선은 아니다. 남은 카드를 정확히 52장으로 두고 무작위 구성 7,000개를 재면 1.5%가 1%p를 넘고 최대는 2.09%p였다. 그래서 화면에서도 "대개"라고 적는다.
+- 남은 카드는 기록한 카드만 뺀 수다. 카드를 기록하지 않은 판이 있으면 실제 슈보다 많게 잡히고 변동 폭은 그만큼 작다.
+- 크게 움직여도 다음 결과를 알 수 있다는 뜻이 아니다. 남은 구성에서 나온 확률일 뿐이다.
 
 ## 1. core (`packages/core/src`, 순수 함수)
 
@@ -22,7 +36,7 @@
 | `handCards.ts` | 카드 값 검증, `bankerDrawsThird`, `readHand(cards)`: 4~6장 배열을 드로우 룰로 읽어 승자를 계산. 룰에 어긋나면 null(인식 오류 검출) |
 | `exactOdds.ts` | `exactOdds(counts)`: 남은 카드 수 10칸 → 정확한 B/P/T. 풀 8덱은 45.8597/44.6247/9.5156을 재현 |
 | `shoeState.ts` | 슈 구성 추적(`createShoeState`, `observeCards`, `isValidObservation`) |
-| `predict.ts` | `predictNextProbabilities(rounds)` → `{ probabilities, basis: 'exact' \| 'theoretical', observedRounds, observedCards, remainingCards }`. 카드가 달린 판만 차감한다. 카드 없는 판은 교환가능성 때문에 건너뛰어도 수학적으로 정확하다 |
+| `predict.ts` | `predictNextProbabilities(rounds)` → `{ probabilities, basis: 'exact' \| 'theoretical' \| 'tooFewLeft', observedRounds, observedCards, remainingCards }`. `theoretical`은 기록된 카드가 없을 때, `tooFewLeft`는 남은 카드가 6장보다 적어 한 판을 나눌 수 없을 때이며 둘 다 이론값이다. 카드가 달린 판만 차감한다. 카드 없는 판은 교환가능성 때문에 건너뛰어도 수학적으로 정확하다 |
 | `decisionProtocol.ts` | 모델 ID, 엔드포인트, 질문 12개(`buildHandQuestions`, id → `{type, instructions, criteria}` 객체), 응답 파서(`parseHandAnswers`), 게이트(`gateRecognition`) |
 
 `Round.cards?: number[]`: 딜 순서(플레이어1, 뱅커1, 플레이어2, 뱅커2[, 플레이어3][, 뱅커3])의 카드 값 0~9. 0은 10/J/Q/K. 저장 형식(`rounds_json`)에서는 `c`다.
@@ -58,7 +72,7 @@
 | core | `handCards`/`exactOdds`/`shoeState`/`predict`/`decisionProtocol` 테스트: 오라클 재현, 합 1, 편향 구성 반응, 완전 열거 대조, 가드, 파서·게이트 분기 |
 | 저장 | `shoeFormat.test.ts`: `c` 라운드트립, 잘못된 `c` 거절, 카드 포함 200판이 65,536자 이내 |
 | 서버 | `tests/functions/api/v1/decision.test.ts`: 토큰 교환·캐시, 요청 형식, 401/400/429/502/503 |
-| 웹 | `PredictionPanel.test.tsx`: 이론/정확 표시, accept·ask·reject 흐름, 룰 위반 응답 거부, 파일 형식·크기 제한 |
+| 웹 | `PredictionPanel.test.tsx`: 이론/정확/카드 부족 표시, accept·ask·reject 흐름, 룰 위반 응답 거부, 파일 형식·크기 제한 |
 | 전체 | `npm run check` |
 
 ## 5. 실호출 예비 측정 (2026-12-26, 12판)

@@ -141,7 +141,9 @@ export function PredictionPanel({ rounds }: { rounds: readonly Round[] }) {
       <p className="muted">
         {prediction.basis === 'exact'
           ? format(t.prediction.basis.exact, { cards: prediction.observedCards, rounds: prediction.observedRounds, remaining: prediction.remainingCards })
-          : t.prediction.basis.theoretical}
+          : prediction.basis === 'tooFewLeft'
+            ? format(t.prediction.basis.tooFewLeft, { remaining: prediction.remainingCards })
+            : t.prediction.basis.theoretical}
       </p>
       <p className="muted">{t.prediction.range}</p>
       {account.status === 'signed-in' ? (

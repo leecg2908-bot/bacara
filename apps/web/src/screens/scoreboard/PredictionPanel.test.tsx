@@ -42,7 +42,8 @@ describe('PredictionPanel', () => {
     expect(panel.textContent).toContain('45.9%')
     expect(panel.textContent).toContain('기록된 카드가 없어 8덱 이론 확률')
     expect(panel.textContent).toContain('베팅을 권하지 않습니다')
-    expect(panel.textContent).toContain('±1%p')
+    expect(panel.textContent).toContain('대개 기본 확률에서 ±1%p 안에 머물지만')
+    expect(panel.textContent).toContain('슈 막바지에는 더 크게 움직일 수 있어요')
   })
 
   it('기록이 없어도 이론 확률을 보여 준다', () => {
@@ -63,6 +64,18 @@ describe('PredictionPanel', () => {
     const panel = screen.getByRole('region')
     expect(panel.textContent).toContain('카드 4장(1판)을 뺀 남은 412장')
     expect(panel.textContent).toContain(`${(expected.tie * 100).toFixed(1)}%`)
+  })
+
+  it('남은 카드가 모자라 이론값으로 돌아가면 기록이 없다고 하지 않고 까닭을 알린다', () => {
+    const base = shoeOf('B').rounds[0]!
+    const deck = createShoeState().counts.flatMap((count, value) => new Array<number>(count).fill(value))
+    const rounds = Array.from({ length: 103 }, (_, index) => ({ ...base, cards: deck.slice(index * 4, index * 4 + 4) }))
+    const { rerender } = open('')
+    rerender(rounds)
+    const panel = screen.getByRole('region')
+    expect(panel.textContent).toContain('45.9%')
+    expect(panel.textContent).not.toContain('기록된 카드가 없어')
+    expect(panel.textContent).toContain('기록한 카드를 빼면 4장만 남아 다음 판을 계산할 수 없어요. 8덱 이론 확률을 보여 줘요')
   })
 
   it('로그인하지 않으면 영상 읽기 대신 로그인 안내를 보여 준다', () => {
