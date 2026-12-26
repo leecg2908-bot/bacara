@@ -57,6 +57,7 @@ npm run dev
 | `workers/maintenance` | 기한이 지난 서버 데이터를 한 시간마다 지우는 예약 Worker. 사이트와 따로 배포한다 |
 | `fixtures` | 인식 정답 데이터 |
 | `tests` | 브라우저, 서버, 연결점 시험 |
+| `scripts/harness` | 여러 에이전트가 한 워크트리에서 나눠 일하게 하는 작업판과 훅 ([사용법](scripts/harness/README.md)) |
 
 ## 문서
 

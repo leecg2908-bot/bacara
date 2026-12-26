@@ -4,7 +4,7 @@ import reactHooks from 'eslint-plugin-react-hooks'
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
-  { ignores: ['**/dist', '**/coverage', '**/.wrangler', '**/worktrees', 'worktree', 'playwright-report', 'test-results', 'apps/android/**/build', 'apps/android/app/src/main/assets'] },
+  { ignores: ['**/dist', '**/coverage', '**/.wrangler', '.harness', '**/worktrees', 'worktree', 'playwright-report', 'test-results', 'apps/android/**/build', 'apps/android/app/src/main/assets'] },
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
