@@ -1,62 +1,36 @@
 // 판별 확률과 채점, 일반 구슬판 판독. 화면(DOM)을 쓰지 않는다.
+import { createShoeState, exactOdds, isValidObservation, observeCards, readHand, totalCards } from '@scoreboard/core'
+
 export const labels = {B:"뱅커", P:"플레이어", T:"타이"};
 export const outcomes = Object.keys(labels);
-export const fresh = () => [128,...Array(9).fill(32)];
-function nextDraw(cards) {
-  const [p1,b1,p2,b2,x] = cards;
-  const p=(p1+p2)%10, b=(b1+b2)%10;
-  if (p>=8 || b>=8) return "";
-  if (p>=6) return b<=5 && cards.length===4 ? "B" : "";
-  if (cards.length===4) return "P";
-  const draws=[true,true,true,x!==8,x>=2&&x<=7,x>=4&&x<=7,x===6||x===7,false];
-  return cards.length===5 && draws[b] ? "B" : "";
-}
-function result(cards) {
-  let [p,b,p2,b2]=cards;
-  p=(p+p2)%10; b=(b+b2)%10;
-  const playerDraws=p<=5;
-  if (playerDraws) p=(p+(cards[4]??0))%10;
-  b=(b+(cards[playerDraws ? 5 : 4]??0))%10;
-  return p===b ? "T" : p>b ? "P" : "B";
-}
+const code = {banker:"B", player:"P", tie:"T"};
+const digits = cards => Array.from(cards,Number);
+export const fresh = () => [...createShoeState().counts];
 export function checkedHand(values) {
   if(!/^[0-9]{4,6}$/.test(values)) throw Error("카드 점수는 숫자 4~6개로 적으세요.");
-  const hand=[];
-  for (const v of values) {
-    if(hand.length>=4 && !nextDraw(hand)) throw Error("규칙상 추가 카드가 없는 판입니다.");
-    hand.push(Number(v));
-  }
-  if(nextDraw(hand)) throw Error("추가 카드가 필요합니다.");
-  return result(hand);
+  const cards=digits(values), hand=readHand(cards);
+  if(hand) return code[hand.winner];
+  const over=[4,5].some(n=>n<cards.length && readHand(cards.slice(0,n)));
+  throw Error(over?"규칙상 추가 카드가 없는 판입니다.":"추가 카드가 필요합니다.");
 }
 export function enumerate(remaining) {
-  const deck=remaining.slice(), total=deck.reduce((a,b)=>a+b,0);
-  if(total<6) return null;
-  const hand=[], counts={B:0,P:0,T:0};
-  function deal(weight,n) {
-    if(hand.length>=4 && !nextDraw(hand)) {
-      // Extend short deals to equally weighted six-card sequences.
-      counts[result(hand)]+=weight*(hand.length===4?n*(n-1):hand.length===5?n:1);
-      return;
-    }
-    for(let i=0;i<=9;i++) if(deck[i]){
-      const copies=deck[i]--;
-      hand.push(i); deal(weight*copies,n-1); hand.pop(); deck[i]++;
-    }
-  }
-  deal(1,total);
-  const all=counts.B+counts.P+counts.T;
-  return outcomes.map(k=>counts[k]/all);
+  if(remaining.reduce((a,b)=>a+b,0)<6) return null;
+  const {banker,player,tie}=exactOdds(remaining);
+  return [banker,player,tie];
 }
 export const base=enumerate(fresh());
 export function checkedRounds(raw) {
   if(!Array.isArray(raw)||raw.length>104) throw Error("한 슈에 최대 104판까지 기록할 수 있습니다.");
-  const deck=fresh(); let used=0;
+  let deck=createShoeState(), used=0;
   return raw.map((r,i)=>{
     if(!r || !outcomes.includes(r.outcome) || typeof r.cards!=="string" ||
       !(r.time===null || (Number.isFinite(r.time)&&r.time>=0))) throw Error((i+1)+"판 형식을 확인하세요.");
-    if(r.cards && checkedHand(r.cards)!==r.outcome) throw Error((i+1)+"판의 결과와 카드가 다릅니다.");
-    for(const value of r.cards) if(--deck[value]<0) throw Error("8덱의 카드 수를 초과했습니다.");
+    if(r.cards){
+      if(checkedHand(r.cards)!==r.outcome) throw Error((i+1)+"판의 결과와 카드가 다릅니다.");
+      const cards=digits(r.cards);
+      if(!isValidObservation(deck,cards)) throw Error("8덱의 카드 수를 초과했습니다.");
+      deck=observeCards(deck,cards);
+    }
     used+=r.cards.length||4;
     if(used>416) throw Error("한 슈의 카드 수를 초과했습니다.");
     const clean={outcome:r.outcome,cards:r.cards,time:r.time};
@@ -70,20 +44,20 @@ export function checkedRounds(raw) {
 export function newRound(outcome,time=null) {return {outcome,time,cards:""}}
 export function timeline(rounds,previous=[]) {
   const transitions={B:[0,0,0],P:[0,0,0],T:[0,0,0]};
-  const deck=fresh(), rows=[];
-  let last=null, complete=true, signature="";
+  const rows=[];
+  let deck=createShoeState(), last=null, complete=true, signature="";
   for(let i=0;i<=rounds.length;i++){
     const observed=last?transitions[last]:[0,0,0];
     const n=observed.reduce((a,b)=>a+b,0);
     const trend=base.map((p,k)=>(p*30+observed[k])/(30+n));
-    const shoe=!complete?null:!i?base:previous[i]?.signature===signature?previous[i].shoe:enumerate(deck);
-    rows.push({prior:base,trend,shoe,n,signature,remaining:deck.reduce((a,b)=>a+b,0)});
+    const shoe=!complete?null:!i?base:previous[i]?.signature===signature?previous[i].shoe:enumerate(deck.counts);
+    rows.push({prior:base,trend,shoe,n,signature,remaining:totalCards(deck)});
     if(i===rounds.length) break;
     const {outcome,cards}=rounds[i];
     if(last) transitions[last][outcomes.indexOf(outcome)]++;
     last=outcome;
-    if(!cards) complete=false;
-    for(const value of cards) deck[value]--;
+    if(cards) deck=observeCards(deck,digits(cards));
+    else complete=false;
     signature+="/"+cards;
   }
   return rows;
