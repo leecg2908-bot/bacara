@@ -16,9 +16,9 @@ export function TiePicker({ plan, ties, onChange }: TiePickerProps) {
   const words = t.capture.ties
   const id = useId()
   const left = plan.total - ties.reduce((sum, count) => sum + count, 0)
-  // 첫 칸에는 타이 표시가 있으므로 첫 결과의 앞이나 뒤에 적어도 한 번은 놓아야 한다.
+  // 첫 칸에 타이가 표시돼 있으면 첫 결과의 앞이나 뒤에 적어도 한 번은 놓아야 한다. 초록 기운만 있으면 비워도 된다.
   const isFirst = (index: number) => (plan.spots[index]?.after ?? 2) < 2
-  const needsFirst = plan.spots.some((_, index) => isFirst(index)) && !ties.some((count, index) => isFirst(index) && count > 0)
+  const needsFirst = plan.spots.some((spot, index) => isFirst(index) && !spot.isFaint) && !ties.some((count, index) => isFirst(index) && count > 0)
 
   return (
     <fieldset className="ties">
