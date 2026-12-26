@@ -1,8 +1,10 @@
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Database } from '../../../../functions/api/v1/_lib/db.ts'
 import { resetAccessTokenCache } from '../../../../functions/api/v1/_lib/gcpAuth.ts'
 import { onRequest as decision } from '../../../../functions/api/v1/decision.ts'
-import { call, migrate, openDatabase, reset, SECRET, useUp, type TestEnv } from './_lib/helpers.ts'
+import { call, migrate, openDatabase, ORIGIN, reset, SECRET, useUp, type TestEnv } from './_lib/helpers.ts'
 import { signIn } from './_lib/signIn.ts'
 
 let db: Database
@@ -101,10 +103,64 @@ describe('/api/v1/decision', () => {
     expect(signature!.length).toBeGreaterThan(300)
 
     expect((decisionCall?.[1]?.headers as Record<string, string>).authorization).toBe('Bearer tok-1')
-    const sent = JSON.parse(String(decisionCall?.[1]?.body)) as { model: string; input: unknown[]; questions: Record<string, unknown> }
+    const sent = (await new Response(decisionCall?.[1]?.body).json()) as { model: string; input: unknown[]; questions: Record<string, unknown> }
     expect(sent.model).toBe('gemini-decision-2')
     expect(sent.input).toEqual([{ type: 'video', data: CLIP, mime_type: 'video/mp4' }])
     expect(Object.keys(sent.questions)).toHaveLength(12)
+  })
+
+  it('Google에 보낼 때 클립을 한 벌만 들고 있다', async () => {
+    setFlagsFromString('--expose_gc')
+    const collect = runInNewContext('gc') as () => void
+    const held = async () => {
+      // 한 번으로는 앞선 시험이 남긴 버퍼가 다 치워지지 않는다.
+      for (let round = 0; round < 3; round += 1) {
+        collect()
+        await new Promise((resolve) => setImmediate(resolve))
+      }
+      const { heapUsed, external } = process.memoryUsage()
+      return heapUsed + external
+    }
+    const { cookie } = await signIn(db, 'a@example.com')
+    // 토큰을 미리 받아 둔다. 토큰 발급이 쓰는 정규식은 클립 검사 정규식이 붙든 문자열을 풀어 문제를 가린다.
+    stubUpstream()
+    expect((await post(cookie, okBody)).status).toBe(200)
+    const encoder = new TextEncoder()
+    const piece = encoder.encode('AAAA'.repeat(16 * 1024))
+    const pieces = 320
+    const clipLength = piece.length * pieces
+    // 시험이 본문을 통째로 들고 있으면 함께 세어지므로 조각을 흘려 넣는다.
+    let sent = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent === 0) controller.enqueue(encoder.encode('{"clip":"'))
+        if (sent < pieces) controller.enqueue(piece.slice())
+        else {
+          controller.enqueue(encoder.encode('","mimeType":"video/mp4"}'))
+          controller.close()
+        }
+        sent += 1
+      },
+    })
+    let during = 0
+    let received = 0
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      during = await held()
+      const { input } = (await new Response(init.body).json()) as { input: { data: string }[] }
+      received = input[0]!.data.length
+      return Response.json(answers())
+    })
+    const request = new Request(`${ORIGIN}/decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.1', origin: ORIGIN, cookie },
+      body,
+      duplex: 'half',
+    } as RequestInit)
+    const before = await held()
+    const response = await decision({ request, env, params: {} })
+    expect(response.status).toBe(200)
+    expect(received).toBe(clipLength)
+    expect((during - before) / clipLength).toBeLessThan(1.5)
   })
 
   it('액세스 토큰을 재사용하고 동시 요청에서도 한 번만 발급하며 키가 바뀌면 다시 발급한다', async () => {
