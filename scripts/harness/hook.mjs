@@ -1,5 +1,6 @@
 // .claude/agents/harness-worker.md의 훅이 부른다. 입력은 표준 입력의 JSON, 답은 표준 출력의 JSON이다.
 // 사용법: node scripts/harness/hook.mjs stop|failure|guard
+import { execFileSync } from 'node:child_process'
 import { relative, resolve } from 'node:path'
 import { text } from 'node:stream/consumers'
 import { assign } from './assign.mjs'
@@ -64,10 +65,19 @@ export function guard(board, worker, root, { tool_name: tool, tool_input: input,
   return deny(`${relative(root, path)}은 작업 ${task.id}의 범위 밖입니다. 고칠 까닭이 있으면 제출할 때 --followup으로 적으세요.`)
 }
 
+/** 훅은 세션을 연 폴더의 파일로 돌지만 워커는 다른 워크트리에서 일할 수 있다. 워커가 있는 체크아웃의 작업판을 쓴다. */
+function checkoutOf(cwd) {
+  try {
+    return execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trimEnd()
+  } catch {
+    return undefined
+  }
+}
+
 if (import.meta.main) {
-  const root = resolve(import.meta.dirname, '../..')
-  const board = openBoard(resolve(root, '.harness'))
   const input = JSON.parse(await text(process.stdin))
+  const root = (input.cwd && checkoutOf(input.cwd)) ?? resolve(import.meta.dirname, '../..')
+  const board = openBoard(resolve(root, '.harness'))
   // 작업판이 없거나 하위 에이전트가 아니면 끼어들지 않는다.
   if (board.meta() && input.agent_id) {
     const [event] = process.argv.slice(2)

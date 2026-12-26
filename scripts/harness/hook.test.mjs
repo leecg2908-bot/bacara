@@ -414,6 +414,27 @@ describe('훅 프로그램', () => {
     expect(await run('guard', input)).toMatchObject({ code: 0, answer: { hookSpecificOutput: { permissionDecision: 'deny' } } })
   })
 
+  it('세션을 연 폴더의 훅이 돌아도, 워커가 일하는 워크트리의 작업판을 쓴다', async () => {
+    const git = (...args) => execFileSync('git', ['-c', 'user.email=test@example.com', '-c', 'user.name=test', ...args], { cwd: root })
+    git('init', '-q')
+    git('commit', '-q', '--allow-empty', '-m', 'init')
+    git('worktree', 'add', '-q', 'trees/one')
+    git('worktree', 'add', '-q', 'trees/two')
+    const tree = join(root, 'trees/one')
+    mkdirSync(join(tree, 'src/T1'), { recursive: true })
+    start(task('T9'))
+    openBoard(join(tree, '.harness')).create({ goal: '시험' }, [task('T1')])
+
+    const { answer } = await run('stop', { agent_id: 'a', cwd: join(tree, 'src/T1') })
+    expect(answer.reason).toContain('작업 T1')
+    expect(answer.reason).toContain(`cd ${tree} && `)
+    const edit = (path) => run('guard', { agent_id: 'a', cwd: tree, tool_name: 'Write', tool_input: { file_path: path } })
+    expect(await edit(join(tree, 'src/T1/a.ts'))).toEqual({ code: 0, answer: '' })
+    expect((await edit(join(root, 'src/T1/a.ts'))).answer).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
+    // 작업판이 없는 워크트리의 에이전트를 다른 작업판으로 끌어오지 않는다.
+    expect(await run('stop', { agent_id: 'b', cwd: join(root, 'trees/two') })).toEqual({ code: 0, answer: '' })
+  })
+
   it('작업판이 없거나 하위 에이전트가 아니면 끼어들지 않는다', async () => {
     expect(await run('stop', { agent_id: 'a' })).toEqual({ code: 0, answer: '' })
     start(task('T1'))

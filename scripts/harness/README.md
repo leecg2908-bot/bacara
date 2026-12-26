@@ -4,7 +4,7 @@
 
 ## 돌리는 법
 
-1. 작업할 워크트리에서 Claude Code를 연다. 폴더를 신뢰해야 워커 정의 파일(`.claude/agents/harness-worker.md`)의 훅이 돈다.
+1. 작업할 워크트리에서 Claude Code를 연다. 폴더를 신뢰해야 워커 정의 파일(`.claude/agents/harness-worker.md`)의 훅이 돈다. 세션을 연 뒤 다른 워크트리로 옮겨 일해도 된다. 훅은 세션을 연 폴더의 코드로 돌지만 작업판은 워커가 있는 워크트리의 것을 쓴다.
 2. 계획을 JSON으로 쓰고 검사한 뒤 작업판을 연다.
 
    ```bash
