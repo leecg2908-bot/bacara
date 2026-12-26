@@ -49,13 +49,15 @@ const LEADER_ONLY = /harness\/cli\.mjs\s+(?:init|add|next|release|requeue)\b/
 const KILL_BY_NAME = /\b(?:pkill|killall)\b/
 
 const VITEST = new RegExp(String.raw`(?:${START}|\b(?:npx|exec|node)\s+(?:-\S+\s+)*)(?:\S*/)?vitest(?:\.mjs)?(?![\w./-])([^;&|\n)]*)`, 'g')
-const VALUED = /\s(?:-t|--(?:testNamePattern|reporter|config|project|environment|maxWorkers))\s+\S+/g
+const VALUED = /\s(?:-t|--(?:testNamePattern|reporter|config|project|environment|maxWorkers|testTimeout|hookTimeout|bail|retry))\s+\S+/g
+const REDIRECT = /\d?>{1,2}\s*\S+/g
 /** 시험 파일을 고르지 않으면 vitest는 저장소의 시험을 모두 돌린다. */
 const picksTests = (options) =>
   options
+    .replace(REDIRECT, '')
     .replace(VALUED, '')
     .split(/\s+/)
-    .some((word) => word !== '' && !/^(?:-|\d?>|(?:run|watch|related|list)$)/.test(word))
+    .some((word) => word !== '' && !/^(?:-|(?:run|watch|related|list)$)/.test(word))
 
 /** 막아야 하면 그 까닭, 아니면 undefined. */
 export function commandProblem(raw, { root, scratchpad, task }) {
