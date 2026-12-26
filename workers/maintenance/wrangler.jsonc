@@ -1,0 +1,35 @@
+// 기한이 지난 데이터를 지우는 예약 Worker의 설정. 사이트(루트의 wrangler.jsonc)와 따로 배포한다.
+// 배포: npx wrangler deploy --config workers/maintenance/wrangler.jsonc --env <preview|production>
+// D1 ID는 루트의 wrangler.jsonc와 같아야 한다. 한쪽만 바꾸면 시험(tests/workers/maintenance.test.ts)이 실패한다.
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "baccarat-scoreboard-maintenance",
+  "main": "./index.ts",
+  "compatibility_date": "2026-12-17",
+  "send_metrics": false,
+
+  // 예약 실행만 한다. 밖에서 부를 주소를 만들지 않는다.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // 매시 17분(UTC). 정각에는 예약이 몰린다.
+  "triggers": { "crons": ["17 * * * *"] },
+  // 실행 기록과 실패를 Cloudflare 대시보드에 남긴다.
+  "observability": { "enabled": true },
+
+  "d1_databases": [
+    { "binding": "DB", "database_name": "baccarat-scoreboard-local", "database_id": "00000000-0000-0000-0000-000000000000" }
+  ],
+  "env": {
+    "preview": {
+      "d1_databases": [
+        { "binding": "DB", "database_name": "baccarat-scoreboard-preview", "database_id": "00000000-0000-0000-0000-000000000001" }
+      ]
+    },
+    "production": {
+      "d1_databases": [
+        { "binding": "DB", "database_name": "baccarat-scoreboard-production", "database_id": "00000000-0000-0000-0000-000000000002" }
+      ]
+    }
+  }
+}

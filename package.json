@@ -26,7 +26,7 @@
     "check": "node scripts/check.mjs",
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
-    "check:functions": "tsc -p functions/tsconfig.json && wrangler pages functions build functions --outdir .wrangler/functions-check",
+    "check:functions": "tsc -p functions/tsconfig.json && tsc -p workers/tsconfig.json && wrangler pages functions build functions --outdir .wrangler/functions-check && wrangler deploy --dry-run --config workers/maintenance/wrangler.jsonc --env production --outdir .wrangler/maintenance-check",
     "dev:functions": "npm run build && wrangler pages dev",
     "release:check": "node scripts/release-guard.mjs",
     "release:deploy": "node scripts/deploy-pages.mjs",

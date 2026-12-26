@@ -79,6 +79,13 @@ const layers = [
       name === '@scoreboard/core' || (functionsPackages.includes(name) && !name.startsWith('@scoreboard/') && !reactPackage.test(name)),
     noJsx: true,
   },
+  {
+    name: 'workers',
+    home: 'workers',
+    scan: 'workers',
+    allowsPackage: () => false,
+    noJsx: true,
+  },
 ]
 
 function sourceFiles(directory) {
@@ -101,7 +108,7 @@ function importProblem(layer, file, specifier) {
     const target = bare.startsWith('/') ? join(home, bare) : resolve(dirname(file), bare)
     if (testPattern.test(target)) return '테스트 파일은 가져올 수 없다'
     if (isInside(target, home)) return null
-    const otherArea = ['packages', 'apps', 'functions', 'migrations', 'node_modules']
+    const otherArea = ['packages', 'apps', 'functions', 'workers', 'migrations', 'node_modules']
       .some((area) => isInside(target, join(root, area)))
     return layer.sealed || otherArea ? '상대 경로로 패키지 밖을 가져올 수 없다' : null
   }

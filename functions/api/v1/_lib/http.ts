@@ -74,10 +74,13 @@ export function route(methods: Partial<Record<'GET' | 'POST' | 'PUT' | 'DELETE',
       }
       return await handler(context)
     } catch (error) {
-      if (error instanceof ApiError) return errorResponse(error)
-      // 오류 문구에는 입력이나 SQL이 섞일 수 있어 종류만 남긴다.
-      console.error('api error', request.method, error instanceof Error ? error.name : typeof error)
-      return errorResponse(new ApiError('INTERNAL'))
+      const known = error instanceof ApiError
+      const response = errorResponse(known ? error : new ApiError('INTERNAL'))
+      // 운영자가 알아야 하는 서버 쪽 실패(메일 발송 실패 등)와 요청 제한만 남긴다. 오류 문구에는 입력이나 SQL이 섞일 수 있어 종류만 적는다.
+      if (response.status >= 500 || response.status === 429) {
+        console.error('api error', request.method, known ? error.code : error instanceof Error ? error.name : typeof error)
+      }
+      return response
     }
   }
 }

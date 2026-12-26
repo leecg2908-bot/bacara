@@ -15,6 +15,7 @@
 | `apps/web` | `core`, `vision` | D1 직접 접근 |
 | `apps/android` 플러그인 | 안드로이드 API, Capacitor | 로드 계산, 기록 판단, 화면에 보일 문구(웹에서 넘긴다) |
 | `functions` | `core`의 타입과 검증 | React, `vision` |
+| `workers` | 없음 | 저장소의 다른 폴더와 모든 패키지 |
 
 `core`에서 시각과 ID가 필요하면 인자로 받는다. 배포되는 코드는 `dependencies`에 적은 패키지만 가져온다. 개발용 패키지는 라이선스 검사가 느슨하게 보기 때문이다. 경계는 기준 저장소의 `check-architecture.mjs`를 고쳐 CI에서 검사한다.
 

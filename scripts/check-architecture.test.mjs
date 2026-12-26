@@ -95,6 +95,9 @@ describe.concurrent('check-architecture', () => {
     ['apps/android/src/bad.ts', "import '@scoreboard/core'"],
     ['functions/bad.ts', "import '@scoreboard/vision'"],
     ['functions/bad.ts', "import 'react'"],
+    ['functions/bad.ts', "import '../workers/maintenance/index.ts'"],
+    ['workers/bad.ts', "import '@scoreboard/core'"],
+    ['workers/bad.ts', "import '../functions/api/v1/_lib/db.ts'"],
     ['functions/bad.ts', "import '../packages/vision/src/index.ts'"],
   ])('%s 위반: %s', async (path, source) => {
       const { write, run } = project()
