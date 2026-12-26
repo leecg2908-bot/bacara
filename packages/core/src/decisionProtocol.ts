@@ -31,8 +31,8 @@ const CARD_INSTRUCTION: Record<CardId, string> = {
   player_card_2: 'Rank of the second card in the Player position.',
   banker_card_1: 'Rank of the first card in the Banker position.',
   banker_card_2: 'Rank of the second card in the Banker position.',
-  player_card_3: 'Rank of the third card in the Player position. If there is no third card, pick any rank.',
-  banker_card_3: 'Rank of the third card in the Banker position. If there is no third card, pick any rank.',
+  player_card_3: 'Rank of the third card in the Player position, the card laid sideways next to the first two. If there is no third card, pick any rank.',
+  banker_card_3: 'Rank of the third card in the Banker position, the card laid sideways next to the first two. If there is no third card, pick any rank.',
 }
 
 const RANK_CRITERIA: Record<Rank, string> = {
@@ -48,8 +48,14 @@ export function buildHandQuestions(): Record<string, DecisionQuestion> {
     player_card_2: card('player_card_2'),
     banker_card_1: card('banker_card_1'),
     banker_card_2: card('banker_card_2'),
-    player_third: { type: 'noul', instructions: 'Was a third card dealt to the Player position?' },
-    banker_third: { type: 'noul', instructions: 'Was a third card dealt to the Banker position?' },
+    player_third: {
+      type: 'noul',
+      instructions: 'Does the Player position show a third card? A third card is drawn after the first two and is usually laid sideways (rotated 90 degrees) next to them.',
+    },
+    banker_third: {
+      type: 'noul',
+      instructions: 'Does the Banker position show a third card? A third card is drawn after the first two and is usually laid sideways (rotated 90 degrees) next to them.',
+    },
     player_card_3: card('player_card_3'),
     banker_card_3: card('banker_card_3'),
     declared_winner: {
