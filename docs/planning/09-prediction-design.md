@@ -23,7 +23,7 @@
 | `exactOdds.ts` | `exactOdds(counts)`: 남은 카드 수 10칸 → 정확한 B/P/T. 풀 8덱은 45.8597/44.6247/9.5156을 재현 |
 | `shoeState.ts` | 슈 구성 추적(`createShoeState`, `observeCards`, `isValidObservation`) |
 | `predict.ts` | `predictNextProbabilities(rounds)` → `{ probabilities, basis: 'exact' \| 'theoretical', observedRounds, observedCards, remainingCards }`. 카드가 달린 판만 차감한다. 카드 없는 판은 교환가능성 때문에 건너뛰어도 수학적으로 정확하다 |
-| `decisionProtocol.ts` | 모델 ID, 엔드포인트, 질문 12개(`buildHandQuestions`), 응답 파서(`parseHandAnswers`), 게이트(`gateRecognition`) |
+| `decisionProtocol.ts` | 모델 ID, 엔드포인트, 질문 12개(`buildHandQuestions`, id → `{type, instructions, criteria}` 객체), 응답 파서(`parseHandAnswers`), 게이트(`gateRecognition`) |
 
 `Round.cards?: number[]`: 딜 순서(플레이어1, 뱅커1, 플레이어2, 뱅커2[, 플레이어3][, 뱅커3])의 카드 값 0~9. 0은 10/J/Q/K. 저장 형식(`rounds_json`)에서는 `c`다.
 
@@ -35,7 +35,7 @@
 - GCP 변수(`GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`)가 하나라도 없으면 DB와 Google을 부르지 않고 503 `NOT_CONFIGURED`. 화면에서 실험을 꺼도 이 API는 함께 배포되기 때문에 가장 먼저 본다.
 - 세션 로그인 필수, IP 제한(`syncPerIp`)과 사용자 제한(`decisionPerUser`, 분당 30회, 버킷 `predict`).
 - 서비스 계정 JWT(RS256, WebCrypto)를 `oauth2.googleapis.com/token`에서 액세스 토큰으로 교환하고 모듈 스코프에 캐시한다(`_lib/gcpAuth.ts`).
-- Vertex `POST /v1beta1/projects/PROJECT/locations/global/decisions`에 `{ model, input: [video], questions }`를 보낸다. 입력 블록 형식은 **실제 첫 호출로 검증해야 한다**(미검증, `decision.ts`의 한 곳만 고치면 된다).
+- Vertex `POST /v1beta1/projects/PROJECT/locations/global/decisions`에 `{ model, input: [video], questions }`를 보낸다. 요청 형식(`input` 블록, `questions` 객체)은 2026-12-26 실호출로 200 응답을 확인했다. `noul` 답은 "예"일 확률 숫자(0~1)이며 0.5 이상을 예로 읽는다. 카드 딜링 영상으로의 인식률은 아직 측정 전이다.
 - 응답 `answers`를 `parseHandAnswers`로 검증하고 `gateRecognition`으로 판정해 `{ recognition, verdict }`를 돌려준다. 업스트림 실패나 룰 위반 응답은 502 `DECISION_UNAVAILABLE`.
 
 ## 3. 웹

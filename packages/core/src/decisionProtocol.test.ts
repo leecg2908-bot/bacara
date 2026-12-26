@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { buildHandQuestions, DECISIONS_ENDPOINT, gateRecognition, parseHandAnswers, rankValue, type HandRecognition } from './decisionProtocol.ts'
+import { buildHandQuestions, RANKS, DECISIONS_ENDPOINT, gateRecognition, parseHandAnswers, rankValue, type HandRecognition } from './decisionProtocol.ts'
 
 const choice = (value: string, confidence = 0.995) => ({ choice: value, probabilities: {}, confidence })
-const noul = (value: boolean, confidence = 0.995) => ({ noul: value, confidence })
+const noul = (value: boolean, confidence = 0.995) => ({ type: 'noul', noul: value ? 0.99 : 0.01, confidence })
 
 function answers(overrides: Record<string, unknown> = {}) {
   return {
@@ -37,10 +37,11 @@ describe('rankValue', () => {
 describe('buildHandQuestions', () => {
   it('확정된 12개 질문이고 id가 겹치지 않는다', () => {
     const questions = buildHandQuestions()
-    expect(questions).toHaveLength(12)
-    expect(new Set(questions.map((q) => q.id)).size).toBe(12)
-    expect(questions.find((q) => q.id === 'player_card_1')).toMatchObject({ type: 'choice' })
-    expect(questions.find((q) => q.id === 'new_shoe')).toMatchObject({ type: 'noul' })
+    expect(Object.keys(questions)).toHaveLength(12)
+    expect(questions.player_card_1).toMatchObject({ type: 'choice' })
+    expect(Object.keys((questions.player_card_1 as { criteria: object }).criteria)).toEqual([...RANKS])
+    expect(questions.new_shoe).toMatchObject({ type: 'noul' })
+    expect(questions.new_shoe).not.toHaveProperty('criteria')
   })
   it('엔드포인트에 프로젝트를 인코딩해 넣는다', () => {
     expect(DECISIONS_ENDPOINT('my proj')).toBe('https://aiplatform.googleapis.com/v1beta1/projects/my%20proj/locations/global/decisions')
@@ -70,7 +71,9 @@ describe('parseHandAnswers', () => {
     expect(parseHandAnswers(answers({ player_card_1: choice('joker') }))).toBeNull()
     expect(parseHandAnswers(answers({ declared_winner: choice('draw') }))).toBeNull()
     expect(parseHandAnswers(answers({ player_pair: { noul: 'yes', confidence: 1 } }))).toBeNull()
-    expect(parseHandAnswers(answers({ new_shoe: { noul: false, confidence: 2 } }))).toBeNull()
+    expect(parseHandAnswers(answers({ player_pair: { noul: true, confidence: 1 } }))).toBeNull()
+    expect(parseHandAnswers(answers({ player_pair: { noul: 1.5, confidence: 1 } }))).toBeNull()
+    expect(parseHandAnswers(answers({ new_shoe: { noul: 0.1, confidence: 2 } }))).toBeNull()
   })
   it('선언 승자가 룰 계산과 다르면 일치하지 않음으로 표시한다', () => {
     expect(parseHandAnswers(answers({ declared_winner: choice('banker') }))).toMatchObject({ winner: 'player', consistent: false })

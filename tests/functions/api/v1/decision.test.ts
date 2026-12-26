@@ -45,7 +45,7 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals())
 
 const choice = (value: string, confidence = 0.995) => ({ choice: value, probabilities: {}, confidence })
-const noul = (value: boolean, confidence = 0.995) => ({ noul: value, confidence })
+const noul = (value: boolean, confidence = 0.995) => ({ type: 'noul', noul: value ? 0.99 : 0.01, confidence })
 const answers = (overrides: Record<string, unknown> = {}) => ({
   answers: {
     player_card_1: choice('four'), player_card_2: choice('five'), banker_card_1: choice('ace'), banker_card_2: choice('two'),
@@ -101,10 +101,10 @@ describe('/api/v1/decision', () => {
     expect(signature!.length).toBeGreaterThan(300)
 
     expect((decisionCall?.[1]?.headers as Record<string, string>).authorization).toBe('Bearer tok-1')
-    const sent = JSON.parse(String(decisionCall?.[1]?.body)) as { model: string; input: unknown[]; questions: unknown[] }
+    const sent = JSON.parse(String(decisionCall?.[1]?.body)) as { model: string; input: unknown[]; questions: Record<string, unknown> }
     expect(sent.model).toBe('gemini-decision-2')
     expect(sent.input).toEqual([{ type: 'video', data: CLIP, mime_type: 'video/mp4' }])
-    expect(sent.questions).toHaveLength(12)
+    expect(Object.keys(sent.questions)).toHaveLength(12)
   })
 
   it('액세스 토큰을 재사용한다', async () => {

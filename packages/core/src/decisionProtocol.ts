@@ -19,33 +19,48 @@ export function rankValue(rank: string): number | null {
   return Object.hasOwn(RANK_VALUE, rank) ? RANK_VALUE[rank as Rank] : null
 }
 
+/** Decisions API의 questions 값. choice의 criteria는 { 선택지: 설명 }이다. */
 export type DecisionQuestion =
-  | { id: string; type: 'choice'; prompt: string; choices: readonly string[] }
-  | { id: string; type: 'noul'; prompt: string }
+  | { type: 'choice'; instructions: string; criteria: Record<string, string> }
+  | { type: 'noul'; instructions: string }
 
-const CARD_IDS = ['player_card_1', 'player_card_2', 'banker_card_1', 'banker_card_2', 'player_card_3', 'banker_card_3'] as const
+type CardId = 'player_card_1' | 'player_card_2' | 'banker_card_1' | 'banker_card_2' | 'player_card_3' | 'banker_card_3'
 
-const CARD_PROMPT: Record<(typeof CARD_IDS)[number], string> = {
-  player_card_1: '플레이어 자리의 첫 번째 카드의 숫자/문자는?',
-  player_card_2: '플레이어 자리의 두 번째 카드의 숫자/문자는?',
-  banker_card_1: '뱅커 자리의 첫 번째 카드의 숫자/문자는?',
-  banker_card_2: '뱅커 자리의 두 번째 카드의 숫자/문자는?',
-  player_card_3: '플레이어 자리의 세 번째 카드의 숫자/문자는? 세 번째 카드가 없으면 아무 값이나 고른다.',
-  banker_card_3: '뱅커 자리의 세 번째 카드의 숫자/문자는? 세 번째 카드가 없으면 아무 값이나 고른다.',
+const CARD_INSTRUCTION: Record<CardId, string> = {
+  player_card_1: 'Rank of the first card in the Player position.',
+  player_card_2: 'Rank of the second card in the Player position.',
+  banker_card_1: 'Rank of the first card in the Banker position.',
+  banker_card_2: 'Rank of the second card in the Banker position.',
+  player_card_3: 'Rank of the third card in the Player position. If there is no third card, pick any rank.',
+  banker_card_3: 'Rank of the third card in the Banker position. If there is no third card, pick any rank.',
 }
 
-export function buildHandQuestions(): DecisionQuestion[] {
-  const cards: DecisionQuestion[] = CARD_IDS.slice(0, 4).map((id) => ({ id, type: 'choice', prompt: CARD_PROMPT[id], choices: RANKS }))
-  return [
-    ...cards,
-    { id: 'player_third', type: 'noul', prompt: '플레이어가 세 번째 카드를 받았는가?' },
-    { id: 'banker_third', type: 'noul', prompt: '뱅커가 세 번째 카드를 받았는가?' },
-    ...CARD_IDS.slice(4).map((id): DecisionQuestion => ({ id, type: 'choice', prompt: CARD_PROMPT[id], choices: RANKS })),
-    { id: 'declared_winner', type: 'choice', prompt: '이 판의 승자는? (화면의 표시나 카드 합계 기준)', choices: ['banker', 'player', 'tie'] },
-    { id: 'player_pair', type: 'noul', prompt: '플레이어의 첫 두 장이 같은 숫자(페어)인가?' },
-    { id: 'banker_pair', type: 'noul', prompt: '뱅커의 첫 두 장이 같은 숫자(페어)인가?' },
-    { id: 'new_shoe', type: 'noul', prompt: '셔플하거나 새 슈를 시작하는 장면인가?' },
-  ]
+const RANK_CRITERIA: Record<Rank, string> = {
+  ace: 'Ace (A)', two: 'The number 2', three: 'The number 3', four: 'The number 4', five: 'The number 5', six: 'The number 6',
+  seven: 'The number 7', eight: 'The number 8', nine: 'The number 9', ten: 'The number 10', jack: 'Jack (J)', queen: 'Queen (Q)', king: 'King (K)',
+}
+
+/** 질문 id → 질문. 요청의 questions 필드에 그대로 넣는다. */
+export function buildHandQuestions(): Record<string, DecisionQuestion> {
+  const card = (id: CardId): DecisionQuestion => ({ type: 'choice', instructions: CARD_INSTRUCTION[id], criteria: { ...RANK_CRITERIA } })
+  return {
+    player_card_1: card('player_card_1'),
+    player_card_2: card('player_card_2'),
+    banker_card_1: card('banker_card_1'),
+    banker_card_2: card('banker_card_2'),
+    player_third: { type: 'noul', instructions: 'Was a third card dealt to the Player position?' },
+    banker_third: { type: 'noul', instructions: 'Was a third card dealt to the Banker position?' },
+    player_card_3: card('player_card_3'),
+    banker_card_3: card('banker_card_3'),
+    declared_winner: {
+      type: 'choice',
+      instructions: 'Which side won this round, according to the card totals or the on-screen result?',
+      criteria: { banker: 'Banker has the higher total', player: 'Player has the higher total', tie: 'Both totals are equal' },
+    },
+    player_pair: { type: 'noul', instructions: 'Are the first two Player cards the same rank (a pair)?' },
+    banker_pair: { type: 'noul', instructions: 'Are the first two Banker cards the same rank (a pair)?' },
+    new_shoe: { type: 'noul', instructions: 'Does the clip show a shuffle or the start of a new shoe?' },
+  }
 }
 
 export interface HandRecognition {
@@ -86,11 +101,12 @@ export function parseHandAnswers(value: unknown): HandRecognition | null {
 
   const noul = (id: string): boolean | null => {
     const answer = answers[id]
-    if (!isRecord(answer) || typeof answer.noul !== 'boolean') return null
+    // 문서의 noul 값은 "예"일 확률(0~1)이다.
+    if (!isRecord(answer) || typeof answer.noul !== 'number' || !(answer.noul >= 0 && answer.noul <= 1)) return null
     const confidence = confidenceOf(answer)
     if (confidence === null) return null
     minConfidence = Math.min(minConfidence, confidence)
-    return answer.noul
+    return answer.noul >= 0.5
   }
   const choice = (id: string): string | null => {
     const answer = answers[id]
