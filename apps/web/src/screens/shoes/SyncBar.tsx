@@ -1,6 +1,7 @@
-import { useAccount, useDevice, useSync } from '../../app/ServicesContext.ts'
+import { useAccount, useDevice, useReadable, useSync } from '../../app/ServicesContext.ts'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { Link } from '../../router.tsx'
+import { removedMark } from '../../sync/accountService.ts'
 import { SyncText } from '../account/SyncText.tsx'
 import { useSyncNow } from '../account/useSyncNow.ts'
 
@@ -12,7 +13,18 @@ export function SyncBar() {
   const { state } = useSync()
   const { isOnline } = useDevice()
   const { isAsked, isRunning, syncNow } = useSyncNow()
+  const isRemoved = useReadable(removedMark) && account.status !== 'signed-out'
 
+  if (isRemoved) {
+    return (
+      <div className="sync-bar sync-bar-warn">
+        <p>{t.account.remove.unfinished}</p>
+        <Link to="/account" className="button">
+          {t.account.remove.unfinishedTitle}
+        </Link>
+      </div>
+    )
+  }
   if (account.status !== 'signed-in') {
     const expired = account.status === 'expired'
     return (

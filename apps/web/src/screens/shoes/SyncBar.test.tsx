@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
+import { removedMark } from '../../sync/accountService.ts'
 import { fakeServices } from '../../testing/fakeServices.ts'
 import { SyncBar } from './SyncBar.tsx'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  act(() => removedMark.set(false))
+})
 const account = { status: 'signed-in', email: 'me@example.com' } as const
 
 function show(options: Parameters<typeof fakeServices>[0] = {}) {
@@ -62,4 +66,26 @@ it('로그인이 만료되면 다시 로그인하도록 안내한다', () => {
   show({ account: { status: 'expired', email: 'me@example.com' } })
   expect(screen.getByText('로그인이 만료됐어요. 기록은 이 기기에 있어요.')).toBeTruthy()
   expect(screen.getByRole('link', { name: '다시 로그인' }).getAttribute('href')).toBe('/account')
+})
+
+describe('서버 계정은 지웠지만 기기를 정리하지 못했을 때', () => {
+  it.each(['expired', 'signed-in'] as const)('로그인 상태가 %s여도 정리가 남았다고 알리고 계정 화면으로 보낸다', (status) => {
+    removedMark.set(true)
+    show({ account: { ...account, status }, sync: { state: 'failed', pendingCount: 1 } })
+    expect(screen.getByText(/^계정과 서버 기록은 이미 삭제했어요/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: '계정 삭제 마무리' }).getAttribute('href')).toBe('/account')
+    expect(screen.queryByText(/로그인이 만료됐어요|동기화하지 못했어요/)).toBeNull()
+    expect(screen.queryByRole('link', { name: '다시 로그인' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '다시 시도' })).toBeNull()
+    // 다른 탭에서 정리를 마치거나 새로 로그인하면 바로 사라진다.
+    act(() => removedMark.set(false))
+    expect(screen.queryByText(/이미 삭제했어요/)).toBeNull()
+  })
+
+  it('정리하지 않고 로그아웃했으면 알리지 않는다', () => {
+    removedMark.set(true)
+    show()
+    expect(screen.getByText('이 기기에만 저장하고 있어요')).toBeTruthy()
+    expect(screen.queryByText(/이미 삭제했어요/)).toBeNull()
+  })
 })
