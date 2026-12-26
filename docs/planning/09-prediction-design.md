@@ -29,14 +29,40 @@
 - 남은 카드는 기록한 카드만 뺀 수다. 카드를 기록하지 않은 판이 있으면 실제 슈보다 많게 잡히고 변동 폭은 그만큼 작다.
 - 크게 움직여도 다음 결과를 알 수 있다는 뜻이 아니다. 남은 구성에서 나온 확률일 뿐이다.
 
+### 두 슈의 카드가 섞인 기록
+
+새 슈를 시작하지 않고 이어 적으면 두 슈의 카드가 한 기록에 섞이고, 남은 카드를 잘못 세어 확률도 틀린다. 섞인 것이 확실하면(`isOverdrawn`) 경고를 보여 주고, 적힌 카드로 계산하지 않고 이론값으로 돌아간다. 확실한 증거 두 가지만 쓴다.
+
+1. 어떤 값의 카드가 8덱에 든 장수(0은 128장, 1~9는 32장씩)보다 많이 적혀 있다.
+2. 카드를 적지 않은 판도 적어도 4장은 썼다고 셌을 때 모두 416장을 넘는다.
+
+- 승패의 흐름이나 "이상해 보인다"는 추측은 쓰지 않는다. 한 슈만 바르게 담은 기록에서는 경고가 뜰 수 없으며, 모의 슈 3,000개로 시험한다(카드를 일부만 적은 기록 포함).
+- 카드를 잘못 읽어도 같은 경고가 뜰 수 있어, 화면에는 두 까닭을 함께 적는다.
+- 카드를 하나도 적지 않은 기록은 처음부터 이론값이라 경고하지 않는다.
+- 경고는 판 목록에서 계산하고 저장하지 않는다. 되돌리거나, 결과를 고쳐 카드가 지워지거나, 판을 지우거나, 새 슈를 시작하면 사라진다.
+
+**경고가 없다고 섞이지 않았다는 뜻은 아니다.** 아래는 같은 곳까지 나눈 모의 두 슈를 이어 붙여 잰 값이다(2026-12-26, 시드 고정, 조건마다 2,000쌍). 확률은 둘째 슈가 시작된 뒤 경고가 뜨기 전까지 B/P/T가 이론값에서 가장 많이 벗어난 크기이며, 계산이 오래 걸려 괄호 안의 쌍만 쟀다.
+
+| 슈마다 남긴 카드 | 카드를 적은 판 | 경고가 뜬 둘째 슈의 판(중앙값 / 90% / 최대) | 경고 전 확률이 벗어난 크기(중앙값 / 90% / 최대) |
+|---|---|---|---|
+| 14장 | 모두 | 1 / 2 / 3판 | 0 / 1.12 / 22.87%p (2,000쌍) |
+| 52장(1덱) | 모두 | 4 / 7 / 10판 | 0.60 / 1.36 / 7.22%p (2,000쌍) |
+| 208장(절반) | 모두 | 29 / 34 / 39판 | 0.53 / 1.25 / 3.36%p (160쌍) |
+| 14장 | 절반쯤 | 12 / 14 / 17판 | 0.17 / 0.32 / 0.55%p (300쌍) |
+| 52장(1덱) | 절반쯤 | 20 / 22 / 25판 | 0.15 / 0.32 / 0.51%p (150쌍) |
+| 208장(절반) | 절반쯤 | 2,000쌍 가운데 1,999쌍은 끝까지 뜨지 않음 | 0.17 / 0.33 / 0.44%p (60쌍) |
+
+- 첫 슈를 일찍 끝냈거나 카드를 드문드문 적었으면 경고가 늦거나 뜨지 않는다. 그동안 보이는 확률은 두 슈가 섞인 틀린 값이다.
+- 첫 줄의 중앙값이 0인 것은 절반 넘는 쌍에서 둘째 슈의 첫 판에 바로 경고가 떠 틀린 확률을 보여 주지 않았기 때문이다.
+
 ## 1. core (`packages/core/src`, 순수 함수)
 
 | 파일 | 내용 |
 |---|---|
 | `handCards.ts` | 카드 값 검증, `bankerDrawsThird`, `readHand(cards)`: 4~6장 배열을 드로우 룰로 읽어 승자를 계산. 룰에 어긋나면 null(인식 오류 검출) |
 | `exactOdds.ts` | `exactOdds(counts)`: 남은 카드 수 10칸 → 정확한 B/P/T. 풀 8덱은 45.8597/44.6247/9.5156을 재현 |
-| `shoeState.ts` | 슈 구성 추적(`createShoeState`, `observeCards`, `isValidObservation`) |
-| `predict.ts` | `predictNextProbabilities(rounds)` → `{ probabilities, basis: 'exact' \| 'theoretical' \| 'tooFewLeft', observedRounds, observedCards, remainingCards }`. `theoretical`은 기록된 카드가 없을 때, `tooFewLeft`는 남은 카드가 6장보다 적어 한 판을 나눌 수 없을 때이며 둘 다 이론값이다. 카드가 달린 판만 차감한다. 카드 없는 판은 교환가능성 때문에 건너뛰어도 수학적으로 정확하다 |
+| `shoeState.ts` | 슈 구성 추적(`createShoeState`, `observeCards`, `isValidObservation`), 한 슈에서 나올 수 없는 기록 가리기(`isOverdrawn`) |
+| `predict.ts` | `predictNextProbabilities(rounds)` → `{ probabilities, basis: 'exact' \| 'theoretical' \| 'overdrawn' \| 'tooFewLeft', observedRounds, observedCards, remainingCards }`. `theoretical`은 기록된 카드가 없을 때, `overdrawn`은 한 슈에서 나올 수 없는 기록일 때, `tooFewLeft`는 남은 카드가 6장보다 적어 한 판을 나눌 수 없을 때이며 셋 다 이론값이다. 카드가 달린 판만 차감한다. 카드 없는 판은 교환가능성 때문에 건너뛰어도 수학적으로 정확하다 |
 | `decisionProtocol.ts` | 모델 ID, 엔드포인트, 질문 12개(`buildHandQuestions`, id → `{type, instructions, criteria}` 객체), 응답 파서(`parseHandAnswers`), 게이트(`gateRecognition`) |
 
 `Round.cards?: number[]`: 딜 순서(플레이어1, 뱅커1, 플레이어2, 뱅커2[, 플레이어3][, 뱅커3])의 카드 값 0~9. 0은 10/J/Q/K. 저장 형식(`rounds_json`)에서는 `c`다.
@@ -55,7 +81,7 @@
 ## 3. 웹
 
 - `decisionClient.ts`: 클립 → base64 → POST. 응답의 카드를 룰로 다시 확인하고, 서버 판정과 재계산 판정 중 더 보수적인 쪽을 쓴다.
-- `PredictionPanel.tsx`: 항상 확률(정확 계산 또는 이론값)과 근거 문구를 보여 준다. 로그인하면 "영상으로 판 읽기"로 클립을 올린다. 버튼 위에 영상 전체를 Google에 보낸다고 적는다(`prediction.clip.disclosure`). `accept`는 `source: 'auto'`로 기록, `ask`는 읽은 카드·신뢰도·불일치 경고를 보여 주고 확인하면 `'confirmed'`로 기록, `reject`는 안내만 한다.
+- `PredictionPanel.tsx`: 항상 확률(정확 계산 또는 이론값)과 근거 문구를 보여 준다. 한 슈에서 나올 수 없는 기록이면 확률 위에 경고(`prediction.overdrawn`)를 둔다. 화면 낭독기는 경고가 생긴 때 한 번만 읽는다. 로그인하면 "영상으로 판 읽기"로 클립을 올린다. 버튼 위에 영상 전체를 Google에 보낸다고 적는다(`prediction.clip.disclosure`). `accept`는 `source: 'auto'`로 기록, `ask`는 읽은 카드·신뢰도·불일치 경고를 보여 주고 확인하면 `'confirmed'`로 기록, `reject`는 안내만 한다.
 
 - `RecordingImport.tsx` + `recordingSegmenter.ts` + `@scoreboard/vision`의 `roundSegments.ts`: 녹화 파일 한 편을 브라우저 안에서 판 단위로 나눈다.
   1. 1초마다 카드 패널 영역(`DEFAULT_CARD_REGION`, Evolution 세로 화면 기준)의 흰 화소 비율을 잰다(`cardCoverage`).
@@ -69,10 +95,10 @@
 
 | 항목 | 검증 |
 |---|---|
-| core | `handCards`/`exactOdds`/`shoeState`/`predict`/`decisionProtocol` 테스트: 오라클 재현, 합 1, 편향 구성 반응, 완전 열거 대조, 가드, 파서·게이트 분기 |
+| core | `handCards`/`exactOdds`/`shoeState`/`predict`/`decisionProtocol` 테스트: 오라클 재현, 합 1, 편향 구성 반응, 완전 열거 대조, 가드, 파서·게이트 분기, 한 슈 3,000개에서 섞였다고 하지 않음 |
 | 저장 | `shoeFormat.test.ts`: `c` 라운드트립, 잘못된 `c` 거절, 카드 포함 200판이 65,536자 이내 |
 | 서버 | `tests/functions/api/v1/decision.test.ts`: 토큰 교환·캐시, 요청 형식, 401/400/429/502/503 |
-| 웹 | `PredictionPanel.test.tsx`: 이론/정확/카드 부족 표시, accept·ask·reject 흐름, 룰 위반 응답 거부, 파일 형식·크기 제한 |
+| 웹 | `PredictionPanel.test.tsx`: 이론/정확/카드 부족 표시, 섞인 슈 경고가 뜨고 사라지는 흐름, accept·ask·reject 흐름, 룰 위반 응답 거부, 파일 형식·크기 제한 |
 | 전체 | `npm run check` |
 
 ## 5. 실호출 예비 측정 (2026-12-26, 12판)

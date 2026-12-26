@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { exactOdds, createShoeState, observeCards } from '@scoreboard/core'
-import { ServicesContext } from '../../app/ServicesContext.ts'
+import { ServicesContext, useRecorder } from '../../app/ServicesContext.ts'
+import { dictionaries } from '../../i18n/dictionary.ts'
 import { shoeOf, fakeServices } from '../../testing/fakeServices.ts'
 import { PredictionPanel } from './PredictionPanel.tsx'
 
@@ -34,6 +35,27 @@ const errorResponse = (code: string, status: number) =>
   new Response(JSON.stringify({ error: { code } }), { status, headers: { 'content-type': 'application/json' } })
 const clipFile = (type = 'video/mp4', size = 8) => new File([new Uint8Array(size)], 'round.mp4', { type })
 const upload = (file: File) => fireEvent.change(screen.getByTestId('clip-input'), { target: { files: [file] } })
+
+const NO_ROUNDS: readonly import('@scoreboard/core').Round[] = []
+function LivePanel() {
+  return <PredictionPanel rounds={useRecorder().shoe?.rounds ?? NO_ROUNDS} />
+}
+
+/** 9가 8덱에 든 32장까지 나온 슈. 9가 한 장만 더 나오면 한 슈에서 나올 수 없는 기록이 된다. */
+function openLive(settings: Parameters<typeof fakeServices>[0] = {}) {
+  const shoe = shoeOf('T'.repeat(8))
+  const rounds = shoe.rounds.map((round) => ({ ...round, cards: [9, 9, 9, 9] }))
+  const fake = fakeServices({ shoes: [{ ...shoe, rounds }], account: { status: 'signed-out' }, ...settings })
+  render(
+    <ServicesContext value={fake.services}>
+      <LivePanel />
+    </ServicesContext>,
+  )
+  const { recorder } = fake.services
+  const add = (winner: 'banker' | 'player' | 'tie', cards?: number[]) =>
+    act(() => void recorder.record({ winner, playerPair: false, bankerPair: false, ...(cards && { cards }) }, 'confirmed'))
+  return { recorder, add, warning: () => screen.getByRole('region').querySelector('.alert-warn') }
+}
 
 describe('PredictionPanel', () => {
   it('카드가 없으면 이론 확률과 고지 문구를 보여 준다', () => {
@@ -76,6 +98,76 @@ describe('PredictionPanel', () => {
     expect(panel.textContent).toContain('45.9%')
     expect(panel.textContent).not.toContain('기록된 카드가 없어')
     expect(panel.textContent).toContain('기록한 카드를 빼면 4장만 남아 다음 판을 계산할 수 없어요. 8덱 이론 확률을 보여 줘요')
+  })
+
+  it('한 슈에서 나올 수 없는 카드가 기록되면 경고하고 이론값으로 돌아간다', () => {
+    const { add, warning } = openLive()
+    const panel = screen.getByRole('region')
+    expect(warning()).toBeNull()
+    expect(panel.textContent).toContain('카드 32장(8판)을 뺀 남은 384장')
+
+    add('player', [9, 1, 0, 0])
+    expect(warning()?.querySelector('strong')?.textContent).toBe('이 기록은 한 슈(8덱)에서 나올 수 없어요')
+    expect(warning()?.textContent).toContain('두 슈가 섞였거나 카드를 잘못 읽었을 수 있어요')
+    expect(warning()?.textContent).toContain('새 슈를 시작해 주세요')
+    expect(panel.textContent).toContain('45.9%')
+    expect(panel.textContent).toContain('44.6%')
+    expect(panel.textContent).toContain('9.5%')
+    expect(panel.textContent).toContain('적힌 카드로는 바르게 계산할 수 없어 8덱 이론 확률을 보여 줘요')
+    expect(panel.textContent).not.toContain('기록된 카드가 없어')
+  })
+
+  it('경고는 이미 있던 알림 영역에 한 번 들어가고 판을 더 넣어도 다시 그리지 않는다', () => {
+    const { add, warning } = openLive()
+    const live = screen.getByRole('status')
+    expect(live.textContent).toBe('')
+    add('player', [9, 1, 0, 0])
+    const shown = warning()
+    expect(live.contains(shown)).toBe(true)
+    const changes = new MutationObserver(() => {})
+    changes.observe(live, { childList: true, characterData: true, attributes: true, subtree: true })
+    add('banker')
+    add('banker', [1, 9, 0, 0])
+    expect(screen.getByRole('status')).toBe(live)
+    expect(warning()).toBe(shown)
+    expect(changes.takeRecords()).toEqual([])
+    changes.disconnect()
+  })
+
+  it('되돌리거나, 결과를 고쳐 카드가 지워지거나, 판을 지우거나, 새 슈를 시작하면 경고가 사라진다', async () => {
+    const { recorder, add, warning } = openLive()
+    const panel = screen.getByRole('region')
+    const mix = () => {
+      add('player', [9, 1, 0, 0])
+      expect(warning()).not.toBeNull()
+    }
+    const lastId = () => recorder.getSnapshot().shoe!.rounds.at(-1)!.id
+
+    mix()
+    act(() => void recorder.dispatch({ type: 'undo' }))
+    expect(warning()).toBeNull()
+    expect(panel.textContent).toContain('카드 32장(8판)을 뺀 남은 384장')
+
+    mix()
+    act(() => void recorder.dispatch({ type: 'edit', roundId: lastId(), patch: { winner: 'banker' } }))
+    expect(warning()).toBeNull()
+
+    mix()
+    act(() => void recorder.dispatch({ type: 'remove', roundId: lastId() }))
+    expect(warning()).toBeNull()
+
+    mix()
+    await act(async () => void (await recorder.startNewShoe()))
+    expect(warning()).toBeNull()
+    expect(panel.textContent).toContain('기록된 카드가 없어 8덱 이론 확률')
+  })
+
+  it.each(['en', 'zh-Hans'] as const)('%s로도 경고와 까닭을 보여 준다', (locale) => {
+    const { add, warning } = openLive({ settings: { locale } })
+    add('player', [9, 1, 0, 0])
+    const { overdrawn, basis } = dictionaries[locale].prediction
+    expect(warning()?.textContent).toBe(overdrawn.title + overdrawn.body)
+    expect(screen.getByRole('region').textContent).toContain(basis.overdrawn)
   })
 
   it('로그인하지 않으면 영상 읽기 대신 로그인 안내를 보여 준다', () => {

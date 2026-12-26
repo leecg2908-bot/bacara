@@ -30,3 +30,23 @@ export function observeCards(state: ShoeState, cards: readonly number[]): ShoeSt
   for (const card of cards) counts[card]! -= 1
   return { counts }
 }
+
+/**
+ * 기록대로라면 한 슈에 든 것보다 많은 카드가 나왔는지. 두 슈가 섞였거나 카드를 잘못 읽은 기록이다.
+ * 한 슈만 바르게 담은 기록에서는 참이 될 수 없는 증거만 본다. 거짓이어도 섞이지 않았다는 뜻은 아니다.
+ */
+export function isOverdrawn(rounds: readonly { cards?: readonly number[] }[], decks = 8): boolean {
+  const shoe = createShoeState(decks)
+  const drawn = new Array<number>(10).fill(0)
+  let atLeast = 0
+  for (const { cards } of rounds) {
+    if (!areHandCards(cards)) {
+      // 카드를 적지 않은 판도 적어도 4장은 썼다.
+      atLeast += 4
+      continue
+    }
+    atLeast += cards.length
+    for (const card of cards) drawn[card]! += 1
+  }
+  return atLeast > totalCards(shoe) || drawn.some((count, value) => count > shoe.counts[value]!)
+}

@@ -21,6 +21,11 @@
   font-weight: 600;
 }
 
+/* 비어 있는 알림 영역이 간격을 차지하지 않게 한다. display: none이면 낭독기가 새 경고를 놓칠 수 있다. */
+.prediction-warning:empty {
+  position: absolute;
+}
+
 .prediction-actions {
   display: flex;
   flex-wrap: wrap;

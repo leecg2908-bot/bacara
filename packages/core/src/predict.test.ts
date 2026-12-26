@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { exactOdds } from './exactOdds.ts'
 import { readHand } from './handCards.ts'
 import { normalizeProbabilities, predictNextProbabilities, THEORETICAL_PROBABILITY } from './predict.ts'
-import { createShoeState, observeCards } from './shoeState.ts'
+import { createShoeState, isOverdrawn, observeCards } from './shoeState.ts'
 
 /** 슈의 카드를 정해진 순서로 늘어놓고 네 장씩 끊은 판. 재고를 끝까지 쓰는 기록을 만든다. */
 function fourCardRounds(decks: number): Array<{ cards: number[] }> {
@@ -48,9 +48,38 @@ describe('predictNextProbabilities', () => {
     expect(result.probabilities).toEqual(exactOdds(state.counts))
   })
 
-  it('재고를 넘는 판은 무시한다', () => {
-    const result = predictNextProbabilities([{ cards: [1, 1, 1, 1] }, { cards: [1, 1, 1, 1] }], 1)
-    expect(result.observedRounds).toBe(1)
+  it('한 슈에서 나올 수 없는 카드가 있으면 그 판만 건너뛰지 않고 이론값과 까닭을 준다', () => {
+    const ones = { cards: [1, 1, 1, 1] }
+    expect(predictNextProbabilities([ones], 1).basis).toBe('exact')
+    const result = predictNextProbabilities([ones, ones], 1)
+    expect(result).toMatchObject({ basis: 'overdrawn', observedRounds: 2, observedCards: 8 })
+    expect(result.probabilities).toEqual(THEORETICAL_PROBABILITY)
+    // 카드를 적지 않은 판까지 세면 416장을 넘는 경우
+    const bare = Array.from({ length: 104 }, () => ({}))
+    expect(predictNextProbabilities([ones, ...bare.slice(1)]).basis).toBe('exact')
+    expect(predictNextProbabilities([ones, ...bare]).basis).toBe('overdrawn')
+  })
+
+  it('기록된 카드가 없으면 판이 많아도 카드가 없다고 한다', () => {
+    expect(predictNextProbabilities(Array.from({ length: 200 }, () => ({}))).basis).toBe('theoretical')
+  })
+
+  it('남은 카드가 모자라도 한 슈에 든 만큼이면 섞였다고 하지 않는다', () => {
+    const rounds = fourCardRounds(8)
+    expect(rounds).toHaveLength(104)
+    expect(predictNextProbabilities(rounds)).toMatchObject({ basis: 'tooFewLeft', remainingCards: 0 })
+    expect(predictNextProbabilities([...rounds, {}]).basis).toBe('overdrawn')
+  })
+
+  it('한 슈만 담은 기록은 카드를 일부만 적었어도 섞였다고 하지 않고, 두 슈를 이으면 알아낸다', { timeout: 60_000 }, () => {
+    for (let seed = 1; seed <= 3000; seed += 1) {
+      const rounds = dealtShoe(seed)
+      // 시드마다 카드를 적은 비율을 달리한다.
+      const partly = rounds.map((round, index) => ((index * 7 + seed) % 10 < seed % 11 ? round : {}))
+      expect(isOverdrawn(rounds), `seed ${seed}`).toBe(false)
+      expect(isOverdrawn(partly), `seed ${seed}, 일부만 적음`).toBe(false)
+      if (seed % 100 === 0) expect(isOverdrawn([...rounds, ...dealtShoe(seed + 10_000)]), `seed ${seed}, 두 슈`).toBe(true)
+    }
   })
 
   it('남은 카드가 6장보다 적으면 카드가 없는 경우와 다른 까닭으로 이론값을 준다', () => {

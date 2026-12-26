@@ -3,7 +3,8 @@
 // 승부 예측이 아니며 베팅을 권하지 않는다. 값은 대개 기본값에서 ±1%p 안에 머물지만,
 // 남은 카드가 1덱(52장)보다 적은 슈 막바지에는 더 크게 움직일 수 있다(측정은 설계 문서 0장).
 import { exactOdds, type Probability } from './exactOdds.ts'
-import { createShoeState, isValidObservation, observeCards, totalCards } from './shoeState.ts'
+import { areHandCards } from './handCards.ts'
+import { createShoeState, isOverdrawn, observeCards, totalCards } from './shoeState.ts'
 import type { Round, Winner } from './types.ts'
 
 export type { Probability } from './exactOdds.ts'
@@ -19,9 +20,12 @@ const OUTCOMES = ['banker', 'player', 'tie'] as const satisfies readonly Winner[
 
 export interface Prediction {
   probabilities: Probability
-  /** exact: 관측 카드로 계산. theoretical: 관측 카드가 없어 이론값. tooFewLeft: 남은 카드가 6장보다 적어 이론값 */
-  basis: 'exact' | 'theoretical' | 'tooFewLeft'
-  /** 카드가 기록되어 계산에 쓴 판 수 */
+  /**
+   * exact: 관측 카드로 계산. 나머지는 모두 이론값이다.
+   * theoretical: 관측 카드가 없음. overdrawn: 한 슈에서 나올 수 없는 기록. tooFewLeft: 남은 카드가 6장보다 적음
+   */
+  basis: 'exact' | 'theoretical' | 'overdrawn' | 'tooFewLeft'
+  /** 카드가 기록된 판 수 */
   observedRounds: number
   observedCards: number
   remainingCards: number
@@ -29,25 +33,21 @@ export interface Prediction {
 
 /**
  * 카드가 달린 판만 슈에서 차감한다. 카드 없는 판은 교환가능성 때문에 건너뛰어도 수학적으로 정확하다.
- * 재고를 넘는 판(다른 슈가 섞인 기록 등)은 무시한다.
+ * 한 슈에서 나올 수 없는 기록(다른 슈가 섞임 등)이면 어느 판이 틀렸는지 알 수 없으므로 카드로 계산하지 않는다.
  */
 export function predictNextProbabilities(rounds: readonly Pick<Round, 'cards'>[], decks = 8): Prediction {
-  let state = createShoeState(decks)
-  let observedRounds = 0
-  let observedCards = 0
-  for (const round of rounds) {
-    const cards = round.cards
-    if (cards === undefined || !isValidObservation(state, cards)) continue
-    state = observeCards(state, cards)
-    observedRounds += 1
-    observedCards += cards.length
-  }
-  const remainingCards = totalCards(state)
-  if (observedCards === 0 || remainingCards < 6) {
-    const basis = observedCards === 0 ? 'theoretical' : 'tooFewLeft'
-    return { probabilities: { ...THEORETICAL_PROBABILITY }, basis, observedRounds, observedCards, remainingCards }
-  }
-  return { probabilities: exactOdds(state.counts), basis: 'exact', observedRounds, observedCards, remainingCards }
+  const hands = rounds.flatMap(({ cards }) => (areHandCards(cards) ? [cards] : []))
+  const observedRounds = hands.length
+  const observedCards = hands.reduce((sum, cards) => sum + cards.length, 0)
+  const shoe = createShoeState(decks)
+  const remainingCards = Math.max(0, totalCards(shoe) - observedCards)
+  const basis =
+    observedCards === 0 ? 'theoretical' : isOverdrawn(rounds, decks) ? 'overdrawn' : remainingCards < 6 ? 'tooFewLeft' : 'exact'
+  const probabilities =
+    basis === 'exact'
+      ? exactOdds(hands.reduce((state, cards) => observeCards(state, cards), shoe).counts)
+      : { ...THEORETICAL_PROBABILITY }
+  return { probabilities, basis, observedRounds, observedCards, remainingCards }
 }
 
 /** API나 모델이 돌려준 값이 확률 세 개인지 확인하고 합이 1이 되게 고른다. 아니면 null. */

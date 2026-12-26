@@ -137,13 +137,24 @@ export function PredictionPanel({ rounds }: { rounds: readonly Round[] }) {
   return (
     <section className="panel prediction" aria-labelledby={id}>
       <h2 id={id}>{t.prediction.title}</h2>
+      {/* 낭독기가 경고가 생긴 때에만 읽도록 영역은 늘 두고, 판마다 바뀌는 값은 넣지 않는다. */}
+      <div className="prediction-warning" role="status">
+        {prediction.basis === 'overdrawn' && (
+          <div className="alert alert-warn">
+            <div>
+              <strong>{t.prediction.overdrawn.title}</strong>
+              <p>{t.prediction.overdrawn.body}</p>
+            </div>
+          </div>
+        )}
+      </div>
       {rows(prediction.probabilities)}
       <p className="muted">
         {prediction.basis === 'exact'
           ? format(t.prediction.basis.exact, { cards: prediction.observedCards, rounds: prediction.observedRounds, remaining: prediction.remainingCards })
           : prediction.basis === 'tooFewLeft'
             ? format(t.prediction.basis.tooFewLeft, { remaining: prediction.remainingCards })
-            : t.prediction.basis.theoretical}
+            : t.prediction.basis[prediction.basis]}
       </p>
       <p className="muted">{t.prediction.range}</p>
       {account.status === 'signed-in' ? (
