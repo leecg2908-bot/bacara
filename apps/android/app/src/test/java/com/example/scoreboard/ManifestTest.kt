@@ -63,6 +63,12 @@ class ManifestTest {
     }
 
     @Test
+    fun `런처가 모양을 정하는 적응형 아이콘을 쓴다`() {
+        assertEquals("@mipmap/ic_launcher", all("application").single().android("icon"))
+        assertTrue(File("src/main/res/mipmap-anydpi-v26/ic_launcher.xml").readText().contains("<adaptive-icon"))
+    }
+
+    @Test
     fun `임시 com_example 패키지 이름을 쓰지 않는다`() {
         val pkg = manifest.getAttribute("package")
         assertTrue(pkg.isNotBlank())

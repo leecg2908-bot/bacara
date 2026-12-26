@@ -9,6 +9,6 @@
 | [Capacitor](https://github.com/ionic-team/capacitor) 9.2.1 | 안드로이드 앱에서 웹 화면을 띄우는 틀. 앱에만 들어간다 | MIT | `LICENSES/capacitor.txt` |
 | AndroidX, Kotlin, Guava, JSpecify (71개, 목록은 `LICENSES/android-libraries.txt`) | 안드로이드 앱의 기본 라이브러리. 앱에만 들어간다 | Apache-2.0 | `LICENSES/apache-2.0.txt` |
 
-앱 아이콘(`apps/web/public/icons`, `apps/android/app/src/main/res/drawable/ic_app.xml`)은 직접 그렸다. PNG는 `icon.svg`를 그대로 옮긴 것이다.
+앱 아이콘(`apps/web/public/icons`, `apps/android/app/src/main/res/drawable/ic_app.xml`, `ic_launcher_foreground.xml`)은 직접 그렸다. PNG는 `icon.svg`를 그대로 옮긴 것이다.
 
 가져온 파일에는 첫 줄 주석으로 원본 경로를 적는다. 이미지, 소리, 글꼴을 추가하면 이 표에 출처와 라이선스를 적는다.

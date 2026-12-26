@@ -5,6 +5,9 @@ import { join } from 'node:path'
 
 const exists = (path) => Boolean(path) && existsSync(path)
 
+/** assembleRelease는 기기에 바로 넣는 APK, bundleRelease는 Google Play에 올리는 묶음(.aab)이다. */
+export const tasks = [':app:testDebugUnitTest', ':app:checkLicenses', ':app:assembleDebug', ':app:assembleRelease', ':app:bundleRelease']
+
 /** 앱을 만들기 전에 갖춰야 하는데 빠진 것 */
 export function missingTools(root, env) {
   const missing = []
@@ -21,7 +24,6 @@ if (import.meta.main) {
     console.error(['안드로이드 앱을 만들 수 없다.', ...missing].join('\n- '))
     process.exitCode = 1
   } else {
-    const tasks = [':app:testDebugUnitTest', ':app:checkLicenses', ':app:assembleDebug', ':app:assembleRelease']
     const { status } = spawnSync('./gradlew', ['--console=plain', ...tasks], { cwd: join(root, 'apps/android'), stdio: 'inherit' })
     process.exitCode = status ?? 1
   }

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { missingTools } from './android-check.mjs'
+import { missingTools, tasks } from './android-check.mjs'
 
 const here = import.meta.dirname
 
@@ -24,6 +24,10 @@ describe('안드로이드 앱을 만들 준비', () => {
     for (const value of [undefined, '', '/없는/폴더']) {
       expect(missingTools(repoWithAssets(), { ...env, [name]: value })).toEqual([expect.stringContaining(name)])
     }
+  })
+
+  it('스토어에 올릴 묶음(.aab)까지 만들어 본다', () => {
+    expect(tasks).toEqual([':app:testDebugUnitTest', ':app:checkLicenses', ':app:assembleDebug', ':app:assembleRelease', ':app:bundleRelease'])
   })
 
   it('웹을 아직 넣지 않았으면 넣는 명령을 알린다', () => {
