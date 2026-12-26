@@ -392,6 +392,10 @@ describe('서버 계정은 지웠지만 기기를 정리하지 못했을 때', (
         if (state.isFull) throw new DOMException('full', 'QuotaExceededError')
         account.set({ status: 'signed-out' })
       },
+      signOut: async () => account.set({ status: 'signed-out' }),
+      checkStorage: async () => {
+        throw new Error('IndexedDB is not available')
+      },
     }
     const whenAlive = async () => {
       if (state.isDeleted) throw new ApiError(401, 'UNAUTHENTICATED')
@@ -400,7 +404,7 @@ describe('서버 계정은 지웠지만 기기를 정리하지 못했을 때', (
       await whenAlive()
       state.isDeleted = true
     })
-    const api = { me: whenAlive, deleteAccount }
+    const api = { me: whenAlive, deleteAccount, logout: whenAlive }
     const openScreen = () => {
       cleanup()
       const fake = fakeServices({ shoes: [shoeOf('BP')] })
@@ -458,6 +462,19 @@ describe('서버 계정은 지웠지만 기기를 정리하지 못했을 때', (
     expect(deleteAccount).toHaveBeenCalledTimes(1)
     openScreen()
     expect(screen.queryByText(/이 기기의 정리만 남았어요/)).toBeNull()
+  })
+
+  it('정리하지 않고 로그아웃한 뒤 새로 로그인할 때의 저장 오류를 지운 계정의 일로 알리지 않는다', async () => {
+    const { openScreen } = device()
+    const { user } = openScreen()
+    await failToDelete(user)
+    await user.click(within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: '취소', hidden: true }))
+    await user.click(button('로그아웃'))
+    await user.type(await screen.findByRole('textbox', { name: '이메일' }), EMAIL)
+    await user.click(button('코드 받기'))
+    const message = (await screen.findByRole('alert')).textContent
+    expect(message).toContain('이 기기에 저장할 수 없어요')
+    expect(message).not.toContain('이미 삭제했어요')
   })
 
   it('다른 탭에서 같은 이메일로 새로 로그인하면 새 계정을 지운 계정으로 보지 않는다', async () => {
