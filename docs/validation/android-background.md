@@ -40,7 +40,7 @@ JDK 21 이상과 안드로이드 SDK(플랫폼 37, 빌드 도구 37)가 필요�
 npm run android:check
 ```
 
-웹을 새로 만들어 앱에 넣고, 단위 시험과 라이선스 검사를 한 뒤 디버그 앱을 만든다. 앱은 `apps/android/app/build/outputs/apk/debug/app-debug.apk`에 있다. CI에서는 돌지 않는다.
+웹을 새로 만들어 앱에 넣고, 단위 시험과 라이선스 검사를 한 뒤 디버그 앱을 만든다. 앱은 `apps/android/app/build/outputs/apk/debug/app-debug.apk`에 있다. CI의 `android` 작업도 같은 명령을 돌린다.
 
 - WebView가 111보다 낮으면 업데이트 안내만 보여 준다.
 - 기본 앱 ID는 `io.github.leecg2908.bacara`이며, 스토어 등록 전 최종 도메인/이름(H-07) 확정 시 `-PapplicationId`로 지정할 수 있다.
