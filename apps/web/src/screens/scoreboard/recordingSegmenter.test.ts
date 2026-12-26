@@ -93,17 +93,19 @@ function stubMedia({
         },
       })
       video.load = vi.fn()
-      video.pause = vi.fn()
+      // 진짜 영상처럼 멈춘 뒤에는 재생 끝(ended)이 오지 않는다. 남은 타이머가 시험이 끝난 뒤에 울리지도 않는다.
+      let playing: ReturnType<typeof setTimeout> | undefined
+      video.pause = vi.fn(() => clearTimeout(playing))
       video.play = vi.fn(async () => {
         if (endWithoutFrameCallback) {
           // 프레임 콜백이 다시 불리지 않고 바로 재생 끝(ended)이 오는 경우를 흉내 낸다.
-          setTimeout(() => {
+          playing = setTimeout(() => {
             currentTime = duration
             ended = true
             video.dispatchEvent(new Event('ended'))
           }, 10)
         } else {
-          setTimeout(() => {
+          playing = setTimeout(() => {
             currentTime = duration
           }, 10)
         }
