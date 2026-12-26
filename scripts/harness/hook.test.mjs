@@ -11,7 +11,7 @@ const task = (id, change = {}) => ({ id, title: `${id} 제목`, brief: `${id} �
 const done = (board, id) => board.finish(id, { status: 'done', summary: `${id} 요약` })
 
 let root, board
-const start = (...tasks) => board.create({ goal: '시험' }, tasks)
+const start = (...tasks) => board.create({ goal: '시험', frozen: ['src/T1/taken.ts'] }, tasks)
 const stop = (agent, wait = 5_000) => onStop(board, agent, root, wait)
 /** 훅이 기다리기 시작했음을 작업판의 기록으로 확인한다. */
 const idle = (count = 1) => expect.poll(() => board.events().filter((event) => event.type === 'idle').length).toBe(count)
@@ -139,6 +139,7 @@ describe('도구를 쓰기 전', () => {
     expect(why(edit(join(root, 'src/T2/a.ts')))).toContain('범위 밖')
     expect(why(edit(join(root, 'src/T1/../T2/a.ts')))).toContain('범위 밖')
     expect(why(edit('/etc/hosts'))).toContain('밖의 파일')
+    expect(why(edit('src/T1/taken.ts'))).toContain('다른 에이전트가 고치고')
   })
 
   it('임시 폴더에는 쓸 수 있다', () => expect(edit('/tmp/pad/a.mjs', { scratchpad_dir: '/tmp/pad' })).toBeUndefined())
@@ -189,7 +190,7 @@ describe('제출', () => {
     write('.gitignore', '.harness/\n')
     git('add', '.')
     git('commit', '-qm', 'init')
-    board.create({ goal: '시험', trailer: 'Co-Authored-By: test <test@example.com>' }, [task('T1', { verify: ['test "$(cat src/T1/a.txt)" = 고침'] }), task('T2')])
+    board.create({ goal: '시험', frozen: ['src/T1/taken.ts'], trailer: 'Co-Authored-By: test <test@example.com>' }, [task('T1', { verify: ['test "$(cat src/T1/a.txt)" = 고침'] }), task('T2')])
     await stop('a')
     await stop('b')
   })
@@ -209,6 +210,13 @@ describe('제출', () => {
     expect(git('show', '--name-only', '--format=%B', commit)).toMatch(/^fix: a\n\nCo-Authored-By: test[\s\S]*\nsrc\/T1\/a\.txt\n$/)
     expect(git('status', '--porcelain', '-uall').trim().split('\n').sort()).toEqual(['?? src/T2/b.txt', '?? stray.txt'])
     expect(board.events().find((event) => event.type === 'stray')).toMatchObject({ files: ['stray.txt'] })
+  })
+
+  it('다른 에이전트가 고치는 파일을 건드렸으면 커밋하지 않는다', async () => {
+    write('src/T1/a.txt', '고침')
+    write('src/T1/taken.ts', '')
+    await expect(submit(board, root, 'T1', { message: 'fix: a', summary: '고침' })).rejects.toThrow('src/T1/taken.ts')
+    expect(board.result('T1')).toBeUndefined()
   })
 
   it('이미 끝났거나 맡지 않은 작업은 제출할 수 없다', async () => {

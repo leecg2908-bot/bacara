@@ -71,6 +71,7 @@ export function guard(board, worker, root, { tool_name: tool, tool_input: input,
   if (scratchpad && isInside(scratchpad, path)) return undefined
   if (!isInside(root, path)) return deny(`${root} 밖의 파일은 고칠 수 없습니다.`)
   if (!task) return deny('맡은 작업이 없습니다. 답을 끝내면 다음 작업이 배정됩니다.')
+  if (inScope(board.meta().frozen ?? [], relative(root, path))) return deny(`${relative(root, path)}은 다른 에이전트가 고치고 있어 아무도 고칠 수 없습니다. 고칠 까닭이 있으면 --followup으로 적으세요.`)
   if (inScope(task.scope, relative(root, path))) return undefined
   return deny(`${relative(root, path)}은 작업 ${task.id}의 범위 밖입니다. 고칠 까닭이 있으면 제출할 때 --followup으로 적으세요.`)
 }

@@ -1,14 +1,19 @@
 // 워커에게 건네는 글.
+import { inScope } from './plan.mjs'
+
 const list = (items) => items.map((item) => `- ${item}`).join('\n')
 
 export function briefFor(board, task, root) {
-  const enter = [`cd ${root}`, board.meta().prelude].filter(Boolean).join(' && ')
+  const { prelude, frozen = [] } = board.meta()
+  const enter = [`cd ${root}`, prelude].filter(Boolean).join(' && ')
+  const taken = frozen.filter((file) => inScope([...task.scope, ...(task.review ?? [])], file))
   const parts = [
     `[하네스] 작업 ${task.id}: ${task.title}`,
     `Bash 명령은 매번 이렇게 시작하세요: ${enter} && ...`,
     task.brief,
     task.review?.length > 0 && `읽고 살필 범위:\n${list(task.review)}`,
     task.scope.length > 0 ? `고칠 수 있는 파일 (이 밖은 훅이 막습니다):\n${list(task.scope)}` : '읽기 전용 작업입니다. 저장소 파일을 고치지 마세요.',
+    taken.length > 0 && `다른 에이전트가 지금 고치고 있어 손대면 안 되는 파일 (찾은 문제는 --followup으로):\n${list(taken)}`,
     task.verify.length > 0 && `제출할 때 하네스가 직접 돌려 완료를 판정하는 명령:\n${list(task.verify)}`,
   ]
   for (const id of task.after) {

@@ -38,15 +38,17 @@ export async function submit(board, root, id, { message, summary, followup = [] 
   if (!task || !board.claim(id) || board.result(id)) throw new Error(`지금 진행 중인 작업이 아닙니다: ${id}`)
   if (!summary) throw new Error('--summary가 필요합니다.')
 
+  const { prelude, trailer, frozen = [] } = board.meta()
   const changed = changedFiles(root)
   const mine = changed.filter((file) => inScope(task.scope, file))
+  const taken = mine.filter((file) => inScope(frozen, file))
+  if (taken.length > 0) throw new Error(`다른 에이전트가 고치는 파일입니다. 되돌리고 --followup으로 적으세요: ${taken.join(', ')}`)
   if (mine.length > 0 && !message) throw new Error('고친 파일이 있으면 --message가 필요합니다.')
   const active = board.tasks().filter((other) => board.state(other) === 'working')
   const strays = changed.filter((file) => !active.some((other) => inScope(other.scope, file)))
   if (strays.length > 0) board.log('stray', { task: id, files: strays })
 
   const code = mine.filter((file) => /\.(?:[cm]?js|tsx?)$/.test(file) && existsSync(join(root, file)))
-  const { prelude, trailer } = board.meta()
   const checks = [...(code.length > 0 ? [`npx eslint --no-warn-ignored ${code.map((file) => `'${file}'`).join(' ')}`] : []), ...task.verify]
   for (const name of checks) {
     const { status, stdout, stderr } = spawnSync([prelude, name].filter(Boolean).join(' && '), { cwd: root, encoding: 'utf8', shell: true, maxBuffer: 64 * 1024 * 1024 })
