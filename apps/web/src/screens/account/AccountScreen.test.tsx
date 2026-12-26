@@ -4,7 +4,12 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ServicesContext } from '../../app/ServicesContext.ts'
 import { ToastProvider } from '../../layout/Toast.tsx'
+import type { AccountState } from '../../state/types.ts'
+import { createValue } from '../../state/value.ts'
+import { createAccountService } from '../../sync/accountService.ts'
 import { ApiError } from '../../sync/apiClient.ts'
+import type { AccountApi } from '../../sync/apiClient.ts'
+import type { SyncEngine } from '../../sync/syncEngine.ts'
 import { fakeServices, shoeOf } from '../../testing/fakeServices.ts'
 import { AccountScreen } from './AccountScreen.tsx'
 
@@ -372,6 +377,102 @@ describe('계정 삭제', () => {
     expect((await dialog.findByRole('alert', { hidden: true })).textContent).toContain('서버에 문제가 있어요')
     expect(clear).not.toHaveBeenCalled()
     expect((dialog.getByRole('button', { name: '계정 삭제', hidden: true }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
+describe('서버 계정은 지웠지만 기기를 정리하지 못했을 때', () => {
+  /** 저장 공간이 모자란 기기. 화면을 다시 열어도 서버의 계정은 지워진 채로 있다. */
+  function device() {
+    const account = createValue<AccountState>(signedIn)
+    const state = { isFull: true, isDeleted: false }
+    const engine = {
+      account,
+      expire: async () => account.set({ status: 'expired', email: EMAIL }),
+      forget: async () => {
+        if (state.isFull) throw new DOMException('full', 'QuotaExceededError')
+        account.set({ status: 'signed-out' })
+      },
+    }
+    const whenAlive = async () => {
+      if (state.isDeleted) throw new ApiError(401, 'UNAUTHENTICATED')
+    }
+    const deleteAccount = vi.fn(async () => {
+      await whenAlive()
+      state.isDeleted = true
+    })
+    const api = { me: whenAlive, deleteAccount }
+    const openScreen = () => {
+      cleanup()
+      const fake = fakeServices({ shoes: [shoeOf('BP')] })
+      fake.services.account = createAccountService(api as unknown as AccountApi, engine as unknown as SyncEngine)
+      render(<ServicesContext value={fake.services}><ToastProvider><AccountScreen /></ToastProvider></ServicesContext>)
+      return { ...fake, user: userEvent.setup() }
+    }
+    return { state, account, deleteAccount, openScreen }
+  }
+  const confirmIn = () => within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: '계정 삭제', hidden: true })
+  async function failToDelete(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(button('계정 삭제'))
+    await user.click(confirmIn())
+    return (await screen.findByRole('alert', { hidden: true })).textContent
+  }
+
+  it('계정은 이미 지웠고 이 기기의 정리만 남았다고 알리고, 다시 누르면 끝낸다', async () => {
+    const { state, openScreen } = device()
+    const { user } = openScreen()
+    const message = await failToDelete(user)
+    expect(message).toContain('계정과 서버 기록은 이미 삭제했어요')
+    expect(message).toContain('이 기기의 정리만 남았어요')
+    state.isFull = false
+    await user.click(confirmIn())
+    expect(await screen.findByText(/^계정을 삭제했어요/)).toBeTruthy()
+    expect(emailInput()).toBeTruthy()
+  })
+
+  it('창을 닫아도 계정이 남아 있는 것처럼 보이지 않는다', async () => {
+    const { openScreen } = device()
+    const { user } = openScreen()
+    await failToDelete(user)
+    await user.click(within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: '취소', hidden: true }))
+    expect(screen.getByText(/이 기기의 정리만 남았어요/)).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: '내 계정' })).toBeNull()
+  })
+
+  it('새로고침한 뒤 서버가 로그인이 끝났다고 해도 다시 로그인하라고 하지 않고, 남은 정리를 끝낸다', async () => {
+    const { state, account, deleteAccount, openScreen } = device()
+    await failToDelete(openScreen().user)
+    const { user } = openScreen()
+    await waitFor(() => expect(account.getSnapshot().status).toBe('expired'))
+    expect(screen.queryByText(/다시 로그인해 주세요/)).toBeNull()
+    expect(screen.queryByRole('textbox', { name: '이메일' })).toBeNull()
+    expect(screen.getByText(/이 기기의 정리만 남았어요/)).toBeTruthy()
+
+    await user.click(button('남은 정리 마치기'))
+    expect((await screen.findByRole('alert')).textContent).toContain('이 기기에 저장할 수 없어요')
+    state.isFull = false
+    await user.click(button('남은 정리 마치기'))
+    expect(await screen.findByText(/^계정을 삭제했어요/)).toBeTruthy()
+    expect(emailInput().value).toBe('')
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById('content')))
+    // 정리만 남았을 때는 서버에 삭제를 다시 부탁하지 않는다.
+    expect(deleteAccount).toHaveBeenCalledTimes(1)
+    openScreen()
+    expect(screen.queryByText(/이 기기의 정리만 남았어요/)).toBeNull()
+  })
+
+  it('다른 탭에서 같은 이메일로 새로 로그인하면 새 계정을 지운 계정으로 보지 않는다', async () => {
+    const { openScreen } = device()
+    const { user } = openScreen()
+    await failToDelete(user)
+    await user.click(within(screen.getByRole('dialog', { hidden: true })).getByRole('button', { name: '취소', hidden: true }))
+    expect(screen.queryByRole('heading', { name: '내 계정' })).toBeNull()
+    // 이메일이 같아 계정 상태는 바뀌지 않는다. 다른 탭이 저장소를 바꾼 것만 알 수 있다.
+    act(() => {
+      localStorage.clear()
+      window.dispatchEvent(new StorageEvent('storage'))
+    })
+    expect(screen.getByRole('heading', { name: '내 계정' })).toBeTruthy()
+    expect(screen.queryByText(/이 기기의 정리만 남았어요/)).toBeNull()
   })
 })
 

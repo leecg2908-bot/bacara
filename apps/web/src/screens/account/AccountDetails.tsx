@@ -10,10 +10,10 @@ import { SyncText } from './SyncText.tsx'
 import { useAccountError } from './useAccountError.ts'
 import { useSyncNow } from './useSyncNow.ts'
 
-export function AccountDetails({ email }: { email: string }) {
+export function AccountDetails({ email, isRemoved }: { email: string; isRemoved: boolean }) {
   return (
     <>
-      <AccountInfo email={email} />
+      {!isRemoved && <AccountInfo email={email} />}
       <SessionActions />
     </>
   )

@@ -41,6 +41,9 @@ export const account = defineMessages({
       done: '계정을 삭제했어요. 이 기기의 기록은 남아 있어요.',
       doneAll: '계정과 이 기기의 기록을 삭제했어요',
       deviceFailed: '계정은 삭제했지만 이 기기의 기록은 삭제하지 못했어요. 설정에서 다시 시도해 주세요.',
+      unfinishedTitle: '계정 삭제 마무리',
+      unfinished: '계정과 서버 기록은 이미 삭제했어요. 이 기기의 정리만 남았어요. 브라우저의 사이트 데이터 설정과 저장 공간을 확인한 뒤 다시 시도하면 이어서 끝내요.',
+      finish: '남은 정리 마치기',
     },
     sync: {
       off: '이 기기에만 저장하고 있어요',
@@ -105,6 +108,9 @@ export const account = defineMessages({
       done: 'Account deleted. The records on this device are still here.',
       doneAll: 'Deleted the account and the records on this device',
       deviceFailed: 'The account was deleted, but the records on this device were not. Try again in Settings.',
+      unfinishedTitle: 'Finish deleting the account',
+      unfinished: 'Your account and its server records are already deleted. Only the cleanup on this device is left. Check the site data settings of your browser and the free space, then try again to finish.',
+      finish: 'Finish the cleanup',
     },
     sync: {
       off: 'Saved on this device only',
@@ -169,6 +175,9 @@ export const account = defineMessages({
       done: '已删除账户。本设备上的记录仍然保留。',
       doneAll: '已删除账户和本设备上的记录',
       deviceFailed: '账户已删除，但本设备上的记录未能删除。请在设置中重试。',
+      unfinishedTitle: '完成账户删除',
+      unfinished: '账户和服务器记录已经删除，只剩本设备上的清理尚未完成。请检查浏览器的网站数据设置和存储空间，然后重试即可继续完成。',
+      finish: '完成剩余清理',
     },
     sync: {
       off: '仅保存在本设备上',

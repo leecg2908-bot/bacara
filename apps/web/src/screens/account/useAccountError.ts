@@ -1,4 +1,5 @@
 import { useI18n } from '../../i18n/useI18n.ts'
+import { removedMark } from '../../sync/accountService.ts'
 import { ApiError } from '../../sync/apiClient.ts'
 
 /** 서버의 오류 코드를 화면 문구로 바꾼다. */
@@ -7,7 +8,7 @@ export function useAccountError(): (error: unknown) => string {
   const words = t.account.error
   return (error) => {
     // 서버의 오류는 모두 ApiError다. 남은 것은 로그인 상태를 기기에 저장하지 못한 것이다.
-    if (!(error instanceof ApiError)) return words.storage
+    if (!(error instanceof ApiError)) return removedMark.getSnapshot() ? t.account.remove.unfinished : words.storage
     switch (error.code) {
       case 'NETWORK':
         return words.offline

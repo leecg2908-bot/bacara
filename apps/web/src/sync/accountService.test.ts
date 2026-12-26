@@ -66,6 +66,7 @@ describe('계정', () => {
     await expect(service.remove()).rejects.toThrow('quota')
     await service.remove()
     expect(calls).toEqual(['forget'])
+    expect(deleteAccount).toHaveBeenCalledTimes(1)
     // 정리를 마친 뒤의 401은 다시 만료다.
     await expect(service.remove()).rejects.toThrow('UNAUTHENTICATED')
   })
