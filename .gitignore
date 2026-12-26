@@ -35,6 +35,7 @@ test-results/
 # 작업 폴더와 개인 설정
 /worktree/
 /.claude/worktrees/
+/.harness/
 /.claude/settings.local.json
 .DS_Store
 *.dmg
