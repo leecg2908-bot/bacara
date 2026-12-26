@@ -9,7 +9,7 @@ const read = (path) => readFileSync(join(here, path), 'utf8')
 export async function buildPage() {
   const [{ output }] = await build({
     configFile: false,
-    envFile: false,
+    envDir: false,
     root: here,
     logLevel: 'error',
     build: { write: false, target: 'es2022', lib: { entry: 'app.js', formats: ['iife'], name: 'ReplayLab' } },

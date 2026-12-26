@@ -13,6 +13,14 @@ export function screenOf(count) {
   return placeInScreen(drawPanel(rounds, SCREEN_PROFILES[0]), { width: 640, height: 360 }, { x: 24, y: 140 }).frame
 }
 
+/** 41~44판의 누적 화면을 2초씩 보여 주는 영상을 만든다. */
+export function writeDemo(path) {
+  const input = Buffer.concat([41, 42, 43, 44].flatMap((count) => new Array(10).fill(Buffer.from(screenOf(count).data))))
+  const options = '-v error -f rawvideo -pix_fmt rgba -s 640x360 -r 5 -i - -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv420p -an -y'.split(' ')
+  const { status, stderr } = spawnSync('ffmpeg', [...options, path], { input })
+  if (status !== 0) throw new Error(stderr?.toString() || 'ffmpeg이 필요합니다.')
+}
+
 const shoe = (text, number) => ({
   id: `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`,
   title: `시험 슈 ${number}`, status: 'closed', startedAt: 1000, updatedAt: 80_000, revision: 0, schemaVersion: 1,
@@ -22,9 +30,5 @@ const shoe = (text, number) => ({
 if (import.meta.main) {
   writeFileSync(join(import.meta.dirname, 'backup.json'), shoesToJson([shoe('PBTBP', 1), shoe('BBPPPBTBp', 2)]))
   mkdirSync(join(import.meta.dirname, 'dist'), { recursive: true })
-  // 41~44판의 누적 화면을 2초씩 보여 준다.
-  const input = Buffer.concat([41, 42, 43, 44].flatMap((count) => new Array(10).fill(Buffer.from(screenOf(count).data))))
-  const options = '-v error -f rawvideo -pix_fmt rgba -s 640x360 -r 5 -i - -c:v libvpx-vp9 -lossless 1 -pix_fmt yuv420p -an -y'.split(' ')
-  const { status, stderr } = spawnSync('ffmpeg', [...options, join(import.meta.dirname, 'dist/demo.webm')], { input })
-  if (status !== 0) throw new Error(stderr?.toString() || 'ffmpeg이 필요합니다.')
+  writeDemo(join(import.meta.dirname, 'dist/demo.webm'))
 }
