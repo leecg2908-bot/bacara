@@ -2,14 +2,44 @@ import { execFile } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { pathToFileURL } from 'node:url'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+// 읽는 데 가장 오래 걸린다. 첫 시험의 제한 시간에 들지 않게 미리 읽는다.
+import 'typescript'
 
 const script = join(import.meta.dirname, 'check-architecture.mjs')
 const dependencies = (...names) => JSON.stringify({ dependencies: Object.fromEntries(names.map((name) => [name, '*'])) })
 const folders = []
 afterAll(() => folders.forEach((folder) => rmSync(folder, { recursive: true, force: true })))
 
-/** 테스트를 동시에 실행하므로 테스트마다 자기 임시 폴더를 쓴다. */
+let runs = 0
+/**
+ * 프로세스를 새로 띄우면 검사(5ms)보다 typescript를 읽는 데(400ms) 시간을 다 쓴다.
+ * 주소를 바꿔 불러오면 스크립트가 처음부터 다시 실행된다. 인자와 출력을 함께 쓰므로 동시에 부르지 않는다.
+ */
+async function check(target) {
+  const { argv, exitCode } = process
+  const lines = []
+  const spies = ['log', 'error'].map((name) => vi.spyOn(console, name).mockImplementation((line) => lines.push(line)))
+  process.argv = [process.execPath, script, target]
+  process.exitCode = undefined
+  try {
+    await import(`${pathToFileURL(script).href}?run=${(runs += 1)}`)
+    return { status: process.exitCode ?? 0, output: lines.map((line) => `${line}\n`).join('') }
+  } finally {
+    process.argv = argv
+    process.exitCode = exitCode
+    spies.forEach((spy) => spy.mockRestore())
+  }
+}
+
+/** CI처럼 명령으로 실행한다. */
+const command = (target) =>
+  new Promise((done) => {
+    execFile(process.execPath, [script, target], (error, stdout, stderr) =>
+      done({ status: error ? error.code : 0, output: stdout + stderr }))
+  })
+
 function project() {
   const root = mkdtempSync(join(tmpdir(), 'architecture-'))
   folders.push(root)
@@ -17,16 +47,24 @@ function project() {
     mkdirSync(dirname(join(root, path)), { recursive: true })
     writeFileSync(join(root, path), content)
   }
-  const run = (target = root) =>
-    new Promise((done) => {
-      execFile(process.execPath, [script, target], (error, stdout, stderr) =>
-        done({ status: error ? error.code : 0, output: stdout + stderr }))
-    })
+  const run = (target = root) => check(target)
   write('packages/core/src/index.ts', 'export const ok = 1\n')
   return { root, write, run }
 }
 
-describe.concurrent('check-architecture', () => {
+describe('check-architecture', () => {
+  // 프로세스 하나에 CPU 0.5초를 쓴다. 코어마다 일이 17개씩 밀린 기계에서는 9초가 걸린다.
+  it('명령으로 실행해도 종료 코드와 출력이 같다', { timeout: 60_000 }, async () => {
+    const good = project()
+    const bad = project()
+    bad.write('packages/core/src/bad.ts', 'export const a = Date.now()')
+    const [passed, failed] = await Promise.all([command(good.root), command(bad.root)])
+    expect(passed.status).toBe(0)
+    expect(passed).toEqual(await good.run())
+    expect(failed.status).toBe(1)
+    expect(failed).toEqual(await bad.run())
+  })
+
   it('허용된 가져오기와 사용은 통과한다 (functions, apps/android 없음)', async () => {
       const { write, run } = project()
     write('packages/core/src/a.ts', [

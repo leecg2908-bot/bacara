@@ -20,6 +20,8 @@ const WINNER: Record<string, Winner> = { B: 'banker', P: 'player', T: 'tie' }
 
 const RANDOM_SEED = 20261223
 const RANDOM_SHOES = 6000
+/** 제한 시간은 시험마다 재므로 나눠 돌린다. 시드가 이어져 나누기 전과 같은 슈를 본다. */
+const SHOES_PER_TEST = 1000
 const BIASED_SEED = 77000000
 const BIASED_SHOES = 800
 /** 슈마다 문로를 확인하는 지점 수. 마지막 지점(슈 전체)을 포함한다. */
@@ -99,9 +101,10 @@ function compareRoads(records: readonly RoadInput[], fault?: Fault): Difference 
 /** 문로 색과 예상 칸을 판정기, 그리고 실제로 그 판을 넣은 제품 결과와 비교한다. */
 function compareAsk(records: readonly RoadInput[], fault?: Fault): Difference | null {
   const asked = buildAskRoad(records)
+  const lengths = ROADS.map(([, n]) => buildDerivedRoad(records, n).length)
   for (const side of SIDES) {
     const added: RoadInput[] = [...records, { id: 'next', winner: side, playerPair: false, bankerPair: false }]
-    for (const [name, n] of ROADS) {
+    for (const [road, [name, n]] of ROADS.entries()) {
       const color: RoadColor | null = asked[side][name]
       const cell = asked.previewCells[side][name]
       const shown = `${color ?? '없음'} @ ${position(cell)}`
@@ -110,9 +113,8 @@ function compareAsk(records: readonly RoadInput[], fault?: Fault): Difference | 
       const judged = differ(`問路 ${side} ${name}`, shown, `${expected.color ?? '없음'} @ ${position(expected.cell)}`)
       if (judged) return judged
 
-      const before = buildDerivedRoad(records, n)
       const after = buildDerivedRoad(added, n)
-      const last = after.length > before.length ? after.at(-1)! : null
+      const last = after.length > lengths[road]! ? after.at(-1)! : null
       const inserted = differ(
         `問路 ${side} ${name} (판을 실제로 넣은 결과)`,
         shown,
@@ -249,9 +251,11 @@ describe('판정기 손계산 사례', () => {
 })
 
 describe('무작위 비교', () => {
-  it(`실제 확률 ${RANDOM_SHOES}슈: 대로, 중국점, 問路`, { timeout: 120_000 }, () => {
-    const result = compareShoes('실제 확률', RANDOM_SHOES, RANDOM_SEED, realisticShoe)
-    expect(result.points).toBe(RANDOM_SHOES * ASK_POINTS)
+  const starts = Array.from({ length: RANDOM_SHOES / SHOES_PER_TEST }, (_, i) => i * SHOES_PER_TEST)
+
+  it.each(starts)(`실제 확률 ${RANDOM_SHOES}슈 중 %i번부터 ${SHOES_PER_TEST}슈: 대로, 중국점, 問路`, { timeout: 120_000 }, (start) => {
+    const result = compareShoes('실제 확률', SHOES_PER_TEST, RANDOM_SEED + start, realisticShoe)
+    expect(result.points).toBe(SHOES_PER_TEST * ASK_POINTS)
   })
 
   it(`긴 줄이 많은 ${BIASED_SHOES}슈: 꺾인 줄과 충돌`, { timeout: 120_000 }, () => {

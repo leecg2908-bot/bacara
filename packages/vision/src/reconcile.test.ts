@@ -442,6 +442,9 @@ it('밀린 대로에서도 이어서 기록한다', () => {
 })
 
 describe('무작위 누락 시험', () => {
+  /** 가장 긴 시험이 CPU 8초를 쓰고 거의 모두 구현의 계산이다. 코어마다 일이 17개씩 밀린 기계에서는 136초가 걸린다. */
+  const TIMEOUT = 180_000
+
   /** 화면을 1~most판씩 건너뛰며 보여 주고 기록을 정답과 비교한다. */
   function play(seed: number, shoes: number, errorRate: number, most = 3) {
     const random = seeded(seed)
@@ -499,7 +502,7 @@ describe('무작위 누락 시험', () => {
     expect(result.wrong, result.sample).toBe(0)
     expect(result.holds).toBe(0)
     expect(result.missed).toBe(0)
-  }, 60_000)
+  }, TIMEOUT)
 
   it('1~3판을 놓쳐도 잘못 기록하지 않고, 그림이 같을 때만 묻는다', () => {
     const result = play(31, 100, 0)
@@ -508,12 +511,12 @@ describe('무작위 누락 시험', () => {
     expect(result.missed).toBe(0)
     // 첫 결과와 타이를 함께 놓치면 BT와 TB의 그림이 같다.
     expect(result.holds / result.rounds).toBeLessThan(0.005)
-  }, 60_000)
+  }, TIMEOUT)
 
   it('칸을 0.2%씩 틀려도 잘못 기록한 판이 없다', () => {
     const result = play(32, 60, 0.002)
     expect(result.wrong, result.sample).toBe(0)
     expect(result.missed / result.rounds).toBeLessThan(0.001)
     expect(result.holds / result.rounds).toBeLessThan(0.01)
-  }, 60_000)
+  }, TIMEOUT)
 })
