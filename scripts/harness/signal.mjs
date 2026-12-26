@@ -1,18 +1,23 @@
 // 줄 작업이 없는 워커의 훅을 재워 두고, 다른 워커가 작업을 끝내는 순간 깨운다. 주기적으로 확인하거나 파일을 감시하지 않는다.
-import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readdirSync, readlinkSync, rmSync, symlinkSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/** 소켓 경로는 104자를 넘을 수 없어 작업판 폴더가 아니라 임시 폴더에 둔다. */
-const room = (dir) => join(tmpdir(), `harness-${createHash('sha256').update(dir).digest('hex').slice(0, 10)}`)
+/**
+ * 소켓 경로는 104자를 넘을 수 없어 임시 폴더에 두고, 작업판 폴더에는 그 소켓을 가리키는 링크를 둔다.
+ * 임시 폴더는 TMPDIR에 따라 훅과 명령이 다를 수 있어, 깨우는 쪽은 링크만 보고 찾는다.
+ */
+const room = (dir) => join(dir, 'waiting')
 
 /** 기다리기 시작한 뒤에 `check`를 한 번 부른다. 그 사이에 난 신호를 놓치지 않기 위해서다. */
 export async function waitForWork(dir, worker, check, timeoutMs) {
-  mkdirSync(room(dir), { recursive: true, mode: 0o700 })
-  const path = join(room(dir), worker)
-  rmSync(path, { force: true })
+  // 기다릴 때마다 이름이 달라야 한다. 이름을 다시 쓰면 죽은 소켓을 치우던 쪽이 방금 새로 연 소켓을 지운다.
+  const name = `${worker}-${randomUUID().slice(0, 8)}`
+  const path = join(tmpdir(), `harness-${name}`)
+  const link = join(room(dir), name)
+  mkdirSync(room(dir), { recursive: true })
   const wake = Promise.withResolvers()
   const server = createServer((socket) => {
     socket.on('error', () => {})
@@ -22,6 +27,7 @@ export async function waitForWork(dir, worker, check, timeoutMs) {
   await new Promise((resolve, reject) => server.once('error', reject).listen(path, resolve))
   const timer = setTimeout(() => wake.reject(new Error('timeout')), timeoutMs)
   try {
+    symlinkSync(path, link)
     const found = check()
     if (found !== undefined) return found
     await wake.promise
@@ -32,7 +38,7 @@ export async function waitForWork(dir, worker, check, timeoutMs) {
   } finally {
     clearTimeout(timer)
     server.close()
-    rmSync(path, { force: true })
+    rmSync(link, { force: true })
   }
 }
 
@@ -44,19 +50,24 @@ export async function wakeAll(dir) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error
   }
-  const woken = await Promise.all(
-    waiting.map(
-      (worker) =>
-        new Promise((resolve) => {
-          const path = join(room(dir), worker)
-          const socket = connect(path)
-          socket.once('connect', () => resolve(true)).once('error', () => {
-            rmSync(path, { force: true })
-            resolve(false)
-          })
-          socket.resume()
-        }),
-    ),
-  )
+  const woken = await Promise.all(waiting.map((name) => ring(join(room(dir), name))))
   return woken.filter(Boolean).length
+}
+
+function ring(link) {
+  let path
+  try {
+    path = readlinkSync(link)
+  } catch {
+    // 방금 스스로 깼다.
+    return false
+  }
+  return new Promise((resolve) => {
+    const socket = connect(path)
+    socket.once('connect', () => resolve(true)).once('error', ({ code }) => {
+      if (code === 'ECONNREFUSED' || code === 'ENOENT') for (const file of [link, path]) rmSync(file, { force: true })
+      resolve(false)
+    })
+    socket.resume()
+  })
 }

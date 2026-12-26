@@ -1,11 +1,12 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openBoard } from './board.mjs'
 import { next, statusText, submit } from './cli.mjs'
 import { guard, onFailure, onStop } from './hook.mjs'
+import { waitForWork, wakeAll } from './signal.mjs'
 
 const task = (id, change = {}) => ({ id, title: `${id} 제목`, brief: `${id} 할 일`, scope: [`src/${id}/`], after: [], verify: ['true'], ...change })
 const done = (board, id) => board.finish(id, { status: 'done', summary: `${id} 요약` })
@@ -15,6 +16,15 @@ const start = (...tasks) => board.create({ goal: '시험', frozen: ['src/T1/take
 const stop = (agent, wait = 5_000) => onStop(board, agent, root, wait)
 /** 훅이 기다리기 시작했음을 작업판의 기록으로 확인한다. */
 const idle = (count = 1) => expect.poll(() => board.events().filter((event) => event.type === 'idle').length).toBe(count)
+
+/** 하네스 모듈을 쓰는 다른 프로세스를 띄운다. `{board}`와 `{signal}`은 모듈의 주소로 바뀐다. */
+function program(code, env) {
+  const source = code.replace(/\{(board|signal)\}/g, (_, name) => new URL(`./${name}.mjs`, import.meta.url).href)
+  const child = spawn(process.execPath, ['--input-type=module', '-e', source], { env: { ...process.env, ...env } })
+  let output = ''
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (output += chunk))
+  return { child, closed: new Promise((resolve) => child.on('close', () => resolve(output))) }
+}
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), 'harness-test-')))
@@ -87,6 +97,39 @@ describe('워커가 멈출 때', () => {
     expect(statusText(board)).toContain('선행 막힘 2')
   })
 
+  it('살펴보는 사이에 선행 작업이 끝나도 남은 작업이 없다고 하지 않는다', async () => {
+    start(task('T1'), task('T2', { after: ['T1'], notBy: ['T1'] }))
+    await stop('a')
+    const { result } = board
+    let reads = 0
+    board.result = (id) => {
+      const value = result(id)
+      if (id === 'T1' && (reads += 1) === 2) {
+        done(board, 'T1')
+        void wakeAll(board.dir)
+      }
+      return value
+    }
+    expect((await stop('b')).reason).toContain('작업 T2')
+  })
+
+  it('리더가 작업을 더하는 중이라 선행 작업이 아직 없으면 기다린다', async () => {
+    start(task('T1'))
+    await stop('a')
+    board.addTasks([task('T2', { after: ['T3'] })])
+    expect(await stop('b', 50)).toBeUndefined()
+    expect(board.events().at(-1)).toMatchObject({ worker: 'W2', reason: '기다리는 시간 초과' })
+  })
+
+  it('막혔다가 되돌아온 작업을 다시 맡으면 재촉도 처음부터 한다', async () => {
+    start(task('T1'))
+    for (let count = 0; count < 5; count += 1) await stop('a')
+    expect(board.result('T1')).toMatchObject({ status: 'blocked' })
+    board.requeue('T1', '다시')
+    await stop('a')
+    expect((await stop('a')).reason).toContain('아직 제출하지')
+  })
+
   it('기다리는 시간이 다하면 기록을 남기고 멈춘다', async () => {
     start(task('T1'))
     await stop('a')
@@ -100,6 +143,56 @@ describe('워커가 멈출 때', () => {
     done(board, 'T1')
     expect(await stop('a')).toBeUndefined()
     expect((await stop('b')).reason).toContain('작업 T2')
+  })
+})
+
+describe('프로세스 여럿이 함께 쓸 때', () => {
+  it('한 에이전트의 이름은 하나고, 한 작업은 한 번만 나가며, 쓰는 중인 파일을 읽지 않는다', async () => {
+    const ids = Array.from({ length: 80 }, (_, index) => `T${index + 1}`)
+    start(...ids.map((id) => task(id)))
+    const code = `import { openBoard } from '{board}'
+      const board = openBoard(${JSON.stringify(board.dir)})
+      const names = [], taken = []
+      while (Date.now() < ${Date.now() + 1500});
+      for (let index = 0; index < 40; index += 1) names.push(board.worker('agent-' + index))
+      for (let task; (task = board.take('W1')); ) taken.push(task.id)
+      console.log(JSON.stringify({ names, taken }))`
+    const outputs = await Promise.all(Array.from({ length: 4 }, () => program(code).closed))
+    const answers = outputs.map((output) => JSON.parse(output))
+    for (const { names } of answers) expect(names).toEqual(answers[0].names)
+    expect(readdirSync(join(board.dir, 'workers'))).toHaveLength(40)
+    expect(answers.flatMap(({ taken }) => taken).sort()).toEqual([...ids].sort())
+  })
+
+  it('같은 워커의 훅이 둘 떠 있어도 모두 깨운다', async () => {
+    let isOpen = false
+    const check = () => (isOpen ? '일' : undefined)
+    const waiting = [waitForWork(root, 'W1', check, 2_000), waitForWork(root, 'W1', check, 2_000)]
+    await expect.poll(() => readdirSync(join(root, 'waiting')).length).toBe(2)
+    isOpen = true
+    expect(await wakeAll(root)).toBe(2)
+    expect(await Promise.all(waiting)).toEqual(['일', '일'])
+  })
+
+  const WAIT = `import { waitForWork } from '{signal}'
+    let calls = 0
+    console.log(await waitForWork(process.env.BOARD, 'W1', () => ((calls += 1) > 1 ? '깼다' : undefined), 5000))`
+  const asleep = () => expect.poll(() => readdirSync(root), { timeout: 5_000 }).toContain('waiting').then(() => expect.poll(() => readdirSync(join(root, 'waiting')).length).toBe(1))
+
+  it('임시 폴더(TMPDIR)가 다른 프로세스가 재운 훅도 깨운다', async () => {
+    const { closed } = program(WAIT, { BOARD: root, TMPDIR: realpathSync('/tmp') })
+    await asleep()
+    expect(await wakeAll(root)).toBe(1)
+    expect((await closed).trim()).toBe('깼다')
+  })
+
+  it('강제로 끝난 훅이 남긴 소켓은 깨운 수에 넣지 않고 지운다', async () => {
+    const { child, closed } = program(WAIT, { BOARD: root })
+    await asleep()
+    child.kill('SIGKILL')
+    await closed
+    expect(await wakeAll(root)).toBe(0)
+    expect(readdirSync(join(root, 'waiting'))).toEqual([])
   })
 })
 
@@ -149,7 +242,25 @@ describe('도구를 쓰기 전', () => {
     expect(why(edit(join(root, 'src/T1/a.ts')))).toContain('맡은 작업이 없습니다')
   })
 
-  it.each(['git status --short', 'git diff HEAD~1 -- src', 'git log --grep "commit"', 'npx vitest run a.test.ts --maxWorkers=1', 'node scripts/harness/cli.mjs submit T1 --summary "끝"', 'npx tsc -b'])(
+  it.each([
+    'git status --short',
+    'git diff HEAD~1 -- src',
+    'git log --grep "commit"',
+    'git merge-base main HEAD',
+    'git --no-pager show merge.ts',
+    'git stash list',
+    'git diff -- vitest.config.ts scripts/deploy-pages.mjs apps/android/gradlew',
+    'npx vitest run a.test.ts --maxWorkers=1',
+    'npx vitest run exactOdds -t "큰 수" --maxWorkers=1 2>&1 | tail -5',
+    'npx eslint scripts/deploy-pages.mjs',
+    `grep -rn 'git push' README.md`,
+    'cd /tmp/pad && node a.mjs',
+    `cat > /tmp/pad/a.sh <<'EOF'\nnpm test\nEOF`,
+    'node scripts/harness/cli.mjs submit T1 --summary "끝"',
+    'node scripts/harness/cli.mjs submit T1 --summary "npm test 대신 vitest로 확인. git commit은 하지 않음"',
+    `node scripts/harness/cli.mjs submit T1 --summary "$(cat <<'EOF'\ngit push는 하지 않음\nEOF\n)"`,
+    'npx tsc -b',
+  ])(
     '읽거나 자기 일을 하는 명령은 둔다: %s',
     (command) => expect(why(bash(command))).toBeUndefined(),
   )
@@ -158,10 +269,26 @@ describe('도구를 쓰기 전', () => {
     ['git commit -am x', 'git 상태'],
     [`git -C /repo push origin main`, 'git 상태'],
     ['git stash', 'git 상태'],
+    ['git -c user.name=x commit -m y', 'git 상태'],
+    ['git rm a.ts', 'git 상태'],
+    ['git apply a.patch', 'git 상태'],
+    ['git branch -D x', 'git 상태'],
+    ['bash -c "git commit -am x"', 'git 상태'],
+    ['echo "$(git push)"', 'git 상태'],
+    ['bash <<EOF\ngit push\nEOF', 'git 상태'],
     ['npm ci', '의존성'],
+    ['npm --prefix apps/web add x', '의존성'],
     ['npm test', '전체 검사'],
     ['npm run check', '전체 검사'],
+    ['npm run check; echo $?', '전체 검사'],
+    ['npm -w apps/web run build|tail', '전체 검사'],
+    ['cd apps/android && ./gradlew test', '전체 검사'],
+    ['npx vitest run --maxWorkers=1', '전체 검사'],
     ['npx vitest run a.test.ts', 'maxWorkers'],
+    ['pkill -f vitest', 'PID'],
+    ['node scripts/deploy-pages.mjs preview', '배포'],
+    ['cd ../.. && ls', '옮겨 가지'],
+    ['cd ~/other && ls', '옮겨 가지'],
     ['npx wrangler d1 execute DB --remote', '배포'],
     ['gh pr create', '배포'],
     ['node scripts/harness/cli.mjs submit T2 --summary x', '맡은 작업은 T1'],
@@ -172,7 +299,9 @@ describe('도구를 쓰기 전', () => {
   it('무거운 검사는 허락한 작업에서만 돌린다', () => expect(bash('npm run android:check', 'W2')).toBeUndefined())
 
   it('다른 체크아웃에서 명령을 돌리지 못한다', () => {
-    expect(why(guard(board, 'W1', root, { tool_name: 'Bash', tool_input: { command: 'ls' } }))).toContain(root)
+    for (const command of ['ls', `cd ${root}-other && ls`, `cd ${root}/../../../other && ls`]) {
+      expect(why(guard(board, 'W1', root, { tool_name: 'Bash', tool_input: { command } }))).toContain('다른 체크아웃')
+    }
   })
 })
 
@@ -217,6 +346,43 @@ describe('제출', () => {
     write('src/T1/taken.ts', '')
     await expect(submit(board, root, 'T1', { message: 'fix: a', summary: '고침' })).rejects.toThrow('src/T1/taken.ts')
     expect(board.result('T1')).toBeUndefined()
+  })
+
+  it('검증하는 사이에 되돌려져 다른 워커가 맡았으면 커밋하지도, 그 워커의 일을 끝내지도 않는다', async () => {
+    const steal = `import { openBoard } from '${new URL('./board.mjs', import.meta.url).href}'; const board = openBoard('.harness'); board.requeue('T3', '느림'); board.take('W9')`
+    board.addTasks([task('T3', { verify: [`'${process.execPath}' --input-type=module -e "${steal}"`] })])
+    await stop('c')
+    write('src/T3/a.txt', '늦은 일')
+    await expect(submit(board, root, 'T3', { message: 'fix: late', summary: '늦음' })).rejects.toThrow('되돌려졌거나')
+    expect(board.result('T3')).toBeUndefined()
+    expect(board.claim('T3')).toMatchObject({ worker: 'W9' })
+    expect(git('log', '--oneline').trim().split('\n')).toHaveLength(1)
+  })
+
+  it('되돌려진 배정으로는 작업을 끝낼 수 없다', () => {
+    const old = board.claim('T1')
+    board.requeue('T1', '느림')
+    board.take('W9')
+    expect(() => board.finish('T1', { status: 'done', summary: '늦음' }, old)).toThrow('되돌려져')
+    expect(board.result('T1')).toBeUndefined()
+  })
+
+  it('파일 이름의 대괄호를 무늬로 읽어 다른 워커의 파일까지 커밋하지 않는다', async () => {
+    board.addTasks([task('T3', { scope: ['api/[id].txt'] })])
+    await stop('c')
+    write('api/[id].txt', '내 것')
+    write('api/d.txt', '남의 것')
+    const { files } = await submit(board, root, 'T3', { message: 'fix: id', summary: '고침' })
+    expect(files).toEqual(['api/[id].txt'])
+    expect(git('status', '--porcelain', '-uall').trim()).toBe('?? api/d.txt')
+  })
+
+  it('색인에만 남은 파일 때문에 제출이 막히지 않는다', async () => {
+    write('src/T2/gone.txt', '지울 것')
+    git('add', 'src/T2/gone.txt')
+    rmSync(join(root, 'src/T2/gone.txt'))
+    expect(await submit(board, root, 'T2', { message: 'fix: gone', summary: '고칠 것 없음' })).toEqual({ commit: undefined, files: [] })
+    expect(board.result('T2')).toMatchObject({ status: 'done' })
   })
 
   it('이미 끝났거나 맡지 않은 작업은 제출할 수 없다', async () => {

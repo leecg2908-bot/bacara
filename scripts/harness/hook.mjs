@@ -1,10 +1,11 @@
 // .claude/agents/harness-worker.md의 훅이 부른다. 입력은 표준 입력의 JSON, 답은 표준 출력의 JSON이다.
 // 사용법: node scripts/harness/hook.mjs stop|failure|guard
-import { isAbsolute, relative, resolve } from 'node:path'
+import { relative, resolve } from 'node:path'
 import { text } from 'node:stream/consumers'
 import { assign } from './assign.mjs'
 import { openBoard } from './board.mjs'
 import { briefFor, submitHelp } from './brief.mjs'
+import { commandProblem, isInside } from './commands.mjs'
 import { inScope } from './plan.mjs'
 import { wakeAll } from './signal.mjs'
 
@@ -21,7 +22,9 @@ export async function onStop(board, agentId, root, waitMs = WAIT_MS) {
   const worker = board.worker(agentId)
   const current = board.current(worker)
   if (current) {
-    const nudges = board.events().filter((event) => event.type === 'nudged' && event.worker === worker && event.task === current.id).length
+    // 되돌아온 작업을 다시 맡았으면 재촉도 처음부터 센다.
+    const events = board.events().filter((event) => event.task === current.id)
+    const nudges = events.slice(events.findLastIndex((event) => event.type === 'assigned') + 1).filter((event) => event.type === 'nudged').length
     if (nudges < MAX_NUDGES) {
       board.log('nudged', { worker, task: current.id })
       return keepGoing(`[하네스] 작업 ${current.id}(${current.title})을 아직 제출하지 않았습니다. 이어서 끝내세요.\n\n${submitHelp(current)}`)
@@ -44,27 +47,12 @@ export async function onFailure(board, agentId, error) {
   await wakeAll(board.dir)
 }
 
-const GIT_WRITE = /\bgit\b(?:\s+-\S+(?:\s+[^-\s]\S*)?)*?\s+(?:add|commit|push|pull|checkout|switch|restore|reset|stash|rebase|merge|clean|cherry-pick|revert)\b/
-const OUTWARD = /\bgh\s|\bwrangler\b.*(?:\bdeploy\b(?!.*--dry-run)|--remote)|\brelease:deploy\b|deploy-pages/
-const INSTALL = /\bnpm\s+(?:ci|i|install|uninstall|update)\b/
-const HEAVY = /\bnpm\s+(?:run\s+)?(?:test|check|build|test:e2e|test:coverage|android:\w+)(?=\s|$)|\bplaywright\s+test\b|gradlew/
-const LEADER_ONLY = /harness\/cli\.mjs\s+(?:init|add|next|release|requeue)\b/
-
 /** 실수로 다른 워커의 일을 망치지 않게 막는 난간이다. 보안 경계가 아니다. */
 export function guard(board, worker, root, { tool_name: tool, tool_input: input, scratchpad_dir: scratchpad }) {
   const task = board.current(worker)
   if (tool === 'Bash') {
-    const command = input.command ?? ''
-    if (!command.trimStart().startsWith(`cd ${root}`)) return deny(`명령을 \`cd ${root} && \`로 시작하세요. 다른 체크아웃에서는 다른 에이전트가 일하고 있습니다.`)
-    if (GIT_WRITE.test(command)) return deny('git 상태를 바꾸지 마세요. 커밋은 submit이 하고, 되돌릴 때는 파일을 직접 고칩니다.')
-    if (OUTWARD.test(command)) return deny('배포하거나 원격 저장소를 바꾸는 명령은 쓸 수 없습니다.')
-    if (INSTALL.test(command)) return deny('의존성은 모두 설치돼 있습니다. 바꿔야 하면 block으로 알리세요.')
-    if (LEADER_ONLY.test(command)) return deny('리더나 훅이 없는 도구만 쓰는 명령입니다. 다음 작업은 답을 끝내면 훅이 줍니다.')
-    const target = /harness\/cli\.mjs\s+(?:submit|block)\s+(\S+)/.exec(command)?.[1]
-    if (target && target !== task?.id) return deny(`맡은 작업은 ${task?.id ?? '없음'}입니다. ${target}을 제출할 수 없습니다.`)
-    if (!task?.heavy && HEAVY.test(command)) return deny('전체 검사는 리더가 통합할 때 돌립니다. 필요한 시험 파일만 `npx vitest run <파일> --maxWorkers=1`로 돌리세요.')
-    if (/\bvitest\b/.test(command) && !/--maxWorkers=1\b/.test(command)) return deny('워커 여럿이 함께 돌리므로 vitest에 `--maxWorkers=1`을 붙이세요.')
-    return undefined
+    const problem = commandProblem(input.command ?? '', { root, scratchpad, task })
+    return problem && deny(problem)
   }
 
   const path = resolve(root, input.file_path ?? input.notebook_path ?? '')
@@ -74,11 +62,6 @@ export function guard(board, worker, root, { tool_name: tool, tool_input: input,
   if (inScope(board.meta().frozen ?? [], relative(root, path))) return deny(`${relative(root, path)}은 다른 에이전트가 고치고 있어 아무도 고칠 수 없습니다. 고칠 까닭이 있으면 --followup으로 적으세요.`)
   if (inScope(task.scope, relative(root, path))) return undefined
   return deny(`${relative(root, path)}은 작업 ${task.id}의 범위 밖입니다. 고칠 까닭이 있으면 제출할 때 --followup으로 적으세요.`)
-}
-
-function isInside(folder, path) {
-  const inner = relative(folder, path)
-  return inner !== '' && !inner.startsWith('..') && !isAbsolute(inner)
 }
 
 if (import.meta.main) {

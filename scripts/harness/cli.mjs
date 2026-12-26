@@ -35,7 +35,8 @@ function withIndex(action) {
 /** 워커의 말이 아니라 여기서 돌린 검증으로 완료를 판정한다. */
 export async function submit(board, root, id, { message, summary, followup = [] }) {
   const task = board.task(id)
-  if (!task || !board.claim(id) || board.result(id)) throw new Error(`지금 진행 중인 작업이 아닙니다: ${id}`)
+  const claim = board.claim(id)
+  if (!task || !claim || board.result(id)) throw new Error(`지금 진행 중인 작업이 아닙니다: ${id}`)
   if (!summary) throw new Error('--summary가 필요합니다.')
 
   const { prelude, trailer, frozen = [] } = board.meta()
@@ -44,7 +45,8 @@ export async function submit(board, root, id, { message, summary, followup = [] 
   const taken = mine.filter((file) => inScope(frozen, file))
   if (taken.length > 0) throw new Error(`다른 에이전트가 고치는 파일입니다. 되돌리고 --followup으로 적으세요: ${taken.join(', ')}`)
   if (mine.length > 0 && !message) throw new Error('고친 파일이 있으면 --message가 필요합니다.')
-  const active = board.tasks().filter((other) => board.state(other) === 'working')
+  const states = board.states()
+  const active = board.tasks().filter((other) => states.get(other.id) === 'working')
   const strays = changed.filter((file) => !active.some((other) => inScope(other.scope, file)))
   if (strays.length > 0) board.log('stray', { task: id, files: strays })
 
@@ -57,15 +59,23 @@ export async function submit(board, root, id, { message, summary, followup = [] 
     throw new Error(`완료 검증 실패: ${name}\n${`${stdout}\n${stderr}`.trim().slice(-4000)}`)
   }
 
-  let commit
+  // 검증하는 몇 분 사이에 리더가 되돌려 다른 워커가 맡았을 수 있다.
+  if (!board.holds(id, claim) || board.result(id)) throw new Error(`검증하는 사이에 되돌려졌거나 끝난 작업입니다. 커밋하지 않았습니다: ${id}`)
+
+  let commit, files = []
   if (mine.length > 0) {
-    withIndex(() => git(root, 'add', '--all', '--', ...mine))
-    withIndex(() => git(root, 'commit', '--quiet', '--only', '-m', message, ...(trailer ? ['-m', trailer] : []), '--', ...mine))
-    commit = git(root, 'log', '-1', '--format=%h', '--', ...mine).trim()
+    // `[id].ts` 같은 이름이 다른 파일과 맞는 무늬로 읽히지 않게 한다.
+    const exact = (...args) => git(root, '--literal-pathspecs', ...args)
+    withIndex(() => exact('add', '--all', '--', ...mine))
+    files = exact('diff', '--cached', '--name-only', '--no-renames', '-z', '--', ...mine).split('\0').filter(Boolean)
+    if (files.length > 0) {
+      withIndex(() => exact('commit', '--quiet', '--only', '-m', message, ...(trailer ? ['-m', trailer] : []), '--', ...files))
+      commit = exact('log', '-1', '--format=%h', '--', ...files).trim()
+    }
   }
-  board.finish(id, { status: 'done', summary, followup, ...(commit && { commit, files: mine }) })
+  board.finish(id, { status: 'done', summary, followup, ...(commit && { commit, files }) }, claim)
   await wakeAll(board.dir)
-  return { commit, files: mine }
+  return { commit, files }
 }
 
 /** 훅을 쓸 수 없는 에이전트가 스스로 다음 작업을 받는다. 받는 규칙과 기다리는 방식은 훅과 같다. */
@@ -80,7 +90,8 @@ export async function next(board, root, name, waitMs = NEXT_WAIT_MS) {
 }
 
 export function statusText(board) {
-  const tasks = board.tasks().map((task) => ({ task, state: board.state(task), worker: (board.result(task.id) ?? board.claim(task.id))?.worker }))
+  const states = board.states()
+  const tasks = board.tasks().map((task) => ({ task, state: states.get(task.id), worker: (board.result(task.id) ?? board.claim(task.id))?.worker }))
   const counts = Object.entries(STATES).map(([state, name]) => `${name} ${tasks.filter((entry) => entry.state === state).length}`)
   const rows = tasks.map(({ task, state, worker }) => `${task.id.padEnd(5)} ${STATES[state]}${worker ? ` ${worker}` : ''}${board.result(task.id)?.commit ? ` ${board.result(task.id).commit}` : ''}  ${task.title}`)
   const last = new Map()

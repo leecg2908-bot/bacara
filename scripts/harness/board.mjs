@@ -1,5 +1,5 @@
-// 작업판. 상태마다 파일 하나를 만들며, 이미 있으면 실패하는 방식(wx)으로 써서 워커 여럿이 동시에 집어도 하나만 갖는다.
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+// 작업판. 상태마다 파일 하나를 만들며, 이미 있으면 실패하는 방식(link)으로 놓아 워커 여럿이 동시에 집어도 하나만 갖는다.
+import { appendFileSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const read = (path) => {
@@ -11,10 +11,21 @@ const read = (path) => {
   }
 }
 
+/** 다 쓴 파일을 제자리에 놓는다. 제자리에서 쓰면 다른 워커가 빈 파일을 읽고 훅이 죽는다. */
+function place(path, value, put) {
+  const draft = `${path}.${process.pid}.tmp`
+  writeFileSync(draft, JSON.stringify(value, null, 2))
+  try {
+    put(draft, path)
+  } finally {
+    rmSync(draft, { force: true })
+  }
+}
+
 /** 같은 이름이 이미 있으면 false. */
 const create = (path, value) => {
   try {
-    writeFileSync(path, JSON.stringify(value, null, 2), { flag: 'wx' })
+    place(path, value, linkSync)
     return true
   } catch (error) {
     if (error.code === 'EEXIST') return false
@@ -57,48 +68,85 @@ export function openBoard(dir) {
       }
     },
 
-    /** 훅이 알려 주는 에이전트 ID에 W1, W2처럼 읽기 쉬운 이름을 붙인다. */
+    /** 훅이 알려 주는 에이전트 ID에 W1, W2처럼 읽기 쉬운 이름을 붙인다. 같은 에이전트의 훅 둘이 동시에 처음 불러도 이름은 하나다. */
     worker(agentId) {
-      const known = names(at('workers')).find((name) => read(at('workers', `${name}.json`)).agentId === agentId)
-      if (known) return known
       for (let number = 1; ; number += 1) {
-        if (!create(at('workers', `W${number}.json`), { agentId })) continue
-        board.log('joined', { worker: `W${number}`, agentId })
-        return `W${number}`
+        const name = `W${number}`
+        const path = at('workers', `${name}.json`)
+        const known = read(path)
+        if (!known && create(path, { agentId })) {
+          board.log('joined', { worker: name, agentId })
+          return name
+        }
+        if ((known ?? read(path)).agentId === agentId) return name
       }
     },
     workers: () => names(at('workers')).map((name) => ({ name, ...read(at('workers', `${name}.json`)) })),
 
     current: (worker) => board.tasks().find((task) => board.claim(task.id)?.worker === worker && !board.result(task.id)),
 
-    state(task) {
-      const result = board.result(task.id)
-      if (result) return result.status
-      if (board.claim(task.id)) return 'working'
-      const before = task.after.map((id) => board.state(board.task(id)))
-      if (before.includes('blocked') || before.includes('stuck')) return 'stuck'
-      return before.every((state) => state === 'done') ? 'ready' : 'waiting'
-    },
-
-    /** 시작할 수 있는 작업 하나를 이 워커의 것으로 만든다. 자기가 끝낸 작업을 스스로 교차 검토하지는 않는다. */
-    take(worker) {
-      const ready = board.tasks().filter((task) => board.state(task) === 'ready')
-      for (const task of ready) {
-        if ((task.notBy ?? []).some((id) => board.result(id)?.worker === worker)) continue
-        if (!create(at('claims', `${task.id}.json`), { worker, at: new Date().toISOString() })) continue
-        board.log('assigned', { worker, task: task.id })
-        return task
+    /**
+     * 모든 작업의 상태. 작업마다 한 번만 읽는다.
+     * 여러 번 읽으면 그 사이에 끝난 작업 때문에 도는 작업도 시작할 작업도 없는 것으로 보일 수 있다.
+     */
+    states() {
+      const tasks = new Map(board.tasks().map((task) => [task.id, task]))
+      const states = new Map()
+      const judge = ({ id, after }) => {
+        const result = board.result(id)
+        if (result) return result.status
+        if (board.claim(id)) return 'working'
+        const before = after.map(stateOf)
+        if (before.includes('blocked') || before.includes('stuck')) return 'stuck'
+        return before.every((state) => state === 'done') ? 'ready' : 'waiting'
       }
-      return undefined
+      const stateOf = (id) => {
+        // 리더가 작업을 더하는 중이면 선행 작업이 아직 없을 수 있다.
+        if (!states.has(id)) states.set(id, tasks.has(id) ? judge(tasks.get(id)) : 'waiting')
+        return states.get(id)
+      }
+      for (const id of tasks.keys()) stateOf(id)
+      return states
     },
 
-    /** 아직 도는 작업이 있으면 뒤이은 작업이 열리거나, 그 워커가 중단돼 대신 맡을 일이 생길 수 있다. */
-    isRunning: () => board.tasks().some((task) => board.state(task) === 'working'),
+    /**
+     * 시작할 수 있는 작업 하나를 이 워커의 것으로 만든다. 자기가 끝낸 작업을 스스로 교차 검토하지는 않는다.
+     * 줄 것이 없을 때, 도는 작업이 있으면 undefined(뒤이은 작업이 열리거나 되돌아올 수 있다), 없으면 null이다.
+     */
+    take(worker) {
+      const states = board.states()
+      let isRunning = [...states.values()].includes('working')
+      for (const task of board.tasks()) {
+        if (states.get(task.id) !== 'ready' || (task.notBy ?? []).some((id) => board.result(id)?.worker === worker)) continue
+        if (create(at('claims', `${task.id}.json`), { worker, at: new Date().toISOString() })) {
+          board.log('assigned', { worker, task: task.id })
+          return task
+        }
+        // 방금 다른 워커가 집었다.
+        isRunning = true
+      }
+      return isRunning ? undefined : null
+    },
 
-    finish(id, result) {
-      const { worker } = board.claim(id) ?? {}
-      if (!worker) throw new Error(`맡은 워커가 없는 작업입니다: ${id}`)
-      if (!create(at('results', `${id}.json`), { worker, at: new Date().toISOString(), ...result })) throw new Error(`이미 끝난 작업입니다: ${id}`)
+    /** 이 배정이 아직 그대로인지. 되돌려져 다른 워커가 맡았으면 false. */
+    holds(id, held) {
+      const claim = board.claim(id)
+      return claim !== undefined && claim.worker === held.worker && claim.at === held.at
+    },
+
+    /** held는 일을 시작할 때의 배정이다. 그사이 되돌려진 작업을 예전 워커가 끝난 것으로 만들지 못하게 한다. */
+    finish(id, result, held = board.claim(id)) {
+      if (!held) throw new Error(`맡은 워커가 없는 작업입니다: ${id}`)
+      const returned = () => new Error(`되돌려져 더는 맡지 않은 작업입니다: ${id}`)
+      if (!board.holds(id, held)) throw returned()
+      const { worker } = held
+      const path = at('results', `${id}.json`)
+      if (!create(path, { worker, at: new Date().toISOString(), ...result })) throw new Error(`이미 끝난 작업입니다: ${id}`)
+      // 바로 위에서 확인한 뒤에 되돌려졌을 수 있다. requeue는 배정부터 지운다.
+      if (!board.holds(id, held)) {
+        rmSync(path, { force: true })
+        throw returned()
+      }
       board.log(result.status, { worker, task: id, ...(result.commit && { commit: result.commit }) })
     },
 
@@ -106,11 +154,9 @@ export function openBoard(dir) {
     requeue(id, reason) {
       const { worker } = board.claim(id) ?? {}
       const task = board.task(id)
-      const next = at('tasks', `.${id}.tmp`)
-      writeFileSync(next, JSON.stringify({ ...task, retries: [...(task.retries ?? []), { worker, reason }] }, null, 2))
-      renameSync(next, at('tasks', `${id}.json`))
-      rmSync(at('results', `${id}.json`), { force: true })
+      place(at('tasks', `${id}.json`), { ...task, retries: [...(task.retries ?? []), { worker, reason }] }, renameSync)
       rmSync(at('claims', `${id}.json`), { force: true })
+      rmSync(at('results', `${id}.json`), { force: true })
       board.log('requeued', { task: id, worker, reason })
     },
   }

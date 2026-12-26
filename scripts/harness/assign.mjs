@@ -3,7 +3,7 @@ import { waitForWork } from './signal.mjs'
 
 /** 줄 작업이 없으면 다른 워커가 끝낼 때까지 잔다. null은 남은 작업이 없다는 뜻이고, undefined는 시간이 다했다는 뜻이다. */
 export async function assign(board, worker, waitMs) {
-  const next = () => board.take(worker) ?? (board.isRunning() ? undefined : null)
+  const next = () => board.take(worker)
   const deadline = Date.now() + waitMs
   let task = next()
   if (task === undefined) board.log('idle', { worker })
