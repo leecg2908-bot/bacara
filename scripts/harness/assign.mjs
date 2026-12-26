@@ -8,6 +8,6 @@ export async function assign(board, worker, waitMs) {
   let task = next()
   if (task === undefined) board.log('idle', { worker })
   while (task === undefined && Date.now() < deadline) task = await waitForWork(board.dir, worker, next, deadline - Date.now())
-  if (!task) board.log('left', { worker, reason: task === null ? '남은 작업 없음' : '기다리는 시간 초과' })
+  if (!task) board.log(task === null ? 'left' : 'waiting', { worker })
   return task
 }

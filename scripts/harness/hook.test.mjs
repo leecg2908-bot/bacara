@@ -40,7 +40,7 @@ describe('워커가 멈출 때', () => {
     expect((await stop('a')).reason).toContain('작업 T2')
     done(board, 'T2')
     expect(await stop('a')).toBeUndefined()
-    expect(board.events().at(-1)).toMatchObject({ type: 'left', reason: '남은 작업 없음' })
+    expect(board.events().at(-1)).toMatchObject({ type: 'left' })
   })
 
   it('여럿이 한꺼번에 멈춰도 한 작업은 한 워커만 받는다', async () => {
@@ -117,8 +117,8 @@ describe('워커가 멈출 때', () => {
     start(task('T1'))
     await stop('a')
     board.addTasks([task('T2', { after: ['T3'] })])
-    expect(await stop('b', 50)).toBeUndefined()
-    expect(board.events().at(-1)).toMatchObject({ worker: 'W2', reason: '기다리는 시간 초과' })
+    expect((await stop('b', 50)).reason).toContain('아직 줄 작업이 없습니다')
+    expect(board.events().at(-1)).toMatchObject({ type: 'waiting', worker: 'W2' })
   })
 
   it('막혔다가 되돌아온 작업을 다시 맡으면 재촉도 처음부터 한다', async () => {
@@ -130,11 +130,20 @@ describe('워커가 멈출 때', () => {
     expect((await stop('a')).reason).toContain('아직 제출하지')
   })
 
-  it('기다리는 시간이 다하면 기록을 남기고 멈춘다', async () => {
-    start(task('T1'))
+  it('오래 기다리면 멈춘 워커로 보이기 전에 한 번 깨웠다가 다시 재운다', async () => {
+    start(task('T1'), task('T2', { after: ['T1'] }))
     await stop('a')
-    expect(await stop('b', 50)).toBeUndefined()
-    expect(board.events().at(-1)).toMatchObject({ type: 'left', worker: 'W2', reason: '기다리는 시간 초과' })
+    const answer = await stop('b', 50)
+    expect(answer).toMatchObject({ decision: 'block', reason: expect.stringContaining('아직 줄 작업이 없습니다') })
+    expect(board.events().at(-1)).toMatchObject({ type: 'waiting', worker: 'W2' })
+    // 깨어 있는 사이에 열린 작업도 다시 멈추면 바로 받는다.
+    done(board, 'T1')
+    expect((await stop('b')).reason).toContain('작업 T2')
+  })
+
+  it('훅이 재우는 시간은 Claude Code가 멈춘 에이전트를 끝내는 600초보다 짧다', () => {
+    const [, minutes] = /const WAIT_MS = (\d+) \* 60_000/.exec(readFileSync(join(import.meta.dirname, 'hook.mjs'), 'utf8'))
+    expect(Number(minutes) * 60).toBeLessThan(570)
   })
 
   it('자기가 고친 것을 스스로 교차 검토하지 않는다', async () => {

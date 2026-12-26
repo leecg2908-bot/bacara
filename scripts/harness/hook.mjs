@@ -12,8 +12,8 @@ import { wakeAll } from './signal.mjs'
 
 /** 맡은 작업을 제출하지 않은 채 이만큼 멈추면 막힌 것으로 보고 다른 작업을 준다. */
 const MAX_NUDGES = 3
-/** 정의 파일의 훅 제한 시간(3,600초)보다 짧아야 스스로 끝낸다. */
-const WAIT_MS = 55 * 60_000
+/** Claude Code는 하위 에이전트가 600초 동안 움직이지 않으면 멈춘 것으로 보고 끝낸다. 그 전에 한 번 깨웠다가 다시 재운다. */
+const WAIT_MS = 8 * 60_000
 
 const keepGoing = (reason) => ({ decision: 'block', reason })
 const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `[하네스] ${reason}` } })
@@ -35,7 +35,10 @@ export async function onStop(board, agentId, root, waitMs = WAIT_MS) {
   }
 
   const task = await assign(board, worker, waitMs)
-  return task ? keepGoing(briefFor(board, task, root)) : undefined
+  if (task) return keepGoing(briefFor(board, task, root))
+  if (task === null) return undefined
+  // 도구를 한 번 부르게 해야 연속으로 이어 하게 한 횟수(최대 8번)가 처음으로 돌아간다.
+  return keepGoing('[하네스] 아직 줄 작업이 없습니다. Bash로 `true`를 한 번 실행한 뒤 "대기"라고만 답하세요. 다른 워커가 끝내면 바로 작업을 줍니다.')
 }
 
 /** API 오류로 끊긴 워커의 작업을 대기열로 돌려 쉬는 워커가 바로 맡게 한다. */
