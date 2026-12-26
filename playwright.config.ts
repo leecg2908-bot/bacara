@@ -16,7 +16,7 @@ export default defineConfig({
   webServer: [
     {
       command: `npm run build && npm run preview --workspace @scoreboard/web -- --host 127.0.0.1 --port ${port} --strictPort`,
-      env: { ...process.env, VITE_ENABLE_CAPTURE: 'true', SCOREBOARD_OUT_DIR: '../../.wrangler/e2e-web' },
+      env: { ...process.env, VITE_ENABLE_CAPTURE: 'true', VITE_ENABLE_PREDICTION: 'false', SCOREBOARD_OUT_DIR: '../../.wrangler/e2e-web' },
       url: `http://127.0.0.1:${port}`,
       reuseExistingServer: false,
     },
