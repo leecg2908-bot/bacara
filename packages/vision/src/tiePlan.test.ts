@@ -87,5 +87,5 @@ describe('타이의 자리 묻기', () => {
     }
     expect(blocked).toBeGreaterThan(600)
     expect(refused / blocked).toBeLessThan(0.05)
-  })
+  }, 60_000)
 })

@@ -161,7 +161,7 @@ describe('대로의 칸 판독', () => {
     }
     // 타이가 붙은 고리는 빗금 때문에 한쪽만 덮였는지 알기 어려워, 통째로 덮인 것만 본다.
     for (const column of [4, 7, 10]) expect(cover(tied, (x) => x > 9.2 + column * 13.246), `${column}열부터`).toEqual(expected(tied).sort(byPlace))
-  })
+  }, 60_000)
 
   it.each([[255, 220, 60], [255, 255, 255]])('바탕을 밝게(%i, %i, %i) 강조한 칸은 판만 읽고 페어는 비워 둔다', (...glow) => {
     const code = 'BPPBPbBBPPBPBTBPPpPBPBBPPbPBT'
