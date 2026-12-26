@@ -1,4 +1,5 @@
 // 화면에서 로드 판의 자리를 비교하고 정한다. 값은 모두 화면 크기에 대한 비율이다.
+import { LEAST_SCALE } from '@scoreboard/vision'
 import type { Region, ScreenProfile } from '@scoreboard/vision'
 
 export interface Size {
@@ -8,8 +9,6 @@ export interface Size {
 
 /** 다시 찾은 위치가 판 너비의 이 비율보다 적게 다르면 재는 오차로 본다. */
 const MOVED = 0.001
-/** 로드 판이 기준 크기의 이만큼보다 작게 보이면 위치가 맞아도 숫자와 작은 표시를 읽지 못한다. */
-const LEAST_SCALE = 0.6
 
 export const sameSize = (a: Size | null | undefined, b: Size) => a?.width === b.width && a.height === b.height
 
@@ -28,6 +27,7 @@ export function overlapOf(a: Region, b: Region): number {
   return both / (a.width * a.height + b.width * b.height - both)
 }
 
+/** 이만큼 작게 보이면 위치가 맞아도 읽지 못한다. */
 export const isTooSmall = (region: Region, size: Size, { panelSize }: Pick<ScreenProfile, 'panelSize'>) => region.width * size.width < panelSize.width * LEAST_SCALE
 
 /** 찾지 못했을 때 사용자가 끌어 맞추기 시작할 자리. 로드 판과 비율이 같다. */

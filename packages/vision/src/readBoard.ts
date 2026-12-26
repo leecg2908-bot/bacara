@@ -15,8 +15,11 @@ const DERIVED_LOOK = 0.6
 /** 흐려진 표시도 세도록 색 기준의 채도와 밝기를 낮춘다. */
 const DERIVED_SOFTEN = 0.67
 const ASK_SHARE = 0.04
-/** 원본이 기준 크기의 이 배율보다 작으면 뱅커의 빨강에 덮인 타이가 초록 기운도 없이 사라지기도 한다. 그린 화면에서는 0.55배까지 그랬다. */
-const LOST_TIE_SCALE = 0.6
+/**
+ * 로드 판이 기준 크기의 이 배율보다 작으면 숫자와 작은 표시를 읽지 못하고, 뱅커의 빨강에 덮인 타이가 초록 기운도 없이 사라지기도 한다.
+ * 그린 화면에서는 0.55배까지 그랬다. 화면을 키우라는 안내도 이 값을 쓴다.
+ */
+export const LEAST_SCALE = 0.6
 
 interface Marks {
   red: ColorRange
@@ -79,7 +82,7 @@ export function readBoard(frame: FrameImage, region: Region, profile: ScreenProf
   const cockroach = readDerived(panel, profile, 'cockroach')
   const reading = readCells(cropped, profile)
   // 타이 표시가 집계보다 적을 때, 작은 화면에서는 한 칸에 쌓인 것인지 표시가 사라진 것인지 알 수 없다. 둘 다 후보에 남긴다.
-  const isSmall = region.width * frame.width < profile.panelSize.width * LOST_TIE_SCALE
+  const isSmall = region.width * frame.width < profile.panelSize.width * LEAST_SCALE
   if (isSmall && counts && counts.tie > reading.cells.filter((cell) => cell.tieMark).length) {
     for (const cell of reading.cells) if (cell.winner === 'banker' && !cell.tieMark) cell.faintTie = true
   }
