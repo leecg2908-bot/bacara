@@ -54,11 +54,15 @@ beforeAll(async () => {
   database = await openDatabase()
   mailbox = await openMailbox()
   await migrate(database.db)
-  env = { DB: database.db, AUTH_SECRET: SECRET, DEV_MAILBOX_URL: mailbox.url }
+  env = { DB: database.db, AUTH_SECRET: SECRET, DEV_MAILBOX_URL: mailbox.url, GCP_PROJECT_ID: 'test-project', GCP_CLIENT_EMAIL: 'svc@example.com', GCP_PRIVATE_KEY: 'test-key' }
+  // 영상 분석 API도 점검하되 시험이 Google에 접속하지는 않게 메일함 말고는 모두 끊는다.
+  const connect = fetch
+  vi.stubGlobal('fetch', (...[input, init]: Parameters<typeof fetch>) => (String(input).startsWith(mailbox.url) ? connect(input, init) : Promise.reject(new Error('시험에서 밖으로 나가는 요청'))))
 })
 beforeEach(() => reset(database.db))
 afterEach(() => vi.restoreAllMocks())
 afterAll(async () => {
+  vi.unstubAllGlobals()
   mailbox.close()
   await database.close()
 })

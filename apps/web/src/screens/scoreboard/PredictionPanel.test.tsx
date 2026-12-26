@@ -71,6 +71,13 @@ describe('PredictionPanel', () => {
     expect(screen.getByText('로그인하면 판 영상을 읽어 카드를 기록할 수 있어요')).toBeTruthy()
   })
 
+  it('영상을 고르기 전에 무엇을 Google에 보내는지 알린다', () => {
+    open('', true)
+    const button = screen.getByRole('button', { name: '영상으로 판 읽기' })
+    const note = document.getElementById(button.getAttribute('aria-describedby') ?? '')
+    expect(note?.textContent).toBe('고른 영상 전체를 Google에 보내 카드를 읽어요. 영상에 보이는 잔액이나 닉네임도 함께 보내져요.')
+  })
+
   it('신뢰도가 높으면 영상을 읽어 카드와 함께 자동 기록한다', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => decisionResponse('accept')))
     const { fake } = open('', true)

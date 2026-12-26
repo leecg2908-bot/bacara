@@ -25,6 +25,7 @@ export function PredictionPanel({ rounds }: { rounds: readonly Round[] }) {
   const account = useAccount()
   const { recorder } = useServices()
   const id = useId()
+  const disclosureId = useId()
   const fileInput = useRef<HTMLInputElement>(null)
   const prediction = useMemo(() => predictNextProbabilities(rounds), [rounds])
   const [clip, setClip] = useState<ClipState>({ state: 'idle' })
@@ -85,7 +86,8 @@ export function PredictionPanel({ rounds }: { rounds: readonly Round[] }) {
       {account.status === 'signed-in' ? (
         <>
           <input ref={fileInput} type="file" accept={CLIP_MIME_TYPES.join(',')} hidden data-testid="clip-input" onChange={onPick} />
-          <button type="button" disabled={clip.state === 'reading'} onClick={() => fileInput.current?.click()}>
+          <p className="muted" id={disclosureId}>{t.prediction.clip.disclosure}</p>
+          <button type="button" aria-describedby={disclosureId} disabled={clip.state === 'reading'} onClick={() => fileInput.current?.click()}>
             {clip.state === 'reading' ? t.prediction.clip.reading : t.prediction.clip.pick}
           </button>
           {confirm && (

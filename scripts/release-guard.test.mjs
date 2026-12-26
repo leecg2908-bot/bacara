@@ -32,6 +32,7 @@ const ready = (change = {}) => ({
   strayFiles: [],
   dirtyMigrations: [],
   captureEnvOn: false,
+  predictionEnvOn: false,
   ...change,
 })
 const preview = (change = {}) => ready({ branch: 'worktree-phase-6-release', ...change })
@@ -72,7 +73,7 @@ describe('사전 점검: 이 컴퓨터에서 알 수 있는 것', () => {
   })
 
   it('설정 파일에 비밀값이나 개발용 값이 있으면 거절한다', () => {
-    for (const name of ['AUTH_SECRET', 'DEV_MAILBOX_URL', 'EMAIL_API_KEY']) {
+    for (const name of ['AUTH_SECRET', 'DEV_MAILBOX_URL', 'EMAIL_API_KEY', 'GCP_PROJECT_ID', 'GCP_CLIENT_EMAIL', 'GCP_PRIVATE_KEY']) {
       expect(localProblems('preview', preview({ config: config({ vars: { [name]: 'x' } }) })), name).toEqual([expect.stringContaining(name)])
       const env = { ...config().env, preview: { ...config().env.preview, vars: { [name]: 'x' } } }
       expect(localProblems('preview', preview({ config: config({ env }) })), name).toEqual([expect.stringContaining(name)])
@@ -115,6 +116,14 @@ describe('사전 점검: 이 컴퓨터에서 알 수 있는 것', () => {
     expect(localProblems('preview', preview({ captureEnvOn: true }))).toEqual([expect.stringContaining('VITE_ENABLE_CAPTURE')])
   })
 
+  it('다음 판 확률 실험이 셸이나 코드에서 켜져 있으면 어디에도 배포하지 않는다', () => {
+    for (const [target, state] of [['production', ready], ['preview', preview]]) {
+      expect(localProblems(target, state({ predictionEnvOn: true }))).toEqual([expect.stringContaining('VITE_ENABLE_PREDICTION')])
+      expect(localProblems(target, state({ features: { capture: false, prediction: true } }))).toEqual([expect.stringContaining('확률 실험')])
+      expect(localProblems(target, state({ features: { capture: false, prediction: false } }))).toEqual([])
+    }
+  })
+
   it('커밋하지 않은 DB 변경이 있으면 dirty를 허용하는 미리보기에도 배포하지 않는다', () => {
     const dirtyMigrations = ['?? migrations/0009_test.sql']
     expect(localProblems('preview', preview({ dirty: true, dirtyMigrations }))).toEqual([expect.stringContaining('migrations/0009_test.sql')])
@@ -139,11 +148,12 @@ describe('사전 점검: 이 컴퓨터에서 알 수 있는 것', () => {
       config: { name: 'baccarat-scoreboard', env: { preview: environment, production: environment } },
       age: { status: expect.stringMatching(/^(provisional|confirmed)$/) },
       legal: { ko: documents, en: documents, 'zh-Hans': documents },
-      features: { capture: expect.any(Boolean) },
+      features: { capture: expect.any(Boolean), prediction: expect.any(Boolean) },
       captureGate: expect.any(Array),
       strayFiles: expect.any(Array),
       dirtyMigrations: expect.any(Array),
       captureEnvOn: expect.any(Boolean),
+      predictionEnvOn: expect.any(Boolean),
     })
   })
 })
@@ -163,7 +173,7 @@ describe('명령으로 부른 점검', { timeout: 60_000 }, () => {
   // vitest가 회귀 시험용으로 켜 둔 VITE_ENABLE_CAPTURE는 배포 셸에 없으므로 빼고 흉내 낸다. undefined 값은 자식에게 넘어가지 않는다.
   const run = (path, args = [], env = {}) =>
     new Promise((done) =>
-      execFile(process.execPath, [join(folder, path), ...args], { env: { ...process.env, VITE_ENABLE_CAPTURE: undefined, CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), ...env } }, (error, stdout, stderr) => done({ status: error ? error.code : 0, output: stdout + stderr })),
+      execFile(process.execPath, [join(folder, path), ...args], { env: { ...process.env, VITE_ENABLE_CAPTURE: undefined, VITE_ENABLE_PREDICTION: undefined, CLOUDFLARE_ACCOUNT_ID: 'a'.repeat(32), ...env } }, (error, stdout, stderr) => done({ status: error ? error.code : 0, output: stdout + stderr })),
     )
 
   it.each(['release-guard', 'deploy-pages', 'release-smoke', 'check-p0-gate', 'android-check', 'android-assets'])('%s를 링크가 든 경로로 불러도 건너뛰지 않는다', async (name) => {
@@ -184,8 +194,10 @@ describe('명령으로 부른 점검', { timeout: 60_000 }, () => {
     const guard = (env) => run('repository/scripts/release-guard.mjs', ['preview', '--local'], env)
     expect(await guard()).toEqual({ status: 0, output: 'preview 사전 점검을 통과했습니다.\n' })
 
-    // 셸에 남은 VITE_ENABLE_CAPTURE도 readState가 읽어 막는다.
-    expect(await guard({ VITE_ENABLE_CAPTURE: 'true' })).toEqual({ status: 1, output: expect.stringContaining('VITE_ENABLE_CAPTURE') })
+    // 셸에 남은 VITE_ 값도 readState가 읽어 막는다.
+    for (const name of ['VITE_ENABLE_CAPTURE', 'VITE_ENABLE_PREDICTION']) {
+      expect(await guard({ [name]: 'true' })).toEqual({ status: 1, output: expect.stringContaining(name) })
+    }
 
     writeFileSync(join(site, '녹화.mp4'), '')
     expect(await guard()).toEqual({ status: 1, output: expect.stringContaining('녹화.mp4') })
@@ -224,6 +236,7 @@ describe('사전 점검: Cloudflare에 물어보는 것', () => {
     ['AUTH_SECRET', { 'pages secret': 'The "preview" environment\n  - AUTH_SECRET_OLD: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted' }],
     ['EMAIL_API_KEY', { 'pages secret': 'The "preview" environment\n  - AUTH_SECRET: Value Encrypted' }],
     ['DEV_MAILBOX_URL', { 'pages secret': 'The "preview" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted\n  - DEV_MAILBOX_URL: Value Encrypted' }],
+    ...['GCP_PROJECT_ID', 'GCP_CLIENT_EMAIL', 'GCP_PRIVATE_KEY'].map((name) => [name, { 'pages secret': `The "preview" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted\n  - ${name}: Value Encrypted` }]),
     ['환경', { 'pages secret': 'The "production" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted' }],
   ])('%s 문제를 알린다', (word, change) => {
     expect(remoteProblems('preview', preview(), fakeWrangler(change).run)).toEqual([expect.stringContaining(word)])

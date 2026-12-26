@@ -14,11 +14,12 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 
 export const onRequest = route({
   async POST({ request, env }) {
+    // 이 API는 화면에서 실험을 끈 배포에도 들어 있다. GCP 설정이 없는 서버에서는 DB도 Google도 부르지 않는다.
+    if (!hasGcpConfig(env)) throw new ApiError('NOT_CONFIGURED')
     const secret = requireSecret(env)
     await enforceLimit(env.DB, secret, `ip:${clientIp(request)}`, limits.syncPerIp)
     const { userId } = await requireSession(env.DB, request)
     await enforceLimit(env.DB, secret, `user:${userId}`, limits.decisionPerUser)
-    if (!hasGcpConfig(env)) throw new ApiError('NOT_CONFIGURED')
 
     const body = await readObject(request, MAX_BODY_BYTES, ['clip', 'mimeType'])
     const { clip, mimeType } = body

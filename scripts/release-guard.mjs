@@ -13,6 +13,8 @@ export const PRODUCTION_BRANCH = 'main'
 /** Resend 메일 발송기(functions/api/v1/_lib/email.ts)가 쓰는 비밀값 이름. */
 const EMAIL_SECRET = 'RESEND_API_KEY'
 const DEV_ONLY = 'DEV_MAILBOX_URL'
+/** 확률 실험의 영상 분석(functions/api/v1/decision.ts)이 쓰는 값. 처리방침은 화면을 서버로 보내지 않는다고 적고 있어 어디에도 배포하지 않는다. */
+const EXPERIMENT_SECRETS = ['GCP_PROJECT_ID', 'GCP_CLIENT_EMAIL', 'GCP_PRIVATE_KEY']
 const LOCALES = ['ko', 'en', 'zh-Hans']
 const DOCUMENTS = { terms: '이용약관', privacy: '개인정보처리방침' }
 
@@ -39,6 +41,7 @@ export async function readState() {
     dirtyMigrations: capture('git', ['status', '--porcelain', '--', 'migrations']).split('\n').filter(Boolean),
     // Vite는 셸의 VITE_ 값을 빌드에 굽는다. Node의 import.meta.env로는 보이지 않아 따로 읽는다.
     captureEnvOn: process.env.VITE_ENABLE_CAPTURE === 'true',
+    predictionEnvOn: process.env.VITE_ENABLE_PREDICTION === 'true',
     config,
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
     emailSecret: EMAIL_SECRET,
@@ -75,6 +78,8 @@ export function localProblems(target, state) {
   need(state.strayFiles.length === 0, `git에 없는 파일이 함께 배포됩니다. 지우거나 커밋하세요: ${state.strayFiles.join(', ')}`)
   need(state.dirtyMigrations.length === 0, `커밋하지 않은 DB 변경이 원격 D1에 적용됩니다. 커밋하거나 지우세요: ${state.dirtyMigrations.join(', ')}`)
   need(!state.captureEnvOn, 'VITE_ENABLE_CAPTURE가 켜진 셸입니다. 빌드에 자동 인식이 들어가지 않게 unset VITE_ENABLE_CAPTURE 뒤에 다시 실행하세요.')
+  need(!state.predictionEnvOn, 'VITE_ENABLE_PREDICTION이 켜진 셸입니다. 빌드에 확률 실험이 들어가지 않게 unset VITE_ENABLE_PREDICTION 뒤에 다시 실행하세요.')
+  need(!state.features.prediction, '다음 판 확률 실험이 켜져 있습니다. "예측하지 않는다", "화면을 서버로 보내지 않는다"는 고지와 어긋나므로 apps/web/src/features.ts에서 prediction을 끄세요.')
   need(/^[0-9a-f]{32}$/.test(state.accountId ?? ''), 'CLOUDFLARE_ACCOUNT_ID 환경 변수에 배포할 계정의 ID를 넣으세요.')
 
   const [preview, production] = ['preview', 'production'].map((name) => databaseOf(config, name)?.database_id)
@@ -82,7 +87,7 @@ export function localProblems(target, state) {
   need(!isRealId(preview) || preview !== production, '미리보기와 운영이 같은 D1을 씁니다.')
 
   const names = new Set([config, ...Object.values(config.env ?? {})].flatMap(({ vars = {} }) => Object.keys(vars)))
-  for (const name of [DEV_ONLY, ...requiredSecrets(state)]) need(!names.has(name), `wrangler.jsonc의 vars에 ${name}이 있습니다. 비밀값과 개발용 값은 설정 파일에 넣지 않습니다.`)
+  for (const name of [DEV_ONLY, ...EXPERIMENT_SECRETS, ...requiredSecrets(state)]) need(!names.has(name), `wrangler.jsonc의 vars에 ${name}이 있습니다. 비밀값과 개발용 값은 설정 파일에 넣지 않습니다.`)
 
   if (target === 'production') {
     for (const locale of LOCALES) {
@@ -117,6 +122,7 @@ export function remoteProblems(target, state, run = wrangler) {
   const secrets = new Set([...output.matchAll(/^\s*- (\w+):/gm)].map((match) => match[1]))
   for (const secret of requiredSecrets(state)) need(secrets.has(secret), `${target} 환경에 비밀값 ${secret}이 없습니다.`)
   need(!secrets.has(DEV_ONLY), `${target} 환경에 개발용 ${DEV_ONLY}이 있습니다.`)
+  for (const secret of EXPERIMENT_SECRETS) need(!secrets.has(secret), `${target} 환경에 확률 실험용 ${secret} 값이 있습니다. 화면에서 실험을 꺼도 API가 영상을 Google에 보낼 수 있으니 지우세요.`)
   return problems
 }
 

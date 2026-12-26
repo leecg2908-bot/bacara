@@ -10,6 +10,7 @@ export const prediction = defineMessages({
       theoretical: '기록된 카드가 없어 8덱 이론 확률을 보여 줘요',
     },
     clip: {
+      disclosure: '고른 영상 전체를 Google에 보내 카드를 읽어요. 영상에 보이는 잔액이나 닉네임도 함께 보내져요.',
       pick: '영상으로 판 읽기',
       reading: '영상을 읽는 중…',
       needLogin: '로그인하면 판 영상을 읽어 카드를 기록할 수 있어요',
@@ -36,6 +37,7 @@ export const prediction = defineMessages({
       theoretical: 'No cards recorded, so this shows the 8-deck theoretical probabilities',
     },
     clip: {
+      disclosure: 'The whole video you pick is sent to Google to read the cards. Any balance or nickname visible in it is sent too.',
       pick: 'Read a round from video',
       reading: 'Reading the video…',
       needLogin: 'Sign in to read round videos and record the cards',
@@ -62,6 +64,7 @@ export const prediction = defineMessages({
       theoretical: '没有记录的牌，显示 8 副牌的理论概率',
     },
     clip: {
+      disclosure: '所选视频会完整发送给 Google 以读取牌面，视频中可见的余额和昵称也会一并发送。',
       pick: '从视频读取一局',
       reading: '正在读取视频…',
       needLogin: '登录后可读取牌局视频并记录牌',

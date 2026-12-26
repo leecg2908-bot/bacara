@@ -32,8 +32,8 @@
 ## 2. 서버 (`functions/api/v1/decision.ts`)
 
 - `POST /api/v1/decision`, 본문 `{ clip: base64, mimeType: 'video/mp4' | 'video/webm' }`, 본문 상한 36MB(클립 약 25MB).
+- GCP 변수(`GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`)가 하나라도 없으면 DB와 Google을 부르지 않고 503 `NOT_CONFIGURED`. 화면에서 실험을 꺼도 이 API는 함께 배포되기 때문에 가장 먼저 본다.
 - 세션 로그인 필수, IP 제한(`syncPerIp`)과 사용자 제한(`decisionPerUser`, 분당 30회, 버킷 `predict`).
-- GCP 변수(`GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`)가 없으면 503 `NOT_CONFIGURED`.
 - 서비스 계정 JWT(RS256, WebCrypto)를 `oauth2.googleapis.com/token`에서 액세스 토큰으로 교환하고 모듈 스코프에 캐시한다(`_lib/gcpAuth.ts`).
 - Vertex `POST /v1beta1/projects/PROJECT/locations/global/decisions`에 `{ model, input: [video], questions }`를 보낸다. 입력 블록 형식은 **실제 첫 호출로 검증해야 한다**(미검증, `decision.ts`의 한 곳만 고치면 된다).
 - 응답 `answers`를 `parseHandAnswers`로 검증하고 `gateRecognition`으로 판정해 `{ recognition, verdict }`를 돌려준다. 업스트림 실패나 룰 위반 응답은 502 `DECISION_UNAVAILABLE`.
@@ -41,7 +41,7 @@
 ## 3. 웹
 
 - `decisionClient.ts`: 클립 → base64 → POST. 응답의 카드를 룰로 다시 확인하고, 서버 판정과 재계산 판정 중 더 보수적인 쪽을 쓴다.
-- `PredictionPanel.tsx`: 항상 확률(정확 계산 또는 이론값)과 근거 문구를 보여 준다. 로그인하면 "영상으로 판 읽기"로 클립을 올린다. `accept`는 `source: 'auto'`로 기록, `ask`는 읽은 카드·신뢰도·불일치 경고를 보여 주고 확인하면 `'confirmed'`로 기록, `reject`는 안내만 한다.
+- `PredictionPanel.tsx`: 항상 확률(정확 계산 또는 이론값)과 근거 문구를 보여 준다. 로그인하면 "영상으로 판 읽기"로 클립을 올린다. 버튼 위에 영상 전체를 Google에 보낸다고 적는다(`prediction.clip.disclosure`). `accept`는 `source: 'auto'`로 기록, `ask`는 읽은 카드·신뢰도·불일치 경고를 보여 주고 확인하면 `'confirmed'`로 기록, `reject`는 안내만 한다.
 
 ## 4. 검증
 
@@ -55,6 +55,7 @@
 
 ## 5. 남은 관문
 
+- **배포하지 않는다.** README, PRD(D-03), 개인정보처리방침은 화면을 기기 안에서만 읽고 서버로 보내지 않는다고 적고 있는데, 이 기능은 영상을 서버를 거쳐 Google로 보낸다. `release-guard.mjs`가 셸의 `VITE_ENABLE_PREDICTION=true`, 코드에서 켠 `features.prediction`, vars나 Pages 비밀값에 든 `GCP_*` 값을 미리보기와 운영 모두에서 막는다. 배포하려면 먼저 이 약속과 약관, 처리방침, Google Play 심사에 미치는 영향을 정하고 나서 점검을 고친다.
 - 영상 라이브 세그멘터(롤링 버퍼 → 판 경계 클립)는 범위 밖이다. 파일 업로드 경로가 end-to-end 검증 통로다.
 - Decision 2 실호출 인식률 게이트: fixtures 100판 라벨링, 랭크 정확도 ≥ 99.5%, 삼중 교차 불일치 ≤ 0.5%를 통과하기 전까지 기본 비활성을 유지한다.
 - 프리뷰 기간에는 us/eu에서도 데이터 레지던시가 보장되지 않는다.

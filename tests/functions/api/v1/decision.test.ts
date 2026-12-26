@@ -127,12 +127,18 @@ describe('/api/v1/decision', () => {
     expect((await post(undefined, okBody)).status).toBe(401)
   })
 
-  it('GCP 설정이 없으면 503', async () => {
-    env = { DB: db, AUTH_SECRET: SECRET }
+  it.each(['GCP_PROJECT_ID', 'GCP_CLIENT_EMAIL', 'GCP_PRIVATE_KEY'] as const)('%s가 없는 서버는 DB도 Google도 부르지 않고 503', async (name) => {
+    const fetchMock = stubUpstream()
     const { cookie } = await signIn(db, 'a@example.com')
-    const response = await post(cookie, okBody)
-    expect(response.status).toBe(503)
-    expect(await codeOf(response)).toBe('NOT_CONFIGURED')
+    const prepare = vi.fn()
+    env = { ...env, DB: { prepare, batch: vi.fn() }, [name]: '' }
+    for (const session of [cookie, undefined]) {
+      const response = await post(session, okBody)
+      expect(response.status).toBe(503)
+      expect(await codeOf(response)).toBe('NOT_CONFIGURED')
+    }
+    expect(prepare).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('잘못된 본문은 400', async () => {
