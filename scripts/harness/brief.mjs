@@ -7,7 +7,7 @@ const CLI = relative(join(import.meta.dirname, '../..'), join(import.meta.dirnam
 
 const list = (items) => items.map((item) => `- ${item}`).join('\n')
 
-export function briefFor(board, task, root) {
+export function briefFor(board, task, root, as) {
   const { prelude, frozen = [] } = board.meta()
   const enter = [`cd ${root}`, prelude].filter(Boolean).join(' && ')
   const taken = frozen.filter((file) => inScope([...task.scope, ...(task.review ?? [])], file))
@@ -27,13 +27,15 @@ export function briefFor(board, task, root) {
   for (const { worker, reason } of task.retries ?? []) {
     parts.push(`${worker ?? '이전 워커'}가 하다가 되돌아온 작업입니다 (${reason}). 고치다 만 파일이 남아 있을 수 있으니 \`git diff\`로 먼저 확인하세요.`)
   }
-  parts.push(submitHelp(task))
+  parts.push(submitHelp(task, as))
   return parts.filter(Boolean).join('\n\n')
 }
 
-export function submitHelp(task) {
+/** as는 훅이 없는 워커의 이름이다. */
+export function submitHelp(task, as) {
+  const by = as ? ` --as '${as}'` : ''
   return [
-    `끝나면: node ${CLI} submit ${task.id} --message "fix(영역): 영어 커밋 제목" --summary "무엇을 확인했고 무엇을 고쳤는지" [--followup "범위 밖에서 찾은 것"]... (Bash timeout 600000)`,
-    `할 수 없으면: node ${CLI} block ${task.id} --reason "까닭"`,
+    `끝나면: node ${CLI} submit ${task.id}${by} --message "fix(영역): 영어 커밋 제목" --summary "무엇을 확인했고 무엇을 고쳤는지" [--followup "범위 밖에서 찾은 것"]... (Bash timeout 600000)`,
+    `할 수 없으면: node ${CLI} block ${task.id}${by} --reason "까닭"`,
   ].join('\n')
 }

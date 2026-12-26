@@ -33,10 +33,11 @@ function withIndex(action) {
 }
 
 /** 워커의 말이 아니라 여기서 돌린 검증으로 완료를 판정한다. */
-export async function submit(board, root, id, { message, summary, followup = [] }) {
+export async function submit(board, root, id, { message, summary, followup = [], as }) {
   const task = board.task(id)
   const claim = board.claim(id)
   if (!task || !claim || board.result(id)) throw new Error(`지금 진행 중인 작업이 아닙니다: ${id}`)
+  board.checkCaller(id, as)
   if (!summary) throw new Error('--summary가 필요합니다.')
 
   const { prelude, trailer, frozen = [] } = board.meta()
@@ -81,11 +82,11 @@ export async function submit(board, root, id, { message, summary, followup = [] 
 /** 훅을 쓸 수 없는 에이전트가 스스로 다음 작업을 받는다. 받는 규칙과 기다리는 방식은 훅과 같다. */
 export async function next(board, root, name, waitMs = NEXT_WAIT_MS) {
   if (!name) throw new Error('워커 이름이 필요합니다.')
-  const worker = board.worker(name)
+  const worker = board.worker(name, { noHook: true })
   const current = board.current(worker)
-  if (current) throw new Error(`작업 ${current.id}(${current.title})을 아직 제출하지 않았습니다.\n${submitHelp(current)}`)
+  if (current) throw new Error(`작업 ${current.id}(${current.title})을 아직 제출하지 않았습니다.\n${submitHelp(current, name)}`)
   const task = await assign(board, worker, waitMs)
-  if (task) return briefFor(board, task, root)
+  if (task) return briefFor(board, task, root, name)
   return task === null ? '남은 작업이 없습니다. 답을 끝내세요.' : '아직 줄 작업이 없습니다. next를 다시 부르세요.'
 }
 
@@ -102,7 +103,7 @@ export function statusText(board) {
 async function main(root) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { message: { type: 'string' }, summary: { type: 'string' }, reason: { type: 'string' }, followup: { type: 'string', multiple: true } },
+    options: { message: { type: 'string' }, summary: { type: 'string' }, reason: { type: 'string' }, as: { type: 'string' }, followup: { type: 'string', multiple: true } },
   })
   const [command, target] = positionals
   const board = openBoard(join(root, '.harness'))
@@ -136,6 +137,7 @@ async function main(root) {
     board.addTasks(tasks)
   } else if (command === 'block') {
     if (!values.reason) throw new Error('--reason이 필요합니다.')
+    board.checkCaller(target, values.as)
     board.finish(target, { status: 'blocked', summary: values.reason })
   } else if (command === 'requeue' || command === 'release') {
     const id = command === 'release' ? board.current(target)?.id : target

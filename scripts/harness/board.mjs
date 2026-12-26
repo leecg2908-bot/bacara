@@ -68,13 +68,16 @@ export function openBoard(dir) {
       }
     },
 
-    /** 훅이 알려 주는 에이전트 ID에 W1, W2처럼 읽기 쉬운 이름을 붙인다. 같은 에이전트의 훅 둘이 동시에 처음 불러도 이름은 하나다. */
-    worker(agentId) {
+    /**
+     * 훅이 알려 주는 에이전트 ID에 W1, W2처럼 읽기 쉬운 이름을 붙인다. 같은 에이전트의 훅 둘이 동시에 처음 불러도 이름은 하나다.
+     * noHook은 훅 없이 next로 일하는 워커다. agentId는 그 워커가 스스로 정한 이름이다.
+     */
+    worker(agentId, { noHook } = {}) {
       for (let number = 1; ; number += 1) {
         const name = `W${number}`
         const path = at('workers', `${name}.json`)
         const known = read(path)
-        if (!known && create(path, { agentId })) {
+        if (!known && create(path, { agentId, ...(noHook && { noHook }) })) {
           board.log('joined', { worker: name, agentId })
           return name
         }
@@ -126,6 +129,17 @@ export function openBoard(dir) {
         isRunning = true
       }
       return isRunning ? undefined : null
+    },
+
+    /**
+     * 작업을 끝내려는 쪽이 지금 맡은 워커가 맞는지 본다. 훅이 있는 워커는 훅이 이미 확인했다.
+     * 훅이 없는 워커는 스스로 밝힌 이름(as)으로 가린다. 되돌려진 줄 모르는 예전 워커가 새 워커의 작업을 끝내지 못하게 한다.
+     */
+    checkCaller(id, as) {
+      const { worker } = board.claim(id) ?? {}
+      const { agentId, noHook } = board.workers().find(({ name }) => name === worker) ?? {}
+      if (as === undefined && noHook) throw new Error(`누가 끝내는지 밝히세요: --as <next에 쓴 이름>`)
+      if (as !== undefined && as !== agentId) throw new Error(`${as}가 지금 맡은 작업이 아닙니다: ${id}. 되돌려졌을 수 있으니 고치던 것을 멈추고 next를 부르세요.`)
     },
 
     /** 이 배정이 아직 그대로인지. 되돌려져 다른 워커가 맡았으면 false. */

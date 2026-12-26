@@ -216,6 +216,18 @@ describe('훅이 없는 워커', () => {
     expect(await next(board, root, 'agy')).toContain('남은 작업이 없습니다')
   })
 
+  it('제출하는 명령에 이름을 넣어 알려 준다', async () => {
+    start(task('T1'))
+    expect(await next(board, root, 'agy')).toMatch(/submit T1 --as 'agy' [\s\S]*block T1 --as 'agy' /)
+    await expect(next(board, root, 'agy')).rejects.toThrow("submit T1 --as 'agy'")
+  })
+
+  it('훅이 있는 워커에게는 이름을 요구하지 않는다', async () => {
+    start(task('T1'))
+    expect((await stop('a')).reason).not.toContain('--as')
+    expect(() => board.checkCaller('T1')).not.toThrow()
+  })
+
   it('훅으로 도는 워커와 같은 작업판을 나눠 쓴다', async () => {
     start(task('T1'), task('T2'))
     expect((await stop('a')).reason).toContain('작업 T1')
@@ -382,6 +394,31 @@ describe('제출', () => {
     expect(git('log', '--oneline').trim().split('\n')).toHaveLength(1)
   })
 
+  it.each([
+    ['훅이 없는 다른 워커', () => next(board, root, 'codex')],
+    ['훅으로 도는 워커', () => stop('c')],
+  ])('되돌려진 줄 모르는 예전 워커는 %s가 맡은 작업을 끝내지 못한다', async (_, takeOver) => {
+    board.addTasks([task('T3')])
+    await next(board, root, 'agy')
+    board.requeue('T3', '느림')
+    await takeOver()
+    const claim = board.claim('T3')
+    write('src/T3/a.txt', '늦은 일')
+    await expect(submit(board, root, 'T3', { message: 'fix: late', summary: '늦음', as: 'agy' })).rejects.toThrow('agy가 지금 맡은 작업이 아닙니다')
+    expect(() => board.checkCaller('T3', 'agy')).toThrow('next를 부르세요')
+    expect(board.result('T3')).toBeUndefined()
+    expect(board.claim('T3')).toEqual(claim)
+    expect(git('log', '--oneline').trim().split('\n')).toHaveLength(1)
+  })
+
+  it('훅이 없는 워커는 이름을 밝혀야 제출할 수 있다', async () => {
+    board.addTasks([task('T3')])
+    await next(board, root, 'agy')
+    write('src/T3/a.txt', '일')
+    await expect(submit(board, root, 'T3', { message: 'fix: c', summary: '고침' })).rejects.toThrow('--as')
+    expect((await submit(board, root, 'T3', { message: 'fix: c', summary: '고침', as: 'agy' })).files).toEqual(['src/T3/a.txt'])
+  })
+
   it('되돌려진 배정으로는 작업을 끝낼 수 없다', () => {
     const old = board.claim('T1')
     board.requeue('T1', '느림')
@@ -453,6 +490,26 @@ describe('훅 프로그램', () => {
     expect((await edit(join(root, 'src/T1/a.ts'))).answer).toMatchObject({ hookSpecificOutput: { permissionDecision: 'deny' } })
     // 작업판이 없는 워크트리의 에이전트를 다른 작업판으로 끌어오지 않는다.
     expect(await run('stop', { agent_id: 'b', cwd: join(root, 'trees/two') })).toEqual({ code: 0, answer: '' })
+  })
+
+  it('훅이 없는 워커가 명령으로 작업을 막을 때도 이름을 본다', async () => {
+    start(task('T1'))
+    const cli = (...args) =>
+      new Promise((resolve) => {
+        const child = spawn(process.execPath, [join(root, 'scripts/harness/cli.mjs'), ...args])
+        let output = ''
+        for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (output += chunk))
+        child.on('close', (code) => resolve({ code, output }))
+      })
+    expect((await cli('next', 'agy')).output).toContain("block T1 --as 'agy'")
+    for (const args of [[], ['--as', 'codex']]) {
+      const { code, output } = await cli('block', 'T1', ...args, '--reason', '못 함')
+      expect(code).toBe(1)
+      expect(output).toContain(args.length > 0 ? 'codex가 지금 맡은 작업이 아닙니다' : '--as')
+      expect(board.result('T1')).toBeUndefined()
+    }
+    expect((await cli('block', 'T1', '--as', 'agy', '--reason', '못 함')).code).toBe(0)
+    expect(board.result('T1')).toMatchObject({ status: 'blocked', summary: '못 함' })
   })
 
   it('작업판이 없거나 하위 에이전트가 아니면 끼어들지 않는다', async () => {
