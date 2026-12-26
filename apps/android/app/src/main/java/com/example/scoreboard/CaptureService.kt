@@ -15,6 +15,7 @@ import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.content.edit
 
 /** 화면을 읽는 동안에만 떠 있는 서비스. 동의 하나로 캡처를 한 번만 시작하고, 휴대폰을 잠그면 끝낸다. */
@@ -36,20 +37,29 @@ class CaptureService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == STOP) {
+            // 화면을 다시 고르는 사이에 눌렀으면 앞 캡처만 끝낸다. 기다리는 요청은 곧 올 시작 명령이 답한다.
+            finish("user")
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val request = pending.also { pending = null }
-        if (intent?.action == STOP || request == null) {
+        if (request == null) {
             finish("user")
             stopSelf()
             return START_NOT_STICKY
         }
         try {
             begin(request)
-            request.onStarted(null)
         } catch (error: Exception) {
             finish("error")
             stopSelf()
             request.onStarted(error)
+            return START_NOT_STICKY
         }
+        request.onStarted(null)
+        // 요청한 뒤에 휴대폰을 잠갔으면 잠금 알림은 이미 지나갔다.
+        if (!getSystemService(PowerManager::class.java).isInteractive) finish("locked")
         return START_NOT_STICKY
     }
 
@@ -80,7 +90,8 @@ class CaptureService : Service() {
         capture = null
         ended.stop()
         stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // 시작 명령을 기다리는 요청이 있는데 서비스를 끝내면 그 명령까지 버려진다.
+        if (pending == null) stopSelf()
         val tell = onEnd ?: return
         mark(this, false)
         tell(reason)

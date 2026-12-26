@@ -1,7 +1,11 @@
 package com.example.scoreboard
 
 import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import javax.crypto.KeyGenerator
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -9,6 +13,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** apps/web/src/capture/profileFlags.ts의 TIMEOUT_MS */
+private const val WEB_TIMEOUT_MS = 5_000
 
 class ServerGatewayTest {
     private class MemoryTokens : TokenStore {
@@ -80,6 +87,43 @@ class ServerGatewayTest {
         }
         assertNull(html.fetchProfiles())
         assertNull(ServerGateway("", tokens).fetchProfiles())
+    }
+
+    /** 연결은 받지만 답을 끝내지 않는 서버에 물었을 때 fetchProfiles가 걸린 시간(ms) */
+    private fun waitFor(talk: (Socket) -> Unit): Long = ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+        thread(isDaemon = true) { runCatching { while (true) server.accept().let { thread(isDaemon = true) { runCatching { talk(it) } } } } }
+        val gateway = ServerGateway("https://app.example", MemoryTokens()) { UrlConnectionTransport.execute(it.copy(url = "http://127.0.0.1:${server.localPort}/")) }
+        val from = System.nanoTime()
+        assertNull(gateway.fetchProfiles())
+        (System.nanoTime() - from) / 1_000_000
+    }
+
+    @Test
+    fun `서버가 답하지 않으면 웹 화면이 그만두기 전에 앱 내장 파일로 넘긴다`() {
+        val took = waitFor { Thread.sleep(20_000) }
+        assertTrue("웹 화면은 5초에 그만둔다: ${took}ms", took < WEB_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `서버가 답을 조금씩 흘려보내도 웹 화면이 그만두기 전에 앱 내장 파일로 넘긴다`() {
+        val took = waitFor {
+            val out = it.getOutputStream()
+            out.write("HTTP/1.1 200 OK\r\ncontent-length: 8\r\n\r\n".toByteArray())
+            repeat(8) { out.write(' '.code); out.flush(); Thread.sleep(1_000) }
+        }
+        assertTrue("웹 화면은 5초에 그만둔다: ${took}ms", took < WEB_TIMEOUT_MS)
+    }
+
+    @Test
+    fun `서버에서 읽은 차단 목록은 나중에 서버를 읽지 못해도 풀리지 않는다`() {
+        var isDown = false
+        val gateway = ServerGateway("https://app.example", MemoryTokens()) {
+            if (isDown) throw IOException("down")
+            InboundResponse(200, emptyMap(), """{"disabled":["evolution-speed-mobile"]}""".toByteArray())
+        }
+        gateway.fetchProfiles()
+        isDown = true
+        assertEquals("""{"disabled":["evolution-speed-mobile"]}""", gateway.fetchProfiles()?.let { String(it) })
     }
 
     @Test

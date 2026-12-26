@@ -56,6 +56,8 @@ android {
     }
     // ManifestTest가 병합된 매니페스트를 읽을 수 있게 한다.
     testOptions.unitTests.includeAndroidResources = true
+    // CaptureServiceTest가 서비스를 만들 수 있게 한다. 시스템의 함수는 아무 일도 하지 않는다.
+    testOptions.unitTests.returnDefaultValues = true
 }
 
 dependencies {
