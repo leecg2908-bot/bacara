@@ -150,9 +150,34 @@ describe('PredictionPanel', () => {
     vi.stubGlobal('fetch', fetchMock)
     open('', true)
     upload(clipFile('image/png'))
-    expect(await screen.findByText('MP4 또는 WebM 영상만 읽을 수 있어요')).toBeTruthy()
+    expect((await screen.findByRole('alert')).textContent).toBe('MP4 또는 WebM 영상만 읽을 수 있어요')
     upload(clipFile('video/mp4', 25 * 1024 * 1024 + 1))
     await waitFor(() => expect(screen.getByText('영상이 너무 커요 (최대 25MB)')).toBeTruthy())
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('모바일에서 MIME이 비어 있어도 확장자가 맞으면 읽고 디자인 시스템 버튼 클래스를 쓴다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => decisionResponse('accept')))
+    open('', true)
+    const button = screen.getByRole('button', { name: '영상으로 판 읽기' })
+    expect(button.className).toContain('button')
+    upload(new File([new Uint8Array(8)], 'mobile-clip.webm', { type: '' }))
+    expect(await screen.findByText('영상에서 읽은 판을 기록했어요')).toBeTruthy()
+  })
+
+  it('읽기 전용 탭에서는 영상 업로드를 비활성화하고, 읽는 사이 슈가 바뀌면 새 슈에 기록하지 않는다', async () => {
+    let finishFetch: ((response: Response) => void) | undefined
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => (finishFetch = resolve)))
+    vi.stubGlobal('fetch', fetchMock)
+    const { fake } = open('B', true)
+    upload(clipFile())
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await fake.services.recorder.startNewShoe()
+    finishFetch?.(decisionResponse('accept'))
+    await waitFor(() => expect((screen.getByRole('button', { name: '영상으로 판 읽기' }) as HTMLButtonElement).disabled).toBe(false))
+    expect(fake.services.recorder.getSnapshot().shoe?.rounds ?? []).toHaveLength(0)
+
+    fake.device.set({ ...fake.device.getSnapshot(), isWriter: false })
+    await waitFor(() => expect((screen.getByRole('button', { name: '영상으로 판 읽기' }) as HTMLButtonElement).disabled).toBe(true))
   })
 })

@@ -327,14 +327,23 @@
     align-items: start;
   }
 
+  .board:has(.prediction) {
+    grid-template-rows: repeat(4, auto) 1fr;
+  }
+
   .board-roads {
     grid-row: 1 / span 4;
     gap: var(--space-3);
   }
 
+  .board:has(.prediction) .board-roads {
+    grid-row: 1 / span 5;
+  }
+
   .ask-panel,
   .input-panel,
   .stats,
+  .prediction,
   .action-bar {
     grid-column: 2;
   }

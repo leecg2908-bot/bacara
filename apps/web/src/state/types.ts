@@ -190,6 +190,8 @@ export interface AndroidApp {
   moveWindow(board: Region | undefined): void
   /** 저장할 곳을 사용자가 고른다. */
   saveFile(name: string, content: string, type: string): Promise<'saved' | 'cancelled' | 'failed'>
+  /** 서버 주소가 설정된 빌드에서 네이티브 Keystore 토큰을 붙여 API를 부른다. */
+  apiFetch?: typeof fetch
 }
 
 export interface Services {

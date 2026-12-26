@@ -551,7 +551,14 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
       // 승패가 같은 판에 내가 넣은 페어는 지킨다. 밀린 기록은 어느 판의 페어인지 믿을 수 없어 화면을 따른다.
       const hasPairs = isKnown(index) && (isShifted || !isSameWinner)
       if (isSameWinner && (!hasPairs || samePairs(round, seen))) return round
-      return { ...round, winner: seen.winner, ...(hasPairs && { playerPair: seen.playerPair, bankerPair: seen.bankerPair }), source: 'confirmed' }
+      const next: Round = {
+        ...round,
+        winner: seen.winner,
+        ...(hasPairs && { playerPair: seen.playerPair, bankerPair: seen.bankerPair }),
+        source: 'confirmed',
+      }
+      if (!isSameWinner) delete next.cards
+      return next
     })
   }
 

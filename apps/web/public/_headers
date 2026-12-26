@@ -1,7 +1,7 @@
 # Cloudflare Pages가 정적 파일에 붙이는 헤더. API 응답의 헤더는 functions/api/v1/_lib/http.ts가 붙인다.
 # /assets/*를 오래 저장하게 하지 않는다. 없는 파일에도 index.html이 오므로, 배포를 되돌리는 사이 받은 것이 그 이름으로 굳는다.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY

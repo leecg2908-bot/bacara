@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { buildAskRoad, buildRoads } from '@scoreboard/core'
 import type { DerivedRoadName, MainWinner, Round } from '@scoreboard/core'
 import { useRecorder } from '../../app/ServicesContext.ts'
@@ -13,12 +13,15 @@ import { BoardStatus } from './BoardStatus.tsx'
 import { CaptureBar } from './CaptureBar.tsx'
 import { HoldPanel } from './HoldPanel.tsx'
 import { InputPanel } from './InputPanel.tsx'
-import { PredictionPanel } from './PredictionPanel.tsx'
 import { StatsPanel } from './StatsPanel.tsx'
 import './scoreboard.css'
 
 const DERIVED: readonly DerivedRoadName[] = ['eye', 'small', 'cockroach']
 const NO_ROUNDS: readonly Round[] = []
+const LazyPredictionPanel =
+  import.meta.env.VITE_ENABLE_PREDICTION === 'true'
+    ? lazy(async () => ({ default: (await import('./PredictionPanel.tsx')).PredictionPanel }))
+    : null
 
 export function ScoreboardScreen() {
   const { t } = useI18n()
@@ -57,7 +60,11 @@ export function ScoreboardScreen() {
         <AskPanel ask={ask} onPreview={setPreviewed} />
         <InputPanel />
         <StatsPanel rounds={rounds} />
-        {features.prediction && <PredictionPanel rounds={rounds} />}
+        {features.prediction && LazyPredictionPanel && (
+          <Suspense fallback={null}>
+            <LazyPredictionPanel rounds={rounds} />
+          </Suspense>
+        )}
         <ActionBar />
       </div>
       {editingId && <EditRoundDialog rounds={rounds} roundId={editingId} onSelect={setEditingId} onClose={() => setEditingId(null)} />}

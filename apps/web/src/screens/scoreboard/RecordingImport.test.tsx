@@ -60,7 +60,7 @@ describe('RecordingImport', () => {
       reply('reject', recognition({ cards: [0, 0, 0, 0], winner: 'tie', declaredWinner: 'tie', minConfidence: 0.5 })),
     ]
     vi.stubGlobal('fetch', vi.fn(async () => replies.shift()!))
-    const { user, rounds } = open()
+    const { user, fake, rounds } = open()
     upload()
 
     expect(screen.getByText(/카드 패널 영역만 잘라 Google에 보내요/)).toBeTruthy()
@@ -80,6 +80,9 @@ describe('RecordingImport', () => {
       [[1, 3, 2, 4, 6], 'confirmed'],
     ])
     expect(screen.getByText('2개 판을 기록했어요')).toBeTruthy()
+    // 한 번의 되돌리기로 일괄 기록한 판 전체가 취소된다.
+    expect(fake.services.recorder.dispatch({ type: 'undo' })).toBeNull()
+    expect(rounds()).toHaveLength(0)
   })
 
   it('서버에 영상 분석이 없으면 첫 판에서 멈추고 아무것도 기록하지 않는다', async () => {
@@ -124,5 +127,47 @@ describe('RecordingImport', () => {
     upload()
     expect(await screen.findByRole('button', { name: '고른 판 1개 기록' })).toBeTruthy()
     expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+  })
+
+  it('판 나누기(스캔) 단계에서 멈추면 빈 검토 화면에 머물지 않고 처음 상태로 돌아간다', async () => {
+    segmenter.scanRecording.mockImplementation(async (_r: unknown, _region: unknown, _onProgress: unknown, signal: AbortSignal) => {
+      fireEvent.click(await screen.findByRole('button', { name: '멈추기' }))
+      expect(signal.aborted).toBe(true)
+      throw new DOMException('stop', 'AbortError')
+    })
+    open()
+    upload()
+    expect(await screen.findByRole('button', { name: '녹화 파일로 한 슈 읽기' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /고른 판/ })).toBeNull()
+  })
+
+  it('200판 한도를 넘겨 기록에 실패하면 읽은 목록을 날리지 않고 오류를 알린다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => reply('accept', recognition())))
+    const fake = fakeServices({ shoes: [shoeOf('B'.repeat(199))], account: { status: 'signed-in', email: 'a@example.com' } })
+    const user = userEvent.setup()
+    render(
+      <ServicesContext value={fake.services}>
+        <RecordingImport />
+      </ServicesContext>,
+    )
+    segmenter.findRoundSpans.mockReturnValue([
+      { start: 0, end: 15 },
+      { start: 20, end: 35 },
+    ])
+    upload()
+    await user.click(await screen.findByRole('button', { name: '고른 판 2개 기록' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('고른 판을 기록하지 못했어요')
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+    expect(fake.services.recorder.getSnapshot().shoe?.rounds).toHaveLength(199)
+  })
+
+  it('로그인 세션이 만료(401)되면 나머지 판을 계속 보내지 않고 멈춘다', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'UNAUTHENTICATED' } }), { status: 401, headers: { 'content-type': 'application/json' } })))
+    const { fake } = open()
+    const refreshSpy = vi.spyOn(fake.services.account, 'refresh')
+    upload()
+    expect(await screen.findByText('읽지 못했어요')).toBeTruthy()
+    expect(segmenter.extractClip).toHaveBeenCalledTimes(1)
+    expect(refreshSpy).toHaveBeenCalledTimes(1)
   })
 })

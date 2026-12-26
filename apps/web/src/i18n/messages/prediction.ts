@@ -29,6 +29,7 @@ export const prediction = defineMessages({
       missing: '{count}개 판은 읽지 못했어요. 빠진 판은 직접 넣어야 로드가 맞아요',
       recordSelected: '고른 판 {count}개 기록',
       recorded: '{count}개 판을 기록했어요',
+      recordFailed: '고른 판을 기록하지 못했어요',
     },
     clip: {
       disclosure: '고른 영상 전체를 Google에 보내 카드를 읽어요. 영상에 보이는 잔액이나 닉네임도 함께 보내져요.',
@@ -77,6 +78,7 @@ export const prediction = defineMessages({
       missing: 'Unread rounds: {count}. Add missing rounds by hand to keep the roads correct',
       recordSelected: 'Record selected ({count})',
       recorded: 'Recorded: {count}',
+      recordFailed: 'Could not record the selected rounds',
     },
     clip: {
       disclosure: 'The whole video you pick is sent to Google to read the cards. Any balance or nickname visible in it is sent too.',
@@ -125,6 +127,7 @@ export const prediction = defineMessages({
       missing: '有 {count} 局未能读取。请手动补上缺少的局，路单才会正确',
       recordSelected: '记录所选的 {count} 局',
       recorded: '已记录 {count} 局',
+      recordFailed: '无法记录所选的局',
     },
     clip: {
       disclosure: '所选视频会完整发送给 Google 以读取牌面，视频中可见的余额和昵称也会一并发送。',

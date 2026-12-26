@@ -186,6 +186,43 @@ test('보안 정책이 화면 판독과 떠 있는 창을 막지 않는다', asy
   expect(await color(floating)).toBe(await color(page))
 })
 
+test('보안 정책이 로컬 영상(blob:) 읽기를 막지 않는다', async ({ page }) => {
+  await openBoard(page)
+  const loaded = await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 64, height: 64 })
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, 64, 64)
+    const stream = canvas.captureStream(10)
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (event) => event.data.size > 0 && chunks.push(event.data)
+    const stopped = new Promise<void>((resolve) => (recorder.onstop = () => resolve()))
+    recorder.start()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    recorder.stop()
+    await stopped
+    for (const track of stream.getTracks()) track.stop()
+
+    const url = URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }))
+    const video = document.createElement('video')
+    video.muted = true
+    try {
+      return await new Promise<string>((resolve) => {
+        document.addEventListener('securitypolicyviolation', (event) => resolve(`csp:${event.effectiveDirective}`), { once: true })
+        video.addEventListener('loadeddata', () => resolve('loaded'), { once: true })
+        video.addEventListener('error', () => resolve('error'), { once: true })
+        video.src = url
+      })
+    } finally {
+      video.removeAttribute('src')
+      video.load()
+      URL.revokeObjectURL(url)
+    }
+  })
+  expect(loaded).toBe('loaded')
+})
+
 test('키보드만으로 모든 기능을 쓴다', async ({ page }) => {
   test.setTimeout(120_000)
   const { keyboard } = page
