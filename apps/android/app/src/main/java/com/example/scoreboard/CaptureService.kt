@@ -17,11 +17,22 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import androidx.core.content.edit
+import java.util.concurrent.CancellationException
 
 /** 화면을 읽는 동안에만 떠 있는 서비스. 동의 하나로 캡처를 한 번만 시작하고, 휴대폰을 잠그면 끝낸다. */
 class CaptureService : Service() {
-    /** title과 stop은 알림에 보일 글자 */
-    class Request(val consent: Intent, val title: String, val stop: String, val onStarted: (Exception?) -> Unit)
+    /** title과 stop은 알림에 보일 글자. 캡처를 시작하기 전에 중단하면 onStarted에 CancellationException을 준다. */
+    class Request(consent: Intent, val title: String, val stop: String, val onStarted: (Exception?) -> Unit) {
+        /** 중단하면 비운다. 쓰지 않을 동의를 들고 있지 않는다. */
+        var consent: Intent? = consent
+            private set
+
+        fun cancel() {
+            if (consent == null) return
+            consent = null
+            onStarted(CancellationException())
+        }
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private val locked = object : BroadcastReceiver() {
@@ -38,19 +49,32 @@ class CaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) {
-            // 화면을 다시 고르는 사이에 눌렀으면 앞 캡처만 끝낸다. 기다리는 요청은 곧 올 시작 명령이 답한다.
+            // 다시 고르고 동의한 직후에 눌렀으면 아직 시작하지 않은 캡처도 그만둔다.
+            pending?.cancel()
             finish("user")
             stopSelf(startId)
             return START_NOT_STICKY
         }
         val request = pending.also { pending = null }
         if (request == null) {
-            finish("user")
-            stopSelf()
+            // 중단한 요청의 명령이 늦게 왔다. 그사이 새로 고른 캡처가 돌고 있으면 그대로 둔다.
+            if (capture == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val consent = request.consent
+        if (consent == null) {
+            // startForegroundService로 온 명령에는 캡처하지 않아도 startForeground를 불러야 한다. 부르지 않으면 시스템이 앱을 끝낸다.
+            try {
+                enterForeground(request)
+            } catch (_: Exception) {
+                // 바로 끝낼 서비스다.
+            }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
             return START_NOT_STICKY
         }
         try {
-            begin(request)
+            begin(request, consent)
         } catch (error: Exception) {
             finish("error")
             stopSelf()
@@ -63,9 +87,11 @@ class CaptureService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun begin(request: Request) {
-        startForeground(1, notification(request), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        val projection = checkNotNull(getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, request.consent))
+    private fun enterForeground(request: Request) = startForeground(1, notification(request), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+
+    private fun begin(request: Request, consent: Intent) {
+        enterForeground(request)
+        val projection = checkNotNull(getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, consent))
         val old = capture
         capture = ScreenCapture(this, projection) { ended -> main.post { if (capture === ended) finish("system") } }
         old?.stop()
@@ -131,8 +157,9 @@ class CaptureService : Service() {
             }
         }
 
-        /** 그 캡처가 아직 돌고 있을 때만 끝낸다. 그사이에 새로 시작한 것은 두어야 한다. */
+        /** 그 캡처가 아직 돌고 있을 때만 끝낸다. 그사이에 새로 시작한 것은 두어야 한다. id가 null이면 아직 시작하지 않은 것까지 모두 끝낸다. */
         fun stop(id: Int?) {
+            if (id == null) pending?.cancel()
             if (id == null || capture?.id == id) running?.finish("user")
         }
 

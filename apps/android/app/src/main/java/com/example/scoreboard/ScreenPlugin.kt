@@ -17,6 +17,7 @@ import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CancellationException
 import kotlin.concurrent.thread
 
 /** 저장할 곳을 고르는 동안 파일의 내용을 두는 곳 */
@@ -111,7 +112,11 @@ class ScreenPlugin : Plugin() {
         // 한 앱만 고르면 그 앱이 먼저 열려 이 앱은 이미 뒤에 있다. 창을 먼저 띄워야 뒤에서도 캡처를 시작할 수 있다.
         if (place == null) float()
         CaptureService.start(context, CaptureService.Request(consent, call.getString("title").orEmpty(), call.getString("stop").orEmpty()) { error ->
-            if (error == null) call.resolve(JSObject().put("id", CaptureService.capture?.id)) else call.reject("failed", "failed", error)
+            when (error) {
+                null -> call.resolve(JSObject().put("id", CaptureService.capture?.id))
+                is CancellationException -> call.reject("cancelled", "cancelled")
+                else -> call.reject("failed", "failed", error)
+            }
         })
     }
 
