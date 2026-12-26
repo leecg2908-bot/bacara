@@ -49,10 +49,10 @@ export async function onFailure(board, agentId, error) {
 }
 
 /** 실수로 다른 워커의 일을 망치지 않게 막는 난간이다. 보안 경계가 아니다. */
-export function guard(board, worker, root, { tool_name: tool, tool_input: input, scratchpad_dir: scratchpad }) {
+export function guard(board, worker, root, { tool_name: tool, tool_input: input, cwd, scratchpad_dir: scratchpad }) {
   const task = board.current(worker)
   if (tool === 'Bash') {
-    const problem = commandProblem(input.command ?? '', { root, scratchpad, task })
+    const problem = commandProblem(input.command ?? '', { root, cwd, scratchpad, task })
     return problem && deny(problem)
   }
 

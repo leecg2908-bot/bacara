@@ -25,8 +25,8 @@ const withoutTexts = (command) =>
   )
 
 /** `cd`로 옮겨 가는 폴더 중 허락하지 않은 첫 번째 것. */
-function strayFolder(command, allowed) {
-  let folder = '/'
+function strayFolder(command, allowed, start) {
+  let folder = start
   for (const [, double, single, bare] of command.matchAll(/(?:^|[;&|(\n])\s*cd\s+(?:"([^"]*)"|'([^']*)'|([^\s;&|)]+))/g)) {
     folder = resolve(folder, (double ?? single ?? bare).replace(/^~(?=\/|$)/, homedir()))
     if (!allowed.some((place) => folder === place || isInside(place, folder))) return folder
@@ -59,13 +59,17 @@ const picksTests = (options) =>
     .split(/\s+/)
     .some((word) => word !== '' && !/^(?:-|(?:run|watch|related|list)$)/.test(word))
 
-/** 막아야 하면 그 까닭, 아니면 undefined. */
-export function commandProblem(raw, { root, scratchpad, task }) {
+/**
+ * 막아야 하면 그 까닭, 아니면 undefined.
+ * Claude Code는 지금 폴더(cwd)와 같은 `cd` 앞머리를 떼고 훅에 넘기므로, 이미 이 체크아웃 안이면 앞머리가 없어도 된다.
+ */
+export function commandProblem(raw, { root, cwd, scratchpad, task }) {
   const written = withoutHeredocs(raw.trimStart())
-  if (!written.startsWith(`cd ${root}`) || !/^(?:$|[\s;&|/])/.test(written.slice(`cd ${root}`.length))) {
+  const isHere = cwd !== undefined && (cwd === root || isInside(root, cwd))
+  if (!isHere && (!written.startsWith(`cd ${root}`) || !/^(?:$|[\s;&|/])/.test(written.slice(`cd ${root}`.length)))) {
     return `명령을 \`cd ${root} && \`로 시작하세요. 다른 체크아웃에서는 다른 에이전트가 일하고 있습니다.`
   }
-  const stray = strayFolder(written, [root, scratchpad, '/tmp', '/private/tmp', tmpdir(), `/private${tmpdir()}`].filter(Boolean))
+  const stray = strayFolder(written, [root, scratchpad, '/tmp', '/private/tmp', tmpdir(), `/private${tmpdir()}`].filter(Boolean), isHere ? cwd : '/')
   if (stray) return `${root} 밖의 ${stray}로 옮겨 가지 마세요. 다른 체크아웃에서는 다른 에이전트가 일하고 있습니다.`
 
   const command = withoutTexts(written).replace(/\d?>&\d/g, '')

@@ -306,6 +306,17 @@ describe('도구를 쓰기 전', () => {
       expect(why(guard(board, 'W1', root, { tool_name: 'Bash', tool_input: { command } }))).toContain('다른 체크아웃')
     }
   })
+
+  it('이미 이 체크아웃 안이면 cd 앞머리가 없어도 되지만, 막는 규칙은 그대로다', () => {
+    const here = (command, cwd = root) => guard(board, 'W1', root, { tool_name: 'Bash', tool_input: { command }, cwd })
+    expect(here('ls src')).toBeUndefined()
+    expect(here('cd src && ls')).toBeUndefined()
+    expect(here('cd .. && ls', join(root, 'src'))).toBeUndefined()
+    expect(why(here('cd ../../../other && ls'))).toContain('다른 체크아웃')
+    expect(why(here('ls', `${root}-other`))).toContain('다른 체크아웃')
+    expect(why(here('git commit -m x'))).toContain('git 상태')
+    expect(why(here('npm test'))).toContain('전체 검사')
+  })
 })
 
 describe('제출', () => {
