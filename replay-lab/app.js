@@ -9,7 +9,11 @@ const clock=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0");
 const names={prior:"기본 확률",trend:"직전 결과별",shoe:"카드 구성별"};
 let rounds=[], rows=timeline([]), position=0, example=false, undo=[], videoKey="";
 const isEvo=()=>$("reader").value==="evo";
-let source=null, stream=null, url="", area=null, start=null, previous="", candidate="", observed=[];
+let source=null, stream=null, url="", fileName="", area=null, start=null, previous="", candidate="", observed=[];
+/** 저장하지 않은 변경이 있는지. 창을 닫을 때 묻는다. */
+let unsaved=false;
+/** 끌기 전의 영역. 끌지 않고 누르기만 했으면 되돌린다. */
+let areaBefore=null;
 function notify(msg,problem=false) {
   $("status").textContent=msg;
   $("status").classList.toggle("warn",problem);
@@ -29,6 +33,7 @@ function update(data,cursor,record=true) {
     undo.push({rounds,position,videoKey});
     if(undo.length>120) undo.shift();
   }
+  unsaved=true;
   rounds=checked; rows=timeline(rounds,rows); position=cursor;
   clearCandidate(area?"새 결과가 보이면 다시 판독하세요.":undefined);
   render();
@@ -40,10 +45,11 @@ function replace(data,demo=false,key="") {
   closePicker();
   undo=[];example=demo;videoKey=key;$("auto").checked=false;
   update(data,data.length,false);
+  unsaved=false;
   notify(demo?"예시 기록입니다. 실제 자료를 분석하려면 새 슈를 누르세요.":"기록 "+data.length+"판을 열었습니다. 새로 입력한 기록은 창을 닫기 전에 저장하세요.");
   return true;
 }
-function activeVideoKey(){return source===video && !stream?$("file").files[0]?.name||"":""}
+function activeVideoKey(){return source===video && !stream?fileName:""}
 function observedTime(){return activeVideoKey() && Number.isFinite(video.currentTime)?video.currentTime:null}
 function append(text,times=[]) {
   if(example) throw Error("예시와 실제 결과는 섞을 수 없습니다. 새 슈를 누르세요.");
@@ -139,10 +145,7 @@ $("undo").onclick=()=>{
   const state=undo.pop();videoKey=state.videoKey;update(state.rounds,state.position,false);notify("마지막 변경을 되돌렸습니다.");
 };
 $("fixture").onclick=()=>{
-  if(replace(calibration,true,filename)){
-    notify("에볼루션 스피드 모바일 44판 · 원본에 포함된 보정 기록입니다. 영상은 포함되지 않았습니다.");
-    $("model").value="trend";render();
-  }
+  if(replace(calibration,true,filename))notify("에볼루션 스피드 모바일 44판 · 원본에 포함된 보정 기록입니다. 영상은 포함되지 않았습니다.");
 };
 $("sample").onclick=()=>replace(Array.from("BBPTPBPPTBBBBPTPBBPPBPTB",k=>newRound(k)),true);
 $("reset").onclick=()=>replace([]);
@@ -151,7 +154,10 @@ function download(name,data,type){
   a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
-$("save").onclick=()=>download("bacara-"+Date.now()+".json",JSON.stringify({format:1,example,videoKey,rounds},null,2),"application/json");
+$("save").onclick=()=>{
+  download("bacara-"+Date.now()+".json",JSON.stringify({format:1,example,videoKey,rounds},null,2),"application/json");
+  unsaved=false;
+};
 let imported=[];
 function closePicker(){
   imported=[];$("shoes").replaceChildren();$("picker").hidden=true;
@@ -187,21 +193,21 @@ function exportCSV(data,estimates,demo){
 }
 $("csv").onclick=()=>download("bacara-"+Date.now()+".csv","\ufeff"+exportCSV(rounds,rows,example),"text/csv;charset=utf-8");
 function disconnect(){
-  source=null;area=null;start=null;
+  source=null;area=null;start=null;video.onseeked=null;
   if(stream) stream.getTracks().forEach(t=>t.stop());
   stream=null;video.pause();video.srcObject=null;video.removeAttribute("src");video.load();image.removeAttribute("src");
   if(url) URL.revokeObjectURL(url);
-  url="";video.hidden=image.hidden=canvas.hidden=$("transport").hidden=true;$("empty").hidden=false;
+  url="";fileName="";$("play").textContent="재생";video.hidden=image.hidden=canvas.hidden=$("transport").hidden=true;$("empty").hidden=false;
   $("detect").disabled=$("auto").disabled=$("full").disabled=$("read").disabled=$("close").disabled=true;$("auto").checked=false;
   $("source").textContent="영상과 사진은 기기 안에서만 처리됩니다.";clearCandidate();
 }
-$("close").onclick=()=>{disconnect();$("file").value=""};
+$("close").onclick=disconnect;
 function showSource(el,description){
   source=el;$("empty").hidden=true;el.hidden=canvas.hidden=false;
   $("full").disabled=$("close").disabled=false;$("source").textContent=description;
   $("transport").hidden=el!==video||!!stream;
   $("auto").disabled=el!==video;
-  if(el===video && !stream){$("seek").max=video.duration;video.ontimeupdate()}
+  if(el===video && !stream)video.ontimeupdate();
   draw();
   $("detect").disabled=false;
   if(isEvo()){
@@ -222,13 +228,22 @@ function showSource(el,description){
   else notify("구슬판의 왼쪽 위부터 오른쪽 아래까지 드래그하세요. 6행 전체와 빈칸도 포함하세요.");
 }
 $("file").onchange=e=>{
-  const file=e.target.files[0];if(!file)return;
-  disconnect();url=URL.createObjectURL(file);
+  const file=e.target.files[0];
+  // 비워 두지 않으면 같은 파일을 다시 골라도 브라우저가 알리지 않는다.
+  e.target.value="";
+  if(!file)return;
+  disconnect();url=URL.createObjectURL(file);fileName=file.name;
   if(file.type.startsWith("image/")){
     image.onload=()=>showSource(image,file.name);
     image.onerror=()=>notify("사진을 열 수 없습니다.",true);image.src=url;
   }else{
-    video.onloadeddata=()=>showSource(video,file.name);
+    const open=()=>{video.onseeked=null;showSource(video,file.name)};
+    video.onloadeddata=()=>{
+      if(Number.isFinite(video.duration))return open();
+      // 브라우저로 녹화한 파일에는 길이가 없을 때가 있다. 끝으로 옮겨 봐야 길이를 알 수 있다.
+      video.onseeked=()=>{video.onseeked=open;video.currentTime=0};
+      video.currentTime=Number.MAX_SAFE_INTEGER;
+    };
     video.src=url;
   }
 };
@@ -237,14 +252,22 @@ $("share").onclick=async()=>{
   if(!navigator.mediaDevices?.getDisplayMedia)return notify("이 환경에서는 화면 공유를 지원하지 않습니다. 녹화본을 여세요.",true);
   try{
     const capture=await navigator.mediaDevices.getDisplayMedia({video:true,audio:false});
-    disconnect();$("file").value="";stream=capture;
-    capture.getVideoTracks()[0].onended=()=>{if(stream===capture)disconnect()};
+    disconnect();stream=capture;
+    capture.getVideoTracks()[0].onended=()=>{
+      if(stream!==capture)return;
+      disconnect();notify("화면 공유가 끝났습니다. 추가한 기록은 그대로 있습니다. 이어서 읽으려면 다시 공유하세요.");
+    };
     video.onloadeddata=()=>showSource(video,"화면 공유 중 · 권한이 있는 화면만 선택하세요.");
     video.srcObject=capture;await video.play();
   }catch{notify("공유를 시작하지 못했습니다. 권한을 확인하거나 녹화본을 여세요.",true)}
 };
 $("play").onclick=()=>video.paused?video.play():video.pause();
-video.onplay=()=>$("play").textContent="일시 정지";video.onpause=()=>$("play").textContent="재생";
+video.onplay=()=>$("play").textContent="일시 정지";
+video.onpause=()=>{
+  $("play").textContent="재생";
+  if(previous && !$("preview").textContent)$("readInfo").textContent="재생이 멈춰 한 번만 읽었습니다. 이 화면을 읽으려면 현재 판독을 누르세요.";
+};
+video.ondurationchange=()=>{if(Number.isFinite(video.duration))$("seek").max=video.duration};
 video.ontimeupdate=()=>{$("seek").value=video.currentTime;$("time").textContent=clock(video.currentTime)+" / "+(Number.isFinite(video.duration)?clock(video.duration):"…")};
 $("seek").oninput=e=>{video.pause();video.currentTime=Number(e.target.value)};
 video.onseeking=()=>clearCandidate("이동한 화면에서 다시 판독하세요.");
@@ -274,8 +297,7 @@ function draw(){
 new ResizeObserver(draw).observe($("stage"));
 canvas.onpointerdown=e=>{
   if(!source)return;
-  canvas.setPointerCapture(e.pointerId);start=point(e);area=null;$("read").disabled=true;
-  clearCandidate();draw();
+  canvas.setPointerCapture(e.pointerId);start=point(e);areaBefore=area;
 };
 canvas.onpointermove=e=>{
   if(!start)return;
@@ -284,9 +306,12 @@ canvas.onpointermove=e=>{
 };
 canvas.onpointerup=e=>{
   if(!start)return;
-  canvas.onpointermove(e);start=null;$("read").disabled=false;scan(false);
+  canvas.onpointermove(e);start=null;
+  const {w,h,scale}=dimensions();
+  if(area.w*w*scale<8 && area.h*h*scale<8){area=areaBefore;draw();return}
+  clearCandidate();$("read").disabled=false;scan(false);
 };
-canvas.onpointercancel=()=>{start=area=null;draw()};
+canvas.onpointercancel=()=>{start=null;area=areaBefore;draw()};
 $("cols").oninput=()=>{clearCandidate("열 수를 확인한 뒤 현재 판독을 누르세요.");draw()};
 function frame(){
   const {w,h}=dimensions();
@@ -358,5 +383,6 @@ setInterval(()=>{
   if(!area && isEvo())detect(true);
   else scan(true);
 },450);
+window.addEventListener("beforeunload",e=>{if(unsaved && rounds.length)e.preventDefault()});
 window.addEventListener("pagehide",()=>{if(stream)disconnect()});
 render();
