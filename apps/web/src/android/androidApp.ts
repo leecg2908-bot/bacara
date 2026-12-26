@@ -47,7 +47,7 @@ function untilAborted<T>(ask: () => Promise<T>, signal: AbortSignal | null | und
   })
 }
 
-/** 앱이 거절한 이유. 사용자가 그만두면 cancelled다. */
+/** 앱이 거절한 이유. 사용자가 고르지 않았거나, 고른 뒤 캡처가 시작되기 전에 중단하면 cancelled다. */
 const codeOf = (error: unknown) => (error as { code?: string } | null)?.code
 
 /** 화면을 읽는 데 쓰는 것 */

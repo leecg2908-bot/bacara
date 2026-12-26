@@ -231,7 +231,7 @@ test('화면을 고르지 않으면 기록판으로 돌아가 직접 입력할 �
   await button(page, '화면 선택').click()
 
   await expect(page).toHaveURL('/')
-  await expect(page.locator('.toast')).toContainText('화면을 고르지 않았어요')
+  await expect(page.locator('.toast')).toContainText('화면을 연결하지 않았어요')
   await record(page, 'B')
   await roundCount(page, 1)
 })

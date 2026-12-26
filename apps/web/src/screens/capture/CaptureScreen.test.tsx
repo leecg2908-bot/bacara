@@ -82,7 +82,7 @@ describe('단계 표시', () => {
     expect(select).toHaveBeenCalledExactlyOnceWith(PROFILE_ID)
     expect(currentStep()).toContain('결과 확인')
     expect(window.location.pathname).toBe('/capture')
-    expect(screen.queryByText(/화면을 고르지 않았어요/)).toBeNull()
+    expect(screen.queryByText(/화면을 연결하지 않았어요/)).toBeNull()
 
     services.capture.selectScreen = async () => 'failed'
     await user.click(steps().getByRole('button', { name: /화면 선택/ }))

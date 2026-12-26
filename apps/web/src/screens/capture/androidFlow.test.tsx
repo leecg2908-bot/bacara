@@ -60,7 +60,7 @@ describe('화면 선택', () => {
     const { user, services } = open()
     services.capture.selectScreen = async () => 'cancelled'
     await user.click(button('화면 선택'))
-    expect(await screen.findByText('화면을 고르지 않았어요. 결과는 직접 입력할 수 있어요')).toBeTruthy()
+    expect(await screen.findByText('화면을 연결하지 않았어요. 결과는 직접 입력할 수 있어요')).toBeTruthy()
     expect(window.location.pathname).toBe('/')
   })
 
