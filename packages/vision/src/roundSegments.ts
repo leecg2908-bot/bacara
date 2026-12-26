@@ -19,9 +19,18 @@ export interface SegmentOptions {
   leadSeconds: number
   /** 카드가 마지막으로 보인 때보다 이만큼 뒤에서 클립을 끝낸다 */
   tailSeconds: number
+  /** 한 판 클립의 최대 길이(초). 정지 화면이 길어져도 클립 크기가 상한을 넘지 않게 한다 */
+  maxSeconds?: number
 }
 
-export const DEFAULT_SEGMENT_OPTIONS: SegmentOptions = { threshold: 0.02, maxGapSeconds: 3, minSeconds: 2, leadSeconds: 6, tailSeconds: 4 }
+export const DEFAULT_SEGMENT_OPTIONS: Required<SegmentOptions> = {
+  threshold: 0.02,
+  maxGapSeconds: 3,
+  minSeconds: 2,
+  leadSeconds: 6,
+  tailSeconds: 4,
+  maxSeconds: 45,
+}
 
 export interface CoverageSample {
   /** 초 */
@@ -53,21 +62,37 @@ export function cardCoverage(frame: FrameImage): number {
   return white / pixels
 }
 
+function sampleStep(sorted: readonly CoverageSample[]): number {
+  let step = Infinity
+  for (let index = 1; index < sorted.length; index += 1) {
+    const diff = sorted[index]!.time - sorted[index - 1]!.time
+    if (diff > 0 && diff < step) step = diff
+  }
+  return Number.isFinite(step) ? Math.min(1, step) : 0
+}
+
 /** 시간순 표본에서 판 구간을 찾는다. 구간은 [0, duration] 안으로 자르고 서로 겹치지 않는다. */
 export function findRoundSpans(samples: readonly CoverageSample[], duration: number, options: SegmentOptions = DEFAULT_SEGMENT_OPTIONS): RoundSpan[] {
-  const visible = samples.filter((sample) => sample.coverage > options.threshold).map((sample) => sample.time)
+  if (!Number.isFinite(duration) || duration <= 0 || samples.length === 0) return []
+  const sorted = [...samples].sort((a, b) => a.time - b.time)
+  const step = sampleStep(sorted)
+  const maxSeconds = options.maxSeconds ?? DEFAULT_SEGMENT_OPTIONS.maxSeconds
+  const visible = sorted.filter((sample) => sample.coverage > options.threshold).map((sample) => sample.time)
   const groups: Array<{ first: number; last: number }> = []
   for (const time of visible) {
     const current = groups.at(-1)
     if (current && time - current.last <= options.maxGapSeconds) current.last = time
     else groups.push({ first: time, last: time })
   }
+  const valid = groups.filter(({ first, last }) => last - first + step >= options.minSeconds)
   const spans: RoundSpan[] = []
-  for (const { first, last } of groups) {
-    if (last - first + 1 < options.minSeconds) continue
+  for (let index = 0; index < valid.length; index += 1) {
+    const { first, last } = valid[index]!
+    const nextFirst = valid[index + 1]?.first
     const previousEnd = spans.at(-1)?.end ?? 0
     const start = Math.max(0, previousEnd, first - options.leadSeconds)
-    const end = Math.min(duration, last + options.tailSeconds)
+    const rawEnd = Math.min(duration, last + options.tailSeconds, nextFirst ?? duration)
+    const end = maxSeconds > 0 ? Math.min(rawEnd, start + maxSeconds) : rawEnd
     if (end > start) spans.push({ start, end })
   }
   return spans

@@ -81,7 +81,7 @@ export interface HandRecognition {
   newShoe: boolean
   /** 쓰인 모든 답의 신뢰도 중 최솟값 */
   minConfidence: number
-  /** 룰 계산 승자와 모델 선언 승자가 같은가 */
+  /** 룰 계산 승자·페어와 모델 선언 승자·페어가 같은가 */
   consistent: boolean
 }
 
@@ -122,9 +122,11 @@ export function parseHandAnswers(value: unknown): HandRecognition | null {
     minConfidence = Math.min(minConfidence, confidence)
     return answer.choice
   }
-  const card = (id: string): number | null => {
+  const card = (id: string): { rank: string; value: number } | null => {
     const picked = choice(id)
-    return picked === null ? null : rankValue(picked)
+    if (picked === null) return null
+    const numeric = rankValue(picked)
+    return numeric === null ? null : { rank: picked, value: numeric }
   }
 
   const playerThird = noul('player_third')
@@ -136,15 +138,33 @@ export function parseHandAnswers(value: unknown): HandRecognition | null {
   if (playerThird === null || bankerThird === null || declared === null || !WINNERS.includes(declared)) return null
   if (playerPair === null || bankerPair === null || newShoe === null) return null
 
-  const cards: Array<number | null> = [card('player_card_1'), card('banker_card_1'), card('player_card_2'), card('banker_card_2')]
-  if (playerThird) cards.push(card('player_card_3'))
-  if (bankerThird) cards.push(card('banker_card_3'))
-  if (cards.some((entry) => entry === null)) return null
-  const dealt = cards as number[]
+  const p1 = card('player_card_1')
+  const b1 = card('banker_card_1')
+  const p2 = card('player_card_2')
+  const b2 = card('banker_card_2')
+  if (!p1 || !b1 || !p2 || !b2) return null
+  const dealt: number[] = [p1.value, b1.value, p2.value, b2.value]
+  if (playerThird) {
+    const p3 = card('player_card_3')
+    if (!p3) return null
+    dealt.push(p3.value)
+  }
+  if (bankerThird) {
+    const b3 = card('banker_card_3')
+    if (!b3) return null
+    dealt.push(b3.value)
+  }
 
   const reading = readHand(dealt)
-  if (reading === null) return null
+  if (
+    reading === null ||
+    reading.playerCards.length !== (playerThird ? 3 : 2) ||
+    reading.bankerCards.length !== (bankerThird ? 3 : 2)
+  ) {
+    return null
+  }
   const declaredWinner = declared as Winner
+  const pairsConsistent = (p1.rank === p2.rank) === playerPair && (b1.rank === b2.rank) === bankerPair
   return {
     cards: dealt,
     winner: reading.winner,
@@ -153,13 +173,13 @@ export function parseHandAnswers(value: unknown): HandRecognition | null {
     bankerPair,
     newShoe,
     minConfidence,
-    consistent: reading.winner === declaredWinner,
+    consistent: reading.winner === declaredWinner && pairsConsistent,
   }
 }
 
-/** 수용: 신뢰도 ≥ 0.99이고 일치. 거절: 신뢰도 < 0.90. 그 외는 사람에게 묻는다. */
+/** 수용: 신뢰도 ≥ 0.99이고 일치하며 새 슈 전환 장면이 아님. 거절: 신뢰도 < 0.90. 그 외는 사람에게 묻는다. */
 export function gateRecognition(recognition: HandRecognition): RecognitionVerdict {
   if (recognition.minConfidence < REJECT_CONFIDENCE) return 'reject'
-  if (recognition.minConfidence >= ACCEPT_CONFIDENCE && recognition.consistent) return 'accept'
+  if (recognition.minConfidence >= ACCEPT_CONFIDENCE && recognition.consistent && !recognition.newShoe) return 'accept'
   return 'ask'
 }

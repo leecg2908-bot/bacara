@@ -38,10 +38,11 @@ describe('exactOdds', () => {
       seed = (seed * 1664525 + 1013904223) % 4294967296
       return seed / 4294967296
     }
+    const basePool = counts.flatMap((count, value) => new Array<number>(count).fill(value))
     const trials = 400_000
     const tally = { banker: 0, player: 0, tie: 0 }
     for (let trial = 0; trial < trials; trial += 1) {
-      const pool = counts.flatMap((count, value) => new Array<number>(count).fill(value))
+      const pool = basePool.slice()
       const dealt: number[] = []
       for (let i = 0; i < 6; i += 1) {
         const index = Math.floor(random() * pool.length)
@@ -56,7 +57,7 @@ describe('exactOdds', () => {
     for (const key of ['banker', 'player', 'tie'] as const) {
       expect(Math.abs(tally[key] / trials - exact[key])).toBeLessThan(0.004)
     }
-  })
+  }, 30_000)
 
   it('잘못된 입력은 RangeError다', () => {
     expect(() => exactOdds([1, 2, 3])).toThrow(RangeError)

@@ -231,6 +231,10 @@ export function readCells(panel: FrameImage, profile: ScreenProfile): CellReadin
         else if (matches(color, palette.tie)) seen.tie += 1
         else if (Math.abs(color.v - palette.empty.v) <= palette.empty.tolerance) seen.empty += 1
       })
+      if (seen.all === 0) {
+        empties.push({ col, row, confidence: 0 })
+        continue
+      }
       const winner: MainWinner = seen.banker > seen.player ? 'banker' : 'player'
       const own = seen[winner] / seen.all
       const other = seen[winner === 'banker' ? 'player' : 'banker'] / seen.all

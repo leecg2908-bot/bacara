@@ -43,12 +43,14 @@ describe('createLedger', () => {
     expect(createLedger()).toEqual({ rounds: [], history: [] })
   })
 
-  test('받은 배열과 판을 복사한다', () => {
-    const input = [round('a')]
+  test('받은 배열과 판, 카드 배열을 복사한다', () => {
+    const cards = [4, 1, 5, 2]
+    const input = [round('a', { winner: 'player', cards })]
     const state = createLedger(input)
     input[0]!.winner = 'tie'
+    cards[0] = 9
     input.push(round('b'))
-    expect(state.rounds).toEqual([round('a')])
+    expect(state.rounds).toEqual([round('a', { winner: 'player', cards: [4, 1, 5, 2] })])
   })
 })
 
@@ -102,6 +104,20 @@ describe('edit', () => {
     expect(next.rounds[0]).toEqual(round('a', { winner: 'tie' }))
   })
 
+  test('승자를 고치거나 카드와 모순되는 페어를 켜면 옛 카드를 지우고, 되돌리면 카드도 돌아온다', () => {
+    const initial = createLedger([round('a', { winner: 'player', cards: [4, 1, 5, 2], source: 'auto' })])
+    const changedWinner = ok(initial, { type: 'edit', roundId: 'a', patch: { winner: 'banker' } })
+    expect(changedWinner.rounds[0]?.cards).toBeUndefined()
+    expect(ok(changedWinner, { type: 'undo' }).rounds[0]?.cards).toEqual([4, 1, 5, 2])
+
+    const impossiblePair = ok(initial, { type: 'edit', roundId: 'a', patch: { playerPair: true } })
+    expect(impossiblePair.rounds[0]?.cards).toBeUndefined()
+
+    const possibleZeroPair = createLedger([round('b', { winner: 'player', cards: [0, 1, 0, 1], source: 'confirmed' })])
+    const keptCards = ok(possibleZeroPair, { type: 'edit', roundId: 'b', patch: { playerPair: true } })
+    expect(keptCards.rounds[0]?.cards).toEqual([0, 1, 0, 1])
+  })
+
   test('없는 roundId', () => {
     const error = fail(abc(), { type: 'edit', roundId: 'x', patch: { winner: 'tie' } })
     expect(error).toEqual({ reason: 'round-not-found', roundId: 'x' })
@@ -131,6 +147,20 @@ describe('remove', () => {
     const next = ok(abc(), { type: 'remove', roundId: 'b' })
     expect(ids(next)).toEqual(['a', 'c'])
     expect(ids(ok(next, { type: 'undo' }))).toEqual(['a', 'b', 'c'])
+  })
+
+  test('승자를 고치거나 카드와 모순되는 페어를 켜면 옛 카드를 지우고, 되돌리면 카드도 돌아온다', () => {
+    const initial = createLedger([round('a', { winner: 'player', cards: [4, 1, 5, 2], source: 'auto' })])
+    const changedWinner = ok(initial, { type: 'edit', roundId: 'a', patch: { winner: 'banker' } })
+    expect(changedWinner.rounds[0]?.cards).toBeUndefined()
+    expect(ok(changedWinner, { type: 'undo' }).rounds[0]?.cards).toEqual([4, 1, 5, 2])
+
+    const impossiblePair = ok(initial, { type: 'edit', roundId: 'a', patch: { playerPair: true } })
+    expect(impossiblePair.rounds[0]?.cards).toBeUndefined()
+
+    const possibleZeroPair = createLedger([round('b', { winner: 'player', cards: [0, 1, 0, 1], source: 'confirmed' })])
+    const keptCards = ok(possibleZeroPair, { type: 'edit', roundId: 'b', patch: { playerPair: true } })
+    expect(keptCards.rounds[0]?.cards).toEqual([0, 1, 0, 1])
   })
 
   test('없는 roundId', () => {

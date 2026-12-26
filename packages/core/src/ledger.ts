@@ -38,7 +38,22 @@ export function applyLedger(state: LedgerState, command: LedgerCommand): LedgerR
       const target = rounds[index]
       if (!target) return notFound(command.roundId)
       const { winner = target.winner, playerPair = target.playerPair, bankerPair = target.bankerPair } = command.patch
-      const edited = { ...target, winner, playerPair, bankerPair }
+      const edited: Round = {
+        ...target,
+        ...(target.cards !== undefined && { cards: [...target.cards] }),
+        winner,
+        playerPair,
+        bankerPair,
+      }
+      // 사람이 승자나 페어를 고쳐 예전에 읽은 카드와 어긋나면 틀린 카드는 지운다.
+      if (
+        edited.cards !== undefined &&
+        (winner !== target.winner ||
+          (playerPair !== target.playerPair && playerPair && edited.cards[0] !== edited.cards[2]) ||
+          (bankerPair !== target.bankerPair && bankerPair && edited.cards[1] !== edited.cards[3]))
+      ) {
+        delete edited.cards
+      }
       if (same(target, edited)) return { ok: true, state }
       // 사람이 고친 값은 더 이상 자동으로 읽은 값이 아니다.
       const source = target.source === 'auto' ? 'confirmed' : target.source
@@ -48,7 +63,7 @@ export function applyLedger(state: LedgerState, command: LedgerCommand): LedgerR
     case 'insert': {
       const index = rounds.findIndex((r) => r.id === command.beforeId)
       if (index < 0) return notFound(command.beforeId)
-      return commit(state, rounds.toSpliced(index, 0, { ...command.round }))
+      return commit(state, rounds.toSpliced(index, 0, copyRound(command.round)))
     }
 
     case 'remove': {
@@ -94,8 +109,12 @@ function notFound(roundId: string): LedgerResult {
   return { ok: false, error: { reason: 'round-not-found', roundId } }
 }
 
+function copyRound(round: Readonly<Round>): Round {
+  return { ...round, ...(round.cards !== undefined && { cards: [...round.cards] }) }
+}
+
 function copy(rounds: readonly Readonly<Round>[]): Round[] {
-  return rounds.map((r) => ({ ...r }))
+  return rounds.map(copyRound)
 }
 
 function sameCards(a: readonly number[] | undefined, b: readonly number[] | undefined): boolean {
