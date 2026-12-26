@@ -55,7 +55,7 @@
 
 | 항목 | 검증 |
 |---|---|
-| core | `handCards`/`exactOdds`/`shoeState`/`predict`/`decisionProtocol` 테스트: 오라클 재현, 합 1, 편향 구성 반응, 몬테카를로 대조, 가드, 파서·게이트 분기 |
+| core | `handCards`/`exactOdds`/`shoeState`/`predict`/`decisionProtocol` 테스트: 오라클 재현, 합 1, 편향 구성 반응, 완전 열거 대조, 가드, 파서·게이트 분기 |
 | 저장 | `shoeFormat.test.ts`: `c` 라운드트립, 잘못된 `c` 거절, 카드 포함 200판이 65,536자 이내 |
 | 서버 | `tests/functions/api/v1/decision.test.ts`: 토큰 교환·캐시, 요청 형식, 401/400/429/502/503 |
 | 웹 | `PredictionPanel.test.tsx`: 이론/정확 표시, accept·ask·reject 흐름, 룰 위반 응답 거부, 파일 형식·크기 제한 |

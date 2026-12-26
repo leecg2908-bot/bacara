@@ -32,7 +32,6 @@ export const onRequest = route({
       const response = await fetch(DECISIONS_ENDPOINT(env.GCP_PROJECT_ID), {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-        // 입력 블록 형식은 실제 첫 호출에서 검증해야 한다. 어긋나면 이 한 줄만 고친다.
         body: JSON.stringify({
           model: DECISION_MODEL,
           input: [{ type: 'video', data: clip, mime_type: mimeType }],

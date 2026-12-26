@@ -9,7 +9,7 @@ types:
   ReadTarget: { enum: [big_road, bead_plate] }   # 첫 출시는 big_road만 (D-02)
 
   Round:
-    fields: { id: string, winner: Winner, playerPair: boolean, bankerPair: boolean, source: RoundSource, recordedAt: number }
+    fields: { id: string, winner: Winner, playerPair: boolean, bankerPair: boolean, source: RoundSource, recordedAt: number, cards: "number[]?" }
   AskRoadOutcome:
     fields: { eye: "RoadColor?", small: "RoadColor?", cockroach: "RoadColor?" }
   BoardDiff:
