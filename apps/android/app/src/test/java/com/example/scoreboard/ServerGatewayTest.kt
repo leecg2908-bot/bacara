@@ -120,6 +120,26 @@ class ServerGatewayTest {
         assertNull(tokens.load())
     }
 
+    @Test
+    fun `옛 토큰으로 보낸 요청의 401이 늦게 와도 새로 로그인한 토큰을 지우지 않는다`() {
+        val tokens = MemoryTokens()
+        val old = "O".repeat(43)
+        val fresh = "N".repeat(43)
+        tokens.save(old)
+        lateinit var gateway: ServerGateway
+        gateway = ServerGateway("https://app.example", tokens) { req ->
+            if (req.url.endsWith("/me")) {
+                // 이 요청의 답을 기다리는 사이에 로그인이 끝난다.
+                gateway.forwardApi("POST", "/api/v1/auth/verify", """{"email":"a@b.co","code":"123456"}""")
+                InboundResponse(401, emptyMap(), ByteArray(0))
+            } else {
+                InboundResponse(200, mapOf("x-session-token" to fresh), ByteArray(0))
+            }
+        }
+        assertEquals(401, gateway.forwardApi("GET", "/api/v1/me", null).status)
+        assertEquals(fresh, tokens.load())
+    }
+
     @Test(expected = IOException::class)
     fun `리디렉션 응답은 따라가지 않고 거절한다`() {
         val gateway = ServerGateway("https://app.example", MemoryTokens()) {

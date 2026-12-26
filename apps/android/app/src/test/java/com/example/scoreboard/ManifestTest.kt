@@ -69,6 +69,13 @@ class ManifestTest {
     }
 
     @Test
+    fun `알림 아이콘은 바탕을 칠하지 않는다`() {
+        // 시스템은 알림의 작은 아이콘에서 투명도만 쓴다. 바탕을 칠하면 상태 표시줄에 네모 하나로 보인다.
+        assertTrue(File("src/main/java/com/example/scoreboard/CaptureService.kt").readText().contains("setSmallIcon(R.drawable.ic_app)"))
+        assertFalse(File("src/main/res/drawable/ic_app.xml").readText().contains("fillColor"))
+    }
+
+    @Test
     fun `임시 com_example 패키지 이름을 쓰지 않는다`() {
         val pkg = manifest.getAttribute("package")
         assertTrue(pkg.isNotBlank())

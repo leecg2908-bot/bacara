@@ -125,10 +125,11 @@ class ServerGateway(
         val upper = method.uppercase()
         if (upper !in ALLOWED_METHODS || !isAllowedApiPath(path)) throw IOException("forbidden request")
 
+        val sent = tokens.load()
         val headers = buildMap {
             put("origin", base)
             put("x-scoreboard-client", "android")
-            tokens.load()?.let { put("authorization", "Bearer $it") }
+            sent?.let { put("authorization", "Bearer $it") }
             if (body != null) put("content-type", "application/json")
         }
         val response = transport.execute(
@@ -148,7 +149,8 @@ class ServerGateway(
         val signedOut =
             response.status == 401 ||
                 (response.status == 204 && ((upper == "POST" && pathname == "/api/v1/auth/logout") || (upper == "DELETE" && pathname == "/api/v1/me")))
-        if (signedOut) tokens.clear()
+        // 답을 기다리는 사이에 새로 로그인했으면, 이 답은 옛 세션의 것이다.
+        if (signedOut && tokens.load() == sent) tokens.clear()
 
         return ApiReply(
             status = response.status,
