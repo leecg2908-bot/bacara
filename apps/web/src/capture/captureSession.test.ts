@@ -1,8 +1,8 @@
 import { MAX_ROUNDS } from '@scoreboard/core'
 import type { Round, Winner } from '@scoreboard/core'
-import { SCREEN_PROFILES } from '@scoreboard/vision'
+import { SCREEN_PROFILES, readBoard } from '@scoreboard/vision'
 import type { BoardSnapshot, Region } from '@scoreboard/vision'
-import { toCode, winnersOf } from '@scoreboard/vision/testing'
+import { drawPanel, placeInScreen, roundsOf, smearColor, toCode, winnersOf } from '@scoreboard/vision/testing'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createServices, type ServicesOptions } from '../state/createServices.ts'
@@ -542,6 +542,29 @@ describe('결과 확인', () => {
     expect(session().problem).toBeUndefined()
   })
 
+  it('작은 창에서 타이의 자리를 물을 수도 없으면 다음 슈를 기다리라고 하지 않고 크기 때문이라고 알린다', async () => {
+    const { capture, share, show, session, screen } = await setup()
+    const code = 'BBPTBBTPBPBPTBP'
+    const boardAt = (scale: number) => {
+      const panel = drawPanel(roundsOf(code), SCREEN_PROFILES[0]!, { scale })
+      const { frame, region } = placeInScreen(panel, { width: panel.width + 6, height: panel.height + 6 }, { x: 2, y: 2 })
+      return readBoard(smearColor(frame), region, SCREEN_PROFILES[0]!)
+    }
+    screen.size = { width: 768, height: 432 }
+    await share()
+    capture.confirmRegion()
+    show(boardAt(0.52))
+    expect(session()).toMatchObject({ candidates: [], problem: 'too-small' })
+    expect(session().tiePlan).toBeUndefined()
+    // 창을 키우면 스스로 다시 찾아 읽는다.
+    screen.size = { width: 1600, height: 900 }
+    show(boardAt(1), 0.5)
+    await tick()
+    show(boardAt(1))
+    expect(session().problem).toBeUndefined()
+    expect(session().candidates.map(toCode)).toContain(code)
+  })
+
   it('고친 칸은 다음 장면에도 남고 그 판의 입력 방식은 확인됨이다', async () => {
     const { capture, share, show, session, rounds } = await setup()
     await share('BPPB')
@@ -999,6 +1022,19 @@ describe('확인 요청', () => {
     // 타이와 같은 칸을 쓰는 앞 판도 화면만으로는 어느 판의 페어인지 알 수 없으므로 내 값을 지킨다.
     expect(rounds()[0]).toMatchObject({ winner: 'banker', bankerPair: true })
     expect(rounds()[1]).toMatchObject({ winner: 'tie', playerPair: true })
+  })
+
+  it('판이 밀렸어도 화면에서 페어를 알 수 없는 판의 카드는 지우지 않는다', async () => {
+    const { track, show, session, record, rounds, capture, recorder } = await setup()
+    await track('BTPPBB')
+    // 타이와 그 타이가 놓인 뱅커. 화면의 같은 칸에 보이는 페어 점은 어느 판의 것인지 알 수 없다.
+    const cards = [[4, 5, 3, 4], [2, 6, 5, 1]]
+    recorder.dispatch({ type: 'replaceAll', rounds: rounds().map((round, index) => (cards[index] ? { ...round, cards: cards[index] } : round)) })
+    recorder.dispatch({ type: 'remove', roundId: rounds()[3]!.id })
+    show(withPair(boardOf('BTPPBB'), 0), 7)
+    expect(await capture.resolveHold({ type: 'use-screen', winners: session().candidates[0]! })).toBeNull()
+    expect(record()).toBe('BTPPBB')
+    expect(rounds().slice(0, 2).map((round) => round.cards)).toEqual(cards)
   })
 
   it('승패를 잘못 적은 판을 화면대로 고치면 화면에 보이는 페어도 함께 옮긴다', async () => {

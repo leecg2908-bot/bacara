@@ -225,6 +225,24 @@ describe('타이의 자리가 너무 여러 가지일 때', () => {
     expect(confirm).toHaveBeenCalledExactlyOnceWith(winnersOf(`${TIES}P`), 'continue')
   })
 
+  it('로드 판이 작아서 늘어난 자리를 물을 때는 라이브 창을 키우라고 알린다', () => {
+    const board = boardOf(TIES)
+    const region = { x: 0.25, y: 0.7, width: 0.4, height: 0.2 }
+    // 작은 화면에서는 타이가 보이지 않는 뱅커 칸도 모두 타이가 사라진 칸일 수 있다.
+    const faded = { ...board, cells: board.cells.map((cell) => (cell.winner === 'banker' && !cell.tieMark ? { ...cell, faintTie: true } : cell)) }
+    const isTold = () => screen.queryByText(/라이브 창을 키우면/) !== null
+    const small = { region, sourceSize: { width: 768, height: 432 } }
+    const { set } = open({ ...readTies(`${TIES}PB`), ...small })
+    // 연속 타이라서 묻는 것은 창을 키워도 같다.
+    expect(isTold()).toBe(false)
+    const tiePlan = planTies(faded, SCREEN_PROFILES[0]!)!
+    expect(tiePlan.spots.some((spot) => spot.isFaint)).toBe(true)
+    set({ board: faded, tiePlan })
+    expect(isTold()).toBe(true)
+    set({ sourceSize: { width: 1600, height: 900 } })
+    expect(isTold()).toBe(false)
+  })
+
   it('지금 슈와 다르면 다 정하기 전에도 다르다고 알린다', async () => {
     const { user, confirm } = open(readTies(TIES), 'PPP')
     expect(screen.getByText('지금 슈의 3판과 화면이 달라요. 어떻게 할지 골라 주세요.')).toBeTruthy()

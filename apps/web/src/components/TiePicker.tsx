@@ -7,11 +7,13 @@ interface TiePickerProps {
   plan: TiePlan
   /** 자리마다 정한 타이 수. plan.spots와 순서가 같다. */
   ties: readonly number[]
+  /** 로드 판이 작게 보여 자리가 늘었다. 창을 키우면 줄어든다. */
+  isSmall?: boolean
   onChange: (index: number, count: number) => void
 }
 
 /** 화면만으로 알 수 없는 타이의 자리를 사용자가 정한다. 미리 골라 두지 않는다. */
-export function TiePicker({ plan, ties, onChange }: TiePickerProps) {
+export function TiePicker({ plan, ties, isSmall, onChange }: TiePickerProps) {
   const { t, format } = useI18n()
   const words = t.capture.ties
   const id = useId()
@@ -24,6 +26,7 @@ export function TiePicker({ plan, ties, onChange }: TiePickerProps) {
     <fieldset className="ties">
       <legend>{words.title}</legend>
       <p>{words.hint}</p>
+      {isSmall && <p className="alert alert-warn">{words.enlarge}</p>}
       <ul>
         {plan.spots.map(({ after, col, row, winner, known }, index) => {
           const count = ties[index] ?? 0

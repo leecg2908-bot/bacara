@@ -7,7 +7,7 @@ import type { CalibrationStore, CaptureError, CaptureService, DeviceStatusStore,
 import { createValue } from '../state/value.ts'
 import { createCellFixes, type CellFixes } from './cellFixes.ts'
 import type { ScreenReading } from './protocol.ts'
-import { middleOf, overlapOf, sameRegion, sameSize, type Size } from './regions.ts'
+import { isTooSmall, middleOf, overlapOf, sameRegion, sameSize, type Size } from './regions.ts'
 import type { OpenScreen, ScreenReader } from './screenReader.ts'
 
 export interface CaptureSessionOptions {
@@ -103,8 +103,6 @@ const SAME_PLACE = 0.95
 const NEARBY = 0.5
 /** 이보다 판이 적으면 다른 테이블의 기록과 우연히 이어질 수 있다. */
 const ENOUGH_ROUNDS = 5
-/** 로드 판이 기준 크기의 이만큼보다 작게 보이면 위치가 맞아도 숫자와 작은 표시를 읽지 못한다. */
-const LEAST_SCALE = 0.6
 /** 읽어 보는 사이에 새 판이 나와도 같은 결과가 이어질 만큼 */
 const TRIAL_FRAMES = 2 * STABLE_FRAMES + 1
 
@@ -236,8 +234,10 @@ export function createCaptureSession(options: CaptureSessionOptions): CaptureSer
     const { region, size, profile } = mine
     const { problem, ...found } = connectScreen(board, rounds(), profile)
     const tiePlan = (problem === 'too-many-ties' && planTies(board, profile)) || undefined
-    const isMisread = problem === 'unreadable' || problem === 'no-match'
-    const isSmall = region !== null && size !== null && region.width * size.width < profile.panelSize.width * LEAST_SCALE
+    // 작은 화면에서 사라졌을 수 있는 타이 때문에 물을 수도 없으면, 다음 슈를 기다리지 않아도 창을 키우면 풀린다.
+    const isFaded = problem === 'too-many-ties' && !tiePlan && board.cells.some((cell) => cell.faintTie)
+    const isMisread = problem === 'unreadable' || problem === 'no-match' || isFaded
+    const isSmall = region !== null && size !== null && isTooSmall(region, size, profile)
     patch({ board, minConfidence: board.minConfidence, relation: undefined, ...found, problem: isMisread && isSmall ? 'too-small' : problem, tiePlan })
   }
 

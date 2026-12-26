@@ -1,7 +1,8 @@
 import { useId, useState } from 'react'
 import type { MainWinner, Round } from '@scoreboard/core'
 import { completeTies, continuesLedger } from '@scoreboard/vision'
-import { useCapture, useDevice, useRecorder, useServices } from '../../app/ServicesContext.ts'
+import { useCapture, useDevice, useReadable, useRecorder, useServices } from '../../app/ServicesContext.ts'
+import { isTooSmall } from '../../capture/regions.ts'
 import { CandidateList } from '../../components/CandidateList.tsx'
 import { TiePicker } from '../../components/TiePicker.tsx'
 import { useCaptureErrorText } from '../../components/useCaptureErrorText.ts'
@@ -19,10 +20,11 @@ interface StartPanelProps {
 export function StartPanel({ onStarted }: StartPanelProps) {
   const { t, format } = useI18n()
   const words = t.capture.start
-  const { capture } = useServices()
+  const { capture, profiles } = useServices()
   const { isWriter } = useDevice()
   const { status, shoe } = useRecorder()
-  const { board, candidates, tiePlan, ...read } = useCapture()
+  const { board, candidates, tiePlan, region, sourceSize, profileId, ...read } = useCapture()
+  const profile = useReadable(profiles).find((one) => one.id === profileId)
   const errorText = useCaptureErrorText()
   const [isBusy, setBusy] = useState(false)
   const [error, setError] = useState<CaptureError | null>(null)
@@ -41,6 +43,8 @@ export function StartPanel({ onStarted }: StartPanelProps) {
   const isTooMany = tiePlan && chosen && chosen.reduce((sum, count) => sum + count, 0) > tiePlan.total
   const ties = isTooMany ? tiePlan.spots.map(({ known }) => known) : chosen
   const completed = tiePlan && ties && completeTies(tiePlan, ties)
+  // 연속 타이만 묻고 있으면 창을 키워도 자리가 줄지 않는다.
+  const isSmall = tiePlan?.spots.some((spot) => spot.isFaint) && region && sourceSize && profile && isTooSmall(region, sourceSize, profile)
 
   const before = shoe?.rounds ?? []
   const mine = before.length
@@ -102,7 +106,7 @@ export function StartPanel({ onStarted }: StartPanelProps) {
         <>
           {candidates.length > 1 && <CandidateList candidates={candidates} value={choice.index} onChange={(index) => setChoice({ content, index })} />}
           {tiePlan && ties && (
-            <TiePicker plan={tiePlan} ties={ties} onChange={(index, next) => setPlaced({ rounds: tiePlan.rounds, ties: new Map([...kept, [tiePlan.spots[index]?.after ?? 0, next]]) })} />
+            <TiePicker plan={tiePlan} ties={ties} isSmall={isSmall} onChange={(index, next) => setPlaced({ rounds: tiePlan.rounds, ties: new Map([...kept, [tiePlan.spots[index]?.after ?? 0, next]]) })} />
           )}
           <p>{relation === 'differs' ? format(words.differs, { mine }) : effect()}</p>
           {mustChoose && (

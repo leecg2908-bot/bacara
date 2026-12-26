@@ -91,6 +91,7 @@ export const capture = defineMessages({
     ties: {
       title: '타이가 나온 자리를 정해 주세요',
       hint: '타이가 이어서 나온 곳은 화면에 한 번만 표시돼요. 여러 번 나온 자리의 수를 올려 주세요. 자리가 달라도 구슬판만 달라지고 대로와 중국점은 같아요. 기억나지 않으면 다음 슈부터 연결해 주세요.',
+      enlarge: '로드 판이 작게 보여서 타이가 나왔을 수 있는 자리를 모두 늘어놓았어요. 라이브 창을 키우면 정할 자리가 줄거나 없어져요.',
       before: '첫 결과보다 앞',
       after: '{col}열 {row}행 {winner} 다음',
       times: '{count}번',
@@ -207,6 +208,7 @@ export const capture = defineMessages({
     ties: {
       title: 'Set where the ties came',
       hint: 'Ties in a row show as one mark on the screen. Raise the number where there was more than one. Only the bead plate depends on this; the big road and derived roads stay the same. If you do not remember, please connect from the next shoe.',
+      enlarge: 'The roads look small, so every place where a tie may have come is listed. Make the live window bigger to have fewer places to set, or none.',
       before: 'Before the first result',
       after: 'After {winner} at column {col}, row {row}',
       times: '{count} times',
@@ -323,6 +325,7 @@ export const capture = defineMessages({
     ties: {
       title: '请设定和局出现的位置',
       hint: '连续出现的和局在画面上只显示一个标记。请在出现多次的位置增加次数。位置不同只影响珠盘路，大路和下三路不变。如果记不清，请从下一靴开始连接。',
+      enlarge: '路单显示得较小，因此列出了所有可能出现过和局的位置。放大直播窗口后，需要设定的位置会减少，或无需设定。',
       before: '第一个结果之前',
       after: '第{col}列第{row}行{winner}之后',
       times: '{count}次',
