@@ -36,6 +36,26 @@ describe('타이의 자리 묻기', () => {
     }
   })
 
+  it('초록 기운만 남은 칸도 묻되 비워 둘 수 있다', () => {
+    const screen = look(winnersOf(TIES))
+    // 둘째 칸(P)의 타이 표시가 흐려졌다.
+    const cells = screen.cells.map((cell) => (cell.col === 1 ? { ...cell, tieMark: false, faintTie: true } : cell))
+    expect(connectScreen({ ...screen, cells }, [], wide).problem).toBe('too-many-ties')
+    const plan = planTies({ ...screen, cells }, wide)!
+    expect(plan.spots.map(({ after, known }) => [after, known])).toEqual([[0, 0], [1, 0], [2, 0], [3, 1], [4, 1]])
+    expect(toCode(completeTies(plan, [0, 3, 3, 1, 1])!)).toBe(TIES)
+    expect(toCode(completeTies(plan, [0, 6, 0, 1, 1])!)).toBe('BTTTTTTPBTPTB')
+    // 표시가 있는 첫 칸은 여전히 비울 수 없다.
+    expect(completeTies(plan, [0, 0, 6, 1, 1])).toBeNull()
+  })
+
+  it('타이 표시가 모두 흐려졌어도 초록 기운이 있는 칸으로 묻는다', () => {
+    const screen = look(winnersOf(TIES))
+    const cells = screen.cells.map((cell) => (cell.tieMark ? { ...cell, tieMark: false, faintTie: true } : cell))
+    const plan = planTies({ ...screen, cells }, wide)!
+    expect(toCode(completeTies(plan, [0, 3, 3, 1, 1])!)).toBe(TIES)
+  })
+
   it('집계를 읽지 못했거나 밀렸거나 순서가 둘이면 묻지 않는다', () => {
     expect(planTies({ ...look(winnersOf(TIES)), counts: null }, wide)).toBeNull()
     const narrow = { ...wide, columns: 4 }

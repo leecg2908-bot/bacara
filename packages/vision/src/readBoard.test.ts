@@ -61,6 +61,21 @@ describe('로드 판 전체 판독', () => {
     }
   })
 
+  // 반으로 줄인 화면에서는 뱅커 위의 타이가 초록 기운도 없이 사라져, 다른 칸에 쌓인 타이와 구별되지 않는다.
+  it.each([
+    [0.5, 0, 1, 'PBPBPPBPPTBBTP', 'ambiguous'],
+    [0.5, 1, 0, 'PBPBPPBPPTBBTP', 'ambiguous'],
+    [0.52, 2, 2, 'PBBPPPTPBBPPBTBPB', 'too-many-ties'],
+  ] as const)('%s배로 아주 작은 화면에서 타이 표시가 사라져도 틀린 순서만 내놓지 않는다', (scale, x, y, code, answer) => {
+    const panel = drawPanel(roundsOf(code), profile, { scale })
+    const { frame, region } = placeInScreen(panel, { width: panel.width + 6, height: panel.height + 6 }, { x, y })
+    const board = readBoard(smearColor(frame), region, profile)
+    expect(board.cells.filter((cell) => cell.tieMark).length).toBeLessThan(board.counts?.tie ?? 0)
+    const result = firstCandidates(board, profile)
+    expect(result.ok ? result.status : result.reason).toBe(answer)
+    if (result.ok) expect(result.candidates.map(toCode)).toContain(code)
+  })
+
   it.each([0.65, 0.7, 0.75])('%s배로 작은 화면에서도 뱅커와 플레이어 위의 타이를 모두 읽는다', (scale) => {
     const rounds = roundsOf('BTPTBTPTBTPTBB')
     const panel = drawPanel(rounds, profile, { scale })

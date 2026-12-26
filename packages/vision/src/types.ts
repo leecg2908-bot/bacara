@@ -120,6 +120,8 @@ export interface TieSpot {
   winner: MainWinner
   /** 화면으로 확실한 타이 수 */
   known: number
+  /** 타이 표시로 읽히지 않고 초록 기운만 있는 칸. 타이가 아닐 수 있어 비워도 된다. */
+  isFaint?: true
 }
 
 /** 타이를 뺀 순서는 정해졌지만 타이의 자리가 너무 여러 가지라 사용자에게 물을 것 */

@@ -12,11 +12,14 @@ export function planTies(screen: BoardSnapshot, profile: ScreenProfile): TiePlan
   if (!counts) return null
   const decoded = decodeScreen(screen, profile)
   if (!decoded.ok) return null
-  const plans = decoded.readings.map(({ sequence, marked }): TiePlan => {
-    const spots = marked.flatMap(({ index, col, row }): TieSpot[] => {
-      const spot = { col, row, winner: sequence[index] ?? 'banker' }
+  const plans = decoded.readings.map(({ sequence, marked, faint }): TiePlan => {
+    // 집계의 타이가 표시된 칸에 다 있으면 초록 기운만 있는 칸은 묻지 않는다.
+    const faded = counts.tie > marked.length ? faint.map((spot) => ({ ...spot, isFaint: true as const })) : []
+    const places = [...marked, ...faded].sort((a, b) => a.index - b.index)
+    const spots = places.flatMap(({ index, ...place }): TieSpot[] => {
+      const spot = { ...place, winner: sequence[index] ?? 'banker' }
       // 첫 칸의 타이는 첫 결과의 앞인지 뒤인지 화면으로 알 수 없다.
-      return index === 0 ? [0, 1].map((after) => ({ ...spot, after, known: 0 })) : [{ ...spot, after: index + 1, known: 1 }]
+      return index === 0 ? [0, 1].map((after) => ({ ...spot, after, known: 0 })) : [{ ...spot, after: index + 1, known: 'isFaint' in place ? 0 : 1 }]
     })
     return { rounds: sequence, total: counts.tie, spots }
   })
@@ -30,14 +33,14 @@ export function planTies(screen: BoardSnapshot, profile: ScreenProfile): TiePlan
 /** 화면과 맞는 배치 하나. 남는 타이는 모두 마지막 자리에 놓는다. */
 function anyTies({ spots, total }: TiePlan): number[] {
   const last = spots.length - 1
-  const least = spots.map(({ after, known }) => (after === 0 ? 1 : known))
+  const least = spots.map(({ after, known, isFaint }) => (after === 0 && !isFaint ? 1 : known))
   return least.map((count, index) => (index === last ? total - sum(least.slice(0, last)) : count))
 }
 
 /** 자리마다 정한 타이 수를 넣은 전체 순서. 집계와 다르거나 타이가 표시된 칸이 비면 null이다. */
 export function completeTies({ rounds, spots, total }: TiePlan, ties: readonly number[]): Winner[] | null {
   if (ties.length !== spots.length || sum(ties) !== total || ties.some((count) => !Number.isInteger(count) || count < 0)) return null
-  const isMarked = spots.every(({ col, row }) => sum(ties.filter((_, index) => spots[index]?.col === col && spots[index]?.row === row)) > 0)
+  const isMarked = spots.every(({ col, row, isFaint }) => isFaint || sum(ties.filter((_, index) => spots[index]?.col === col && spots[index]?.row === row)) > 0)
   if (!isMarked) return null
   const tiesAt = (after: number) => Array.from({ length: sum(ties.filter((_, index) => spots[index]?.after === after)) }, (): Winner => 'tie')
   return [...tiesAt(0), ...rounds.flatMap((winner, index): Winner[] => [winner, ...tiesAt(index + 1)])]
