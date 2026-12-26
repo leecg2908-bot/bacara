@@ -1,5 +1,9 @@
 // 워커에게 건네는 글.
+import { join, relative } from 'node:path'
 import { inScope } from './plan.mjs'
+
+/** 하네스를 고치는 작업이 있으면 사본에서 돌린다. 그때는 사본의 명령을 알려 준다. */
+const CLI = relative(join(import.meta.dirname, '../..'), join(import.meta.dirname, 'cli.mjs'))
 
 const list = (items) => items.map((item) => `- ${item}`).join('\n')
 
@@ -29,7 +33,7 @@ export function briefFor(board, task, root) {
 
 export function submitHelp(task) {
   return [
-    `끝나면: node scripts/harness/cli.mjs submit ${task.id} --message "fix(영역): 영어 커밋 제목" --summary "무엇을 확인했고 무엇을 고쳤는지" [--followup "범위 밖에서 찾은 것"]... (Bash timeout 600000)`,
-    `할 수 없으면: node scripts/harness/cli.mjs block ${task.id} --reason "까닭"`,
+    `끝나면: node ${CLI} submit ${task.id} --message "fix(영역): 영어 커밋 제목" --summary "무엇을 확인했고 무엇을 고쳤는지" [--followup "범위 밖에서 찾은 것"]... (Bash timeout 600000)`,
+    `할 수 없으면: node ${CLI} block ${task.id} --reason "까닭"`,
   ].join('\n')
 }
