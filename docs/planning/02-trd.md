@@ -437,7 +437,7 @@ export interface BoardSnapshot {
 - 화면 캡처를 막은 앱은 검게 나온다. 우회하지 않고 수동 입력을 안내한다.
 - 앱이 뒤로 가도 WebView가 떠 있는 창에 보이므로 인식 코드가 계속 돈다. 에뮬레이터에서 10분 확인했고(`docs/validation/android-background.md`) 실제 휴대폰은 아직이다. 그래서 `packages/vision`을 Kotlin으로 옮기지 않는다. 실제 휴대폰에서 멈추면 그때 옮기고, 같은 `fixtures/`로 두 구현의 결과를 비교한다.
 - Capacitor 명령 도구(`@capacitor/cli`)는 사용 정보를 밖으로 보내므로 쓰지 않는다. `npm run android:assets`가 웹 빌드 결과와 설정 파일을 앱에 넣는다.
-- 앱에는 로그인과 동기화가 없다. 서버 주소(도메인, H-07)가 정해지지 않았다. 화면 프로필을 원격으로 끄는 `/config/profiles.json`도 앱에 든 파일을 읽으므로, 앱에서는 아직 원격으로 끌 수 없다.
+- 로그인, 동기화, 화면 프로필 원격 끄기(`/config/profiles.json`)는 앱에도 구현돼 있지만, 만들 때 서버 주소(`ANDROID_SERVER_ORIGIN`)를 넣은 앱에서만 켜진다. 주소를 넣지 않으면 로그인 화면을 숨기고 앱에 든 프로필 파일을 읽는다. 도메인(H-07)이 정해지지 않아 실제 서버로는 확인하지 못했다.
 
 출처: [Android Media projection](https://developer.android.com/media/grow/media-projection)
 
@@ -487,7 +487,7 @@ export interface BoardSnapshot {
 
 - 로그인 코드: 6자리, 10분 유효, 5회 실패 시 폐기. 해시만 저장한다.
 - 코드 요청 응답은 가입 여부와 관계없이 같게 한다.
-- 웹 세션은 `HttpOnly`, `Secure`, `SameSite=Lax` 쿠키를 쓰고, 변경 요청은 `Origin`을 확인한다. 안드로이드 앱에는 아직 로그인이 없다. 넣을 때는 Android Keystore로 보호한 저장소에 토큰을 둔다.
+- 웹 세션은 `HttpOnly`, `Secure`, `SameSite=Lax` 쿠키를 쓰고, 변경 요청은 `Origin`을 확인한다. 안드로이드 앱은 Android Keystore의 키로 암호화한 저장소에 토큰을 둔다(`ServerGateway.kt`).
 - 이메일과 IP별로 요청을 제한한다. IP는 원문 대신 HMAC 값으로 저장한다.
 - 모든 슈 조회와 변경은 세션의 `user_id`로 제한한다.
 - CSV 값이 `=`, `+`, `-`, `@`로 시작하면 앞에 작은따옴표를 붙인다. 앞에 공백이나 보이지 않는 문자가 있거나 전각 기호(`＝` 등)로 시작해도 같다. 한글이 Excel에서 깨지지 않게 CSV에는 BOM을 붙인다.

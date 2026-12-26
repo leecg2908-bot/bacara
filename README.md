@@ -36,10 +36,10 @@ npm run dev
 | 명령 | 하는 일 |
 |---|---|
 | `npm run check` | 타입, 린트, 단위 시험, 빌드, 패키지 경계, 라이선스, 서버 코드를 한 번에 검사 |
-| `VITE_ENABLE_PREDICTION=true npm run dev` | 다음 판 확률 계산 패널을 켠 개발 서버 ([설계](docs/planning/09-prediction-design.md)). 기록된 카드로 남은 슈를 추적해 정확히 계산한다. 서버에 `GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`를 넣으면 Gemini Decision 2로 판 영상에서 카드를 읽는 기능도 켜진다. 기본 빌드의 "예측하지 않는다"는 약속은 그대로다 |
+| `VITE_ENABLE_PREDICTION=true npm run dev` | 다음 판 확률 계산 패널을 켠 개발 서버 ([설계](docs/planning/09-prediction-design.md)). 기록된 카드로 남은 슈를 추적해 정확히 계산한다. 서버에 `GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`를 넣으면 Gemini Decision 2로 판 영상에서 카드를 읽는 기능도 켜진다. 이때 영상은 Google로 보내지며, 배포 점검이 막으므로 로컬에서만 쓴다. 기본 빌드의 "예측하지 않는다"는 약속은 그대로다 |
 | `npm test` | 단위 시험만 |
 | `npm run test:e2e` | 브라우저 시험. 처음 한 번은 `npx playwright install chromium` 필요 |
-| `npm run android:check` | 안드로이드 앱 단위 시험, 라이선스 검사, 디버그 및 R8 축소 릴리스 빌드(`io.github.leecg2908.bacara`). JDK 21 이상과 안드로이드 SDK 37 필요. `ANDROID_SERVER_ORIGIN=https://...` 환경 변수를 주면 Android Keystore 기반 로그인·원격 프로필 킬스위치가 켜지고(`-PserverOrigin`은 gradlew를 직접 부를 때만 동작), `ANDROID_KEYSTORE_*` 환경변수를 주면 릴리스 서명까지 적용 |
+| `npm run android:check` | 안드로이드 앱 단위 시험, 라이선스 검사, 디버그 및 R8 축소 릴리스 빌드(`io.github.leecg2908.bacara`), Google Play용 묶음(.aab). JDK 21 이상과 안드로이드 SDK 37 필요. `ANDROID_SERVER_ORIGIN=https://...` 환경 변수를 주면 Android Keystore 기반 로그인·원격 프로필 킬스위치가 켜지고(`-PserverOrigin`은 gradlew를 직접 부를 때만 동작), `ANDROID_KEYSTORE_*` 환경변수를 주면 릴리스 서명까지 적용 |
 | `npm run gate:p3` | 실제 화면 확인이 끝났는지 검사. 아직 끝나지 않아 실패하는 것이 정상 |
 | `npm run release:check -- preview --local` | 배포 전 점검. Cloudflare에 접속하지 않으며, 배포 설정을 마치기 전이나 `main`에서는 실패한다 |
 
@@ -54,6 +54,7 @@ npm run dev
 | `apps/web` | React 화면, 기기 저장소, 동기화 |
 | `apps/android` | 웹 화면을 담은 안드로이드 앱. 화면 캡처와 떠 있는 창 |
 | `functions`, `migrations` | Cloudflare Pages Functions API와 D1 표 |
+| `workers/maintenance` | 기한이 지난 서버 데이터를 한 시간마다 지우는 예약 Worker. 사이트와 따로 배포한다 |
 | `fixtures` | 인식 정답 데이터 |
 | `tests` | 브라우저, 서버, 연결점 시험 |
 
@@ -65,4 +66,4 @@ npm run dev
 
 ## 출처와 라이선스
 
-가져다 쓴 코드와 글꼴은 [ATTRIBUTION.md](ATTRIBUTION.md)와 `LICENSES/`에 있다. LGPL이나 GPL로 배포되는 로드 구현의 코드는 보거나 가져오지 않는다. 이 저장소 자체의 라이선스는 아직 정하지 않았다.
+가져다 쓴 코드와 글꼴은 [ATTRIBUTION.md](ATTRIBUTION.md)와 `LICENSES/`에 있다. LGPL이나 GPL로 배포되는 로드 구현의 코드는 보거나 가져오지 않는다. 이 저장소 자체의 코드는 누구에게도 사용을 허락하지 않은 상태다(`UNLICENSED`). 공개하거나 허락할 조건은 아직 정하지 않았다.

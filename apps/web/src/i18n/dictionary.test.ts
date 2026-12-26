@@ -31,6 +31,16 @@ describe('사전', () => {
     expect(strings).toContain(`<string name="app_name">${dictionaries[locale].common.appName}</string>`)
   })
 
+  it('홈 화면에 설치할 때의 이름과 설명도 언어마다 있다', () => {
+    const manifest = JSON.parse(readFileSync(join(import.meta.dirname, '../../public/manifest.webmanifest'), 'utf8'))
+    expect(manifest).toMatchObject({ lang: 'ko', name: dictionaries.ko.common.appName })
+    for (const key of ['name_localized', 'short_name_localized', 'description_localized']) {
+      expect(Object.keys(manifest[key]), key).toEqual(['en', 'zh-Hans'])
+      for (const text of Object.values(manifest[key])) expect(text, key).not.toMatch(/[가-힣]/)
+    }
+    for (const locale of ['en', 'zh-Hans'] as const) expect(manifest.name_localized[locale]).toBe(dictionaries[locale].common.appName)
+  })
+
   it('번역하지 않고 남겨 둔 문구가 없다', () => {
     for (const [key, text] of flatten(dictionaries.en)) expect(text, key).not.toMatch(/[가-힣]/)
     for (const [key, text] of flatten(dictionaries['zh-Hans'])) expect(text, key).not.toMatch(/[가-힣]/)

@@ -16,7 +16,7 @@
 | 미리보기 배포와 동작 확인 | **도구 준비 완료 (`release:smoke -- <주소> --verify-ip-limit`).** 실제 Cloudflare 계정 연결 후 실행 | 위 두 가지가 끝난 뒤 |
 | 서비스명, 도메인, 출시 국가 | **서비스명·도메인·출시 국가 미정.** 안드로이드 `applicationId`는 정식 기본값(`io.github.leecg2908.bacara`, `-PapplicationId`로 변경 가능)으로 교체 완료 | H-07. 스토어 등록 전 최종 도메인/ID 확정 |
 | 안드로이드 실제 기기 확인 | **안 됨.** 에뮬레이터로만 확인함 (물리 기기 미연결로 미확인 유지) | H-04. 절차는 [android-devices.md](android-devices.md) |
-| 안드로이드 앱 서명 및 R8 | **설정 완료.** R8 코드/리소스 축소(`minifyEnabled`, `shrinkResources`)와 환경변수 기반 `signingConfigs.release` 적용, CI `android:check`에서 릴리스 빌드까지 상시 검증. 실제 키스토어 파일만 저장소 밖에서 주입 | 배포 시 `ANDROID_KEYSTORE_*` 환경변수 주입 |
+| 안드로이드 앱 서명 및 R8 | **설정 완료.** R8 코드/리소스 축소(`minifyEnabled`, `shrinkResources`)와 환경변수 기반 `signingConfigs.release` 적용, `android:check`가 릴리스 APK와 Google Play용 묶음(.aab)까지 만든다. 업로드 키는 아직 없음 | 아래 [Google Play에 올릴 파일](#google-play에-올릴-파일) |
 
 자동 기록 없이 수동 기록만 먼저 출시하는 방법도 있다. `apps/web/src/features.ts`에서 `capture`를 끄면 된다. 그러면 실제 화면 확인과 누적 3,000판 조건은 필요 없지만 PRD의 출시 범위를 바꾸는 결정이라 사용자가 정해야 한다.
 
@@ -48,6 +48,42 @@
 | 운영 배포 | `npm run release:deploy -- production` (main, 커밋하지 않은 변경 없음, 사람이 확인) |
 
 미리보기를 배포한 뒤 한 번은 `npm run release:smoke -- <주소> --verify-ip-limit`를 실행해 `cf-connecting-ip` 헤더 위조로 요청 제한을 피할 수 없는지 확인한다.
+
+### 정기 삭제 Worker
+
+만료된 세션, 로그인 코드, 요청 제한 기록과 지운 지 30일이 지난 슈를 한 시간마다 지운다. 사이트와 따로 배포하며, 환경마다 처음 한 번과 `workers/`를 고쳤을 때만 한다. 사이트를 먼저 배포해 표를 만든 뒤에 한다.
+
+1. D1을 만들 때 받은 ID를 `workers/maintenance/wrangler.jsonc`에도 넣는다. 루트의 `wrangler.jsonc`와 다르면 `npm test`가 실패한다.
+2. `npx wrangler deploy --config workers/maintenance/wrangler.jsonc --env preview`로 배포한다. 운영은 `--env production`이며 사람이 실행한다.
+3. 한 시간 뒤 대시보드 → Workers → `baccarat-scoreboard-maintenance-<환경>`의 로그에 `cleanup done`이 있는지 본다. 실패하면 오류로 남고 다음 시간에 다시 지운다.
+
+지운 데이터는 D1 Time Travel로만 되돌릴 수 있다. 멈추려면 대시보드에서 Cron Trigger를 지운다.
+
+### 서버 오류 보기
+
+`npx wrangler pages deployment tail --project-name baccarat-scoreboard --environment <환경>`을 켜 두면 서버 쪽 실패가 `api error <메서드> <코드>` 한 줄로 나온다. 이메일, 주소, 기록 내용은 나오지 않는다.
+
+| 코드 | 뜻 |
+|---|---|
+| `EMAIL_UNAVAILABLE` | 로그인 메일을 보내지 못함. Resend 상태와 `RESEND_API_KEY`, `EMAIL_FROM` 확인 |
+| `NOT_CONFIGURED` | `AUTH_SECRET`이 없거나 짧음. 확률 실험 API를 부른 때에도 나옴 |
+| `RATE_LIMITED` | 요청 제한에 걸림. 갑자기 늘면 공격이거나 한도가 좁은 것 |
+| 그 밖의 이름(`Error`, `TypeError` 등) | 예상하지 못한 오류 |
+
+이 로그는 보고 있는 동안만 나온다. 쌓아 두고 알림을 받는 방법은 계정을 만든 뒤 정한다.
+
+## Google Play에 올릴 파일
+
+`npm run android:check`가 `apps/android/app/build/outputs/bundle/release/app-release.aab`를 만든다. 키를 넣지 않으면 서명되지 않은 파일이라 올릴 수 없다.
+
+1. 업로드 키를 한 번만 만든다: `keytool -genkeypair -v -keystore <저장소 밖의 경로>/upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000`. 비밀번호는 명령에 적지 않고 물을 때 입력한다.
+2. 키 파일과 비밀번호를 서로 다른 안전한 곳에 백업한다. 저장소, 메신저, CI 로그에 남기지 않는다.
+3. Play Console에서 Play 앱 서명을 켠다. 앱 서명 키는 Google이 보관하고 위의 키는 올릴 때만 쓴다. 그래서 업로드 키를 잃어도 다시 등록할 수 있다.
+4. `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`와 `ANDROID_SERVER_ORIGIN`을 넣고 `npm run android:check`를 다시 실행한다. `ANDROID_KEYSTORE_*`와 `ANDROID_KEY_*` 가운데 하나라도 없으면 오류 없이 서명하지 않은 파일이 나온다.
+5. `jarsigner -verify apps/android/app/build/outputs/bundle/release/app-release.aab`가 `jar verified`라고 하는지 본다.
+6. 올릴 때마다 `apps/android/app/build.gradle`의 `versionCode`를 올린다. 같은 번호는 받지 않는다.
+
+`applicationId`는 한 번 올리면 바꿀 수 없으므로 서비스명과 도메인(H-07)을 정한 뒤에 올린다.
 
 ## 되돌리는 방법
 

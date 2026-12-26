@@ -2,7 +2,7 @@
 
 - 제품: 바카라 중국점 스코어보드 (서비스명 미정)
 - 작성일: 2026-12-23
-- 원안: `baccarat-chinese-road-project-plan.md`
+- 원안: [00-original-plan.md](00-original-plan.md)
 - 기준 저장소: `tony070926-sudo/nine-road-baccarat-lab` (MIT), 커밋 `a5e2bb3`
 
 표기: **[확인]** 코드 실행이나 공식 문서로 확인함 · **[결정]** 사용자가 선택함 · **[기본안]** 문서 작성자가 정했고 바꿀 수 있음 · **[가설]** 아직 검증하지 않음

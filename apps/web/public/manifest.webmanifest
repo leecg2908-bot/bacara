@@ -1,8 +1,14 @@
 {
   "id": "/",
   "name": "바카라 스코어보드",
+  "name_localized": { "en": "Baccarat Scoreboard", "zh-Hans": "百家乐记录板" },
   "short_name": "스코어보드",
+  "short_name_localized": { "en": "Scoreboard", "zh-Hans": "记录板" },
   "description": "바카라 결과를 기록하고 구슬판, 대로, 중국점을 그리는 기록 도구입니다. 다음 결과를 예측하지 않습니다.",
+  "description_localized": {
+    "en": "Records baccarat results and draws the Bead Plate, Big Road and derived roads. It does not predict the next result.",
+    "zh-Hans": "记录百家乐结果并绘制珠盘路、大路和下三路的记录工具。不预测下一局结果。"
+  },
   "dir": "ltr",
   "lang": "ko",
   "categories": ["utilities"],
