@@ -14,18 +14,29 @@ let source=null, stream=null, url="", fileName="", area=null, start=null, previo
 let unsaved=false;
 /** 끌기 전의 영역. 끌지 않고 누르기만 했으면 되돌린다. */
 let areaBefore=null;
+/** 같은 글을 다시 넣으면 화면 낭독기가 되풀이해 읽는다. quiet이면 글만 바꾸고 읽지 않게 한다. */
+function say(id,text,quiet=false){
+  const e=$(id);
+  if(e.textContent===text)return;
+  e.ariaLive=quiet?"off":"polite";e.textContent=text;
+}
+/** disabled로 막으면 방금 누른 버튼이 초점을 잃는다. */
+function enable(id,on){$(id).ariaDisabled=on?null:"true"}
+document.addEventListener("click",e=>{
+  if(e.target.closest("[aria-disabled=true]")){e.preventDefault();e.stopPropagation()}
+},true);
 function notify(msg,problem=false) {
-  $("status").textContent=msg;
+  say("status",msg);
   $("status").classList.toggle("warn",problem);
 }
 function guard(fn) {
   try{fn()}catch(e){notify(e.message,true)}
 }
 function sequence(){return rounds.map(r=>r.outcome).join("")}
-function clearCandidate(message="판독할 영역을 지정하세요.",keepTimes=false){
+function clearCandidate(message="판독할 영역을 지정하세요.",keepTimes=false,quiet=false){
   previous="";candidate="";
   if(!keepTimes)observed=[];
-  $("preview").textContent="";$("accept").disabled=true;$("readInfo").textContent=message;
+  $("preview").textContent="";enable("accept",false);say("readInfo",message,quiet);
 }
 function update(data,cursor,record=true) {
   const checked=checkedRounds(data);
@@ -76,24 +87,31 @@ function render(){
   $("counts").textContent=outcomes.map(k=>k+" "+rounds.filter(a=>a.outcome===k).length).join("  ");
   $("cursor").max=rounds.length;$("cursor").value=position;
   $("position").textContent=position+" / "+rounds.length+"판";
-  $("back").disabled=!position;$("forward").disabled=$("end").disabled=position===rounds.length;
-  $("undo").disabled=!undo.length;$("save").disabled=$("csv").disabled=!rounds.length;
+  enable("back",position>0);enable("forward",position<rounds.length);enable("end",position<rounds.length);
+  enable("undo",undo.length>0);$("save").disabled=$("csv").disabled=!rounds.length;
   $("edit").hidden=!r || calibrated;
-  $("roundInfo").textContent=r?position+"판 · "+labels[r.outcome]+(r.cards?" · 카드 "+r.cards:"")+(r.time===null?"":" · 관측 "+clock(r.time)):"시작 전";
+  let about=r?position+"판 · "+labels[r.outcome]+(r.cards?" · 카드 "+r.cards:"")+(r.time===null?"":" · 관측 "+clock(r.time)):"시작 전";
   if(r?.evidence){
     const from={manual:"수동 입력",auto:"자동 인식",confirmed:"확인 완료",initial:"녹화 전 대로",banner:"결과 배너"};
     const pairs=[r.playerPair?"플레이어 페어":"",r.bankerPair?"뱅커 페어":""].filter(Boolean);
-    $("roundInfo").textContent+=" · "+from[r.evidence]+(pairs.length?" · "+pairs.join(" / "):"");
+    about+=" · "+from[r.evidence]+(pairs.length?" · "+pairs.join(" / "):"");
   }
+  say("roundInfo",about);
   $("cards").value=r?.cards||"";$("winner").value=r?.outcome||"B";
-  $("board").replaceChildren(...rounds.map(({outcome},i)=>{
-    const b=document.createElement("button"); b.textContent=outcome;
-    b.className="ball "+outcome+(i+1===position?" selected":i>=position?" future":"");
-    b.title=(i+1)+"판 "+labels[outcome]; b.setAttribute("aria-label",b.title);
-    b.onclick=()=>go(i+1); return b;
-  }));
-  const board=$("board"),selected=board.children[position-1];
-  if(selected) board.scrollLeft=Math.max(0,Math.floor((position-1)/6)*35-board.clientWidth+42);
+  // 새로 만들면 방금 누른 구슬이 초점을 잃으므로 있던 버튼을 고쳐 쓴다.
+  const board=$("board");
+  while(board.children.length>rounds.length)board.lastChild.remove();
+  rounds.forEach(({outcome},i)=>{
+    const n=i+1,b=board.children[i]??board.appendChild(document.createElement("button"));
+    b.textContent=outcome;b.title=n+"판 "+labels[outcome];b.setAttribute("aria-label",b.title);
+    b.className="ball "+outcome+(n===position?" selected":n>position?" future":"");
+    b.ariaCurrent=n===position?"true":null;
+    // Tab으로는 구슬판에 한 번만 멈추고, 그 안에서는 방향키로 옮긴다.
+    b.tabIndex=n===(position||1)?0:-1;
+    b.onclick=()=>go(n);
+  });
+  const selected=board.children[position-1];
+  if(selected) board.scrollLeft=Math.max(0,selected.offsetLeft-board.offsetLeft+selected.offsetWidth+8-board.clientWidth);
   else board.scrollLeft=0;
   $("next").textContent=(position+1)+"판 예상 확률";
   const probs=position>=104?null:row[key];
@@ -124,6 +142,12 @@ function go(n) {
   }
 }
 $("cursor").oninput=e=>go(Number(e.target.value));
+$("board").onkeydown=e=>{
+  if(e.altKey||e.ctrlKey||e.metaKey)return;
+  const n=e.key==="Home"?1:e.key==="End"?rounds.length:position+({ArrowUp:-1,ArrowDown:1,ArrowLeft:-6,ArrowRight:6})[e.key];
+  if(!(n>=1 && n<=rounds.length))return;
+  e.preventDefault();go(n);$("board").children[n-1].focus();
+};
 $("back").onclick=()=>go(position-1);$("forward").onclick=()=>go(position+1);$("end").onclick=()=>go(rounds.length);
 $("model").onchange=render;
 $("editForm").onsubmit=e=>{
@@ -160,6 +184,7 @@ $("save").onclick=()=>{
 };
 let imported=[];
 function closePicker(){
+  if($("picker").contains(document.activeElement))$("load").focus();
   imported=[];$("shoes").replaceChildren();$("picker").hidden=true;
 }
 $("cancelShoe").onclick=closePicker;
@@ -198,13 +223,13 @@ function disconnect(){
   stream=null;video.pause();video.srcObject=null;video.removeAttribute("src");video.load();image.removeAttribute("src");
   if(url) URL.revokeObjectURL(url);
   url="";fileName="";$("play").textContent="재생";video.hidden=image.hidden=canvas.hidden=$("transport").hidden=true;$("empty").hidden=false;
-  $("detect").disabled=$("auto").disabled=$("full").disabled=$("read").disabled=$("close").disabled=true;$("auto").checked=false;
+  $("detect").disabled=$("auto").disabled=$("full").disabled=$("read").disabled=$("sides").disabled=true;enable("close",false);$("auto").checked=false;
   $("source").textContent="영상과 사진은 기기 안에서만 처리됩니다.";clearCandidate();
 }
 $("close").onclick=disconnect;
 function showSource(el,description){
   source=el;$("empty").hidden=true;el.hidden=canvas.hidden=false;
-  $("full").disabled=$("close").disabled=false;$("source").textContent=description;
+  $("full").disabled=$("sides").disabled=false;enable("close",true);$("source").textContent=description;
   $("transport").hidden=el!==video||!!stream;
   $("auto").disabled=el!==video;
   if(el===video && !stream)video.ontimeupdate();
@@ -265,7 +290,7 @@ $("play").onclick=()=>video.paused?video.play():video.pause();
 video.onplay=()=>$("play").textContent="일시 정지";
 video.onpause=()=>{
   $("play").textContent="재생";
-  if(previous && !$("preview").textContent)$("readInfo").textContent="재생이 멈춰 한 번만 읽었습니다. 이 화면을 읽으려면 현재 판독을 누르세요.";
+  if(previous && !$("preview").textContent)say("readInfo","재생이 중지되어 한 번만 읽었습니다. 이 화면을 읽으려면 현재 판독을 누르세요.");
 };
 video.ondurationchange=()=>{if(Number.isFinite(video.duration))$("seek").max=video.duration};
 video.ontimeupdate=()=>{$("seek").value=video.currentTime;$("time").textContent=clock(video.currentTime)+" / "+(Number.isFinite(video.duration)?clock(video.duration):"…")};
@@ -281,9 +306,29 @@ function point(e){
   const clip=x=>Math.min(1,Math.max(0,x));
   return [clip((e.clientX-rect.left-left)/(w*scale)),clip((e.clientY-rect.top-top)/(h*scale))];
 }
+/** 영역의 네 변(픽셀). 아직 정하지 않았으면 화면 전체다. */
+function edges(){
+  const {w,h}=dimensions(),a=area??{x:0,y:0,w:1,h:1};
+  return {left:a.x*w,top:a.y*h,right:(a.x+a.w)*w,bottom:(a.y+a.h)*h};
+}
+for(const id of ["left","top","right","bottom"]){
+  $(id).oninput=e=>{
+    const {w,h}=dimensions(),now=edges(),value=e.target.valueAsNumber;
+    // 맞은편 변을 넘지 않는다.
+    now[id]={left:Math.min(value,now.right-8),right:Math.max(value,now.left+8),
+      top:Math.min(value,now.bottom-8),bottom:Math.max(value,now.top+8)}[id];
+    area={x:now.left/w,y:now.top/h,w:(now.right-now.left)/w,h:(now.bottom-now.top)/h};
+    candidate="";enable("accept",false);$("read").disabled=false;draw();
+  };
+  // 한 픽셀씩 옮길 수 있어야 하므로 드래그와 달리 가까운 판에 맞추지 않는다.
+  $(id).onchange=()=>scan(false);
+}
 function draw(){
   if(!source)return;
   canvas.width=canvas.clientWidth;canvas.height=canvas.clientHeight;
+  const {w:across,h:down}=dimensions();
+  $("left").max=$("right").max=across;$("top").max=$("bottom").max=down;
+  for(const [id,value] of Object.entries(edges()))$(id).value=value;
   if(!area)return;
   const ctx=canvas.getContext("2d"),d=dimensions(),cols=Number($("cols").value);
   const x=d.left+area.x*d.w*d.scale,y=d.top+area.y*d.h*d.scale,w=area.w*d.w*d.scale,h=area.h*d.h*d.scale;
@@ -295,6 +340,8 @@ function draw(){
   for(let i=1;i<6;i++)ctx.strokeRect(x,y+h*i/6,w,0);
 }
 new ResizeObserver(draw).observe($("stage"));
+// 고정된 안내줄이 초점을 가리지 않게 그만큼 비우고 옮긴다. 안내줄의 높이는 글에 따라 바뀐다.
+new ResizeObserver(()=>{document.documentElement.style.scrollPaddingTop=$("status").offsetHeight+12+"px"}).observe($("status"));
 canvas.onpointerdown=e=>{
   if(!source)return;
   canvas.setPointerCapture(e.pointerId);start=point(e);areaBefore=area;
@@ -309,6 +356,7 @@ canvas.onpointerup=e=>{
   canvas.onpointermove(e);start=null;
   const {w,h,scale}=dimensions();
   if(area.w*w*scale<8 && area.h*h*scale<8){area=areaBefore;draw();return}
+  if(isEvo()){area=snap(area)??area;draw()}
   clearCandidate();$("read").disabled=false;scan(false);
 };
 canvas.onpointercancel=()=>{start=null;area=areaBefore;draw()};
@@ -322,13 +370,19 @@ function frame(){
   ctx.drawImage(source,0,0,tmp.width,tmp.height);
   return ctx.getImageData(0,0,tmp.width,tmp.height);
 }
+/** 지정한 영역과 겹치는 로드 판의 정확한 자리. 찾지 못하면 null이다. */
+function snap(drawn){
+  try{return findArea(frame(),drawn)}catch{return null}
+}
 function detect(auto=false){
-  clearCandidate();area=null;$("read").disabled=true;draw();
+  const near=area;
+  clearCandidate(undefined,false,auto);area=null;$("read").disabled=true;draw();
   if(!source)return;
   guard(()=>{
-    area=findArea(frame());draw();$("read").disabled=false;
+    area=(near && snap(near))??findArea(frame());draw();$("read").disabled=false;
     notify("찾은 로드 판 위치와 판독 결과를 대조하세요. 필요하면 다시 드래그하세요.");scan(auto);
   });
+  if(!area && !auto)$("place").open=true;
 }
 $("detect").onclick=()=>detect();
 $("reader").onchange=()=>{
@@ -348,13 +402,15 @@ function beadGrid(){
   ctx.drawImage(source,area.x*w,area.y*h,area.w*w,area.h*h,0,0,patch.width,patch.height);
   return readGrid(ctx.getImageData(0,0,patch.width,patch.height).data,patch.width,patch.height,cols);
 }
+let told="";
+/** 스스로 읽을 때는 새 결과가 나왔을 때만 화면 낭독기에 알린다. */
 function scan(auto){
   if(!source||!area||start)return;
   try{
     if(source===video && (video.seeking||video.readyState<2)) throw Error("영상이 준비된 뒤 다시 읽으세요.");
     const seen=isEvo()?readEvolution(frame(),area,rounds):beadGrid();
     if(auto && previous!==seen){
-      clearCandidate("같은 판독 결과가 한 번 더 나오는지 확인 중입니다.",true);previous=seen;return;
+      clearCandidate("같은 판독 결과가 한 번 더 나오는지 확인 중입니다.",true,true);previous=seen;return;
     }
     previous=seen;
     const extra=additions(sequence(),seen);
@@ -364,9 +420,10 @@ function scan(auto){
       if(observed.at(-1)?.seen!==seen) observed.push({seen,time});
     }
     candidate=extra;$("preview").textContent=seen;
-    $("accept").disabled=!extra||example;
-    $("readInfo").textContent=example?"새 슈를 눌러 예시를 닫으세요.":extra?"총 "+seen.length+"판 · 추가 후보 "+extra.length+"판 "+extra:"기록과 일치합니다. 추가할 판이 없습니다.";
-  }catch(e){clearCandidate(e.message,true)}
+    enable("accept",extra && !example);
+    const info=example?"새 슈를 눌러 예시를 닫으세요.":extra?"총 "+seen.length+"판 · 추가 후보 "+extra.length+"판 "+extra:"기록과 일치합니다. 추가할 판이 없습니다.";
+    say("readInfo",info,auto && info===told);told=info;
+  }catch(e){clearCandidate(e.message,true,auto)}
 }
 $("full").onclick=()=>{
   clearCandidate();area={x:0,y:0,w:1,h:1};$("read").disabled=false;draw();scan(false);
