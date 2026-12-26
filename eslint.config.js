@@ -18,9 +18,9 @@ export default tseslint.config(
     },
   },
   { files: ['apps/web/src/**/*.{ts,tsx}'], ...reactHooks.configs.flat.recommended },
-  { files: ['apps/web/src/**/*.{ts,tsx}'], languageOptions: { globals: globals.browser } },
+  { files: ['apps/web/src/**/*.{ts,tsx}', 'replay-lab/*.js'], languageOptions: { globals: globals.browser } },
   {
-    files: ['scripts/**', 'tests/**', '**/*.test.*', '*.config.*', 'apps/web/*.config.*'],
+    files: ['scripts/**', 'tests/**', 'replay-lab/*.mjs', '**/*.test.*', '*.config.*', 'apps/web/*.config.*'],
     languageOptions: { globals: globals.node },
   },
   { files: ['**/*.config.{ts,js}'], rules: { 'no-restricted-syntax': 'off' } },

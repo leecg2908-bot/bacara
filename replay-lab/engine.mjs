@@ -1,0 +1,57 @@
+// 저장소의 판독기와 백업 해석기를 복기실에 잇는다.
+import { decodeShoeExport } from '@scoreboard/core'
+import { SCREEN_PROFILES, MIN_CONFIDENCE, locatePanel, readBoard, connectScreen, isBlackFrame } from '@scoreboard/vision'
+import fixture from '../fixtures/evolution-speed-mobile/shoe-01.json' with {type:'json'}
+
+const profile = SCREEN_PROFILES.find(p => p.id === 'evolution-speed-mobile')
+const code = {banker:'B',player:'P',tie:'T'}
+const side = {B:'banker',P:'player',T:'tie'}
+
+export const calibration = fixture.rounds.map(r => ({
+  outcome:code[r.winner], time:r.resultAt, cards:'',
+  evidence:r.verified && r.evidence==='banner'?'banner':'initial',
+  playerPair:r.playerPair, bankerPair:r.bankerPair
+}))
+export const filename = fixture.video.file
+
+export function fromBackup(data) {
+  const parsed = decodeShoeExport(data)
+  if(!parsed.ok) throw Error('스코어보드 백업 형식 또는 버전을 확인하세요.')
+  const shoes=parsed.value.filter(s=>s.deletedAt===undefined && s.rounds.length>0)
+  if(!shoes.length) throw Error('백업에 표시할 판이 없습니다.')
+  return shoes.map(s=>({
+    title:s.title || '제목 없는 슈',
+    start:new Date(s.startedAt).toISOString().slice(0,16).replace('T',' ')+' UTC',
+    rounds:s.rounds.map(r=>({
+      outcome:code[r.winner], time:null, cards:'', evidence:r.source,
+      playerPair:r.playerPair, bankerPair:r.bankerPair
+    }))
+  }))
+}
+
+export function findArea(frame) {
+  if(isBlackFrame(frame)) throw Error('화면이 검게 나옵니다. 허용된 녹화본을 확인하세요.')
+  const region=locatePanel(frame,profile)
+  if(!region) throw Error('대로를 찾지 못했습니다. 집계와 아래 중국점을 포함해 로드 판 전체를 드래그하세요.')
+  return {x:region.x,y:region.y,w:region.width,h:region.height}
+}
+
+export function readEvolution(frame,area,history) {
+  if(area.w*frame.width<280 || area.h*frame.height<80) throw Error('로드 판이 너무 작습니다. 화면을 확대하세요.')
+  if(isBlackFrame(frame)) throw Error('화면이 검게 나옵니다. 판독을 중단했습니다.')
+  const screen=readBoard(frame,{x:area.x,y:area.y,width:area.w,height:area.h},profile)
+  if(!screen.counts || screen.covered.length || screen.minConfidence<MIN_CONFIDENCE)
+    throw Error('집계나 칸이 불명확합니다. 화면이 가리지 않도록 위치를 확인하세요.')
+  if(!screen.counts.total) throw Error('빈 로드 판입니다. 슈가 바뀌었는지 확인하세요.')
+  if(screen.counts.total>104) throw Error('표준 8덱 한 슈의 범위를 벗어났습니다.')
+  const ledger=history.map(r=>({winner:side[r.outcome]}))
+  const match=connectScreen(screen,ledger,profile)
+  if(match.relation==='differs') throw Error('다른 슈이거나 기록과 다릅니다. 원본을 대조하세요.')
+  if(match.candidates.length>1 || match.problem==='too-many-ties')
+    throw Error('가능한 순서가 여러 개입니다. 타이 위치를 보고 수동 입력하세요.')
+  if(match.candidates.length!==1) throw Error('순서를 확인하지 못했습니다. 집계와 대로 위치를 확인하세요.')
+  const seen=match.candidates[0].map(w=>code[w]).join('')
+  if(seen.length!==screen.counts.total) throw Error('화면 집계가 일치하지 않습니다.')
+  return seen
+}
+export const black = isBlackFrame

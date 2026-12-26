@@ -24,6 +24,8 @@
     "test:e2e": "playwright test",
     "android:assets": "npm run build && node scripts/android-assets.mjs",
     "android:check": "npm run android:assets && node scripts/android-check.mjs",
+    "replay:build": "node replay-lab/build.mjs",
+    "replay:examples": "node replay-lab/examples.mjs",
     "check": "node scripts/check.mjs",
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:licenses": "node scripts/check-licenses.mjs",
