@@ -18,6 +18,14 @@ describe('요청', () => {
     expect(body).not.toHaveProperty('conflictOf')
   })
 
+  it('카드를 적은 판은 카드까지 보내고, 적지 않은 판에는 카드 칸을 만들지 않는다', async () => {
+    const send = reply({ revision: 1, updatedAt: 10 })
+    const [first, second] = shoeOf('PB').rounds
+    await createApiClient(send).putShoe(shoeOf('', { rounds: [{ ...first!, cards: [0, 4, 8, 1] }, second!] }))
+    const body = JSON.parse(send.mock.calls[0]![1]!.body as string) as { rounds: { rounds: object[] } }
+    expect(body.rounds.rounds).toEqual([expect.objectContaining({ w: 'P', c: [0, 4, 8, 1] }), expect.not.objectContaining({ c: expect.anything() })])
+  })
+
   it('로그아웃과 삭제는 서버의 약속대로 보낸다', async () => {
     const send = reply(null)
     const api = createApiClient(send)

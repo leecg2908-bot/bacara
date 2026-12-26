@@ -32,6 +32,21 @@ export interface NativeBridge {
   addListener(plugin: 'Screen', event: 'ended', listener: (ended: { reason: FrameEndReason }) => void): void
 }
 
+/**
+ * 네이티브에 건 요청은 도중에 취소할 수 없다. 신호가 끊기면 웹의 fetch처럼 끊은 이유로 끝내고, 늦게 온 답은 버린다.
+ * 그때도 서버에는 닿았을 수 있다.
+ */
+function untilAborted<T>(ask: () => Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
+  if (!signal) return ask()
+  return new Promise<T>((resolve, reject) => {
+    signal.throwIfAborted()
+    const answer = ask()
+    const stop = () => reject(signal.reason)
+    signal.addEventListener('abort', stop, { once: true })
+    void answer.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+  })
+}
+
 /** 앱이 거절한 이유. 사용자가 그만두면 cancelled다. */
 const codeOf = (error: unknown) => (error as { code?: string } | null)?.code
 
@@ -61,11 +76,8 @@ export async function createAndroidApp(bridge: NativeBridge, settings: SettingsS
     ? async (input, init) => {
         const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url
         if (!path.startsWith('/api/v1/')) return fetch(input, init)
-        const reply = (await call('api', {
-          method: init?.method ?? 'GET',
-          path,
-          ...(typeof init?.body === 'string' && { body: init.body }),
-        })) as NativeApiReply
+        const options = { method: init?.method ?? 'GET', path, ...(typeof init?.body === 'string' && { body: init.body }) }
+        const reply = (await untilAborted(() => call('api', options), init?.signal)) as NativeApiReply
         const headers = new Headers()
         if (reply.contentType) headers.set('content-type', reply.contentType)
         if (reply.retryAfter) headers.set('retry-after', reply.retryAfter)

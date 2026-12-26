@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events'
 import { SCREEN_PROFILES } from '@scoreboard/vision'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createCaptureSession } from '../capture/captureSession.ts'
@@ -5,6 +6,7 @@ import type { FromWorker, ToWorker } from '../capture/protocol.ts'
 import { features } from '../features.ts'
 import type { CalibrationStore, SettingsStore } from '../state/types.ts'
 import { createValue } from '../state/value.ts'
+import { createApiClient } from '../sync/apiClient.ts'
 import { fakeServices } from '../testing/fakeServices.ts'
 import { createAndroidApp, type NativeBridge } from './androidApp.ts'
 
@@ -221,5 +223,70 @@ describe('안드로이드 서버 연동', () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject({ email: 'a@b.co' })
     expect(connected.calls).toEqual([['api', { method: 'GET', path: '/api/v1/me' }]])
+  })
+
+  const status = { isFloating: false, canOverlay: true, name: '앱', hasServer: true }
+  /** 네이티브가 언제 답할지 시험이 정한다. */
+  async function waiting() {
+    let resolve: (reply: object) => void = () => {}
+    let reject: (error: Error) => void = () => {}
+    const api = new Promise<object>((...settle) => ([resolve, reject] = settle))
+    const { app, calls } = await setup({ status, api })
+    return { send: app.apiFetch!, calls, resolve, reject }
+  }
+  /** 같은 신호로 웹의 fetch가 끝나는 오류 */
+  const webError = (signal: AbortSignal) => fetch('data:,', { signal }).catch((error: unknown) => error)
+
+  it('네이티브가 답하지 않아도 API의 제한 시간이 되면 연결 오류로 끝난다', async () => {
+    const limit = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal)
+    const { send } = await waiting()
+    const asking = createApiClient(send).me()
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(20_000)
+    limit.abort(new DOMException('timeout', 'TimeoutError'))
+    await expect(asking).rejects.toMatchObject({ status: 0, code: 'NETWORK' })
+    timeout.mockRestore()
+  })
+
+  it.each([
+    ['그만두면', undefined],
+    ['시간이 지나면', new DOMException('timeout', 'TimeoutError')],
+  ])('%s 웹의 fetch와 같은 오류로 끝나고, 늦게 온 답은 버린다', async (_, reason) => {
+    for (const late of ['resolve', 'reject'] as const) {
+      const stop = new AbortController()
+      const native = await waiting()
+      const asking = native.send('/api/v1/me', { signal: stop.signal })
+      stop.abort(reason)
+      const error = await asking.catch((caught: unknown) => caught)
+      expect(error).toBeInstanceOf(DOMException)
+      expect(error).toBe(await webError(stop.signal))
+      expect(getEventListeners(stop.signal, 'abort')).toHaveLength(0)
+      if (late === 'resolve') native.resolve({ status: 200, body: '{}' })
+      else native.reject(refusal('network'))
+      await expect(asking).rejects.toBe(error)
+    }
+  })
+
+  it('이미 끊긴 신호로는 네이티브를 부르지 않는다', async () => {
+    const { send, calls } = await waiting()
+    const signal = AbortSignal.abort()
+    const error = await send('/api/v1/me', { signal }).catch((caught: unknown) => caught)
+    expect(error).toBe(await webError(signal))
+    expect(calls).toEqual([])
+  })
+
+  it('제때 온 답과 거절은 그대로 전하고, 신호에 리스너를 남기지 않는다', async () => {
+    const { signal } = new AbortController()
+    const answered = await waiting()
+    const asking = answered.send('/api/v1/me', { signal })
+    answered.resolve({ status: 200, body: '{}' })
+    expect((await asking).status).toBe(200)
+
+    const refused = await waiting()
+    const failing = refused.send('/api/v1/me', { signal })
+    const network = refusal('network')
+    refused.reject(network)
+    await expect(failing).rejects.toBe(network)
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0)
   })
 })
