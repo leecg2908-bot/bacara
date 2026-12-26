@@ -395,7 +395,7 @@ const heard = (page: Page, seconds: number) =>
 test('화면보다 먼저 입력한 판이 있으면 자동 판독이 그 까닭을 바꾸지 않고 보여 준다', async ({ page }) => {
   await record(page, `${SEQUENCE}P`)
   await pick(page, 'lab.webm')
-  const early = '화면의 판이 기록보다 적습니다. 영상을 되감았거나 먼저 입력한 판이 있는지, 새 슈가 시작됐는지 확인하세요.'
+  const early = '화면의 판이 기록보다 적습니다. 영상을 되돌렸거나 먼저 입력한 판이 있는지, 새 슈를 시작했는지 확인하세요.'
   await page.getByLabel('재생 중 자동 판독').check()
   await button(page, '재생').click()
   await expect(info(page)).toHaveText(early)
@@ -428,7 +428,7 @@ test('자동 찾기가 실패해도 직접 가리켜 읽으면 찾지 못했다�
   const spot = (x: number, y: number) => ({ x: (width - 640 * scale) / 2 + x * scale, y: (height - 360 * scale) / 2 + y * scale })
   await screen.dragTo(screen, { sourcePosition: spot(28, 137), targetPosition: spot(620, 312) })
   await found(page, 41, SEQUENCE.slice(0, 41))
-  await expect(status(page)).toHaveText('찾은 로드 판 위치와 판독 결과를 대조하세요. 필요하면 다시 드래그하세요.')
+  await expect(status(page)).toHaveText('찾은 로드 판 위치와 판독 결과를 대조하세요. 필요하면 위치를 다시 지정하세요.')
   await expect(status(page)).not.toHaveClass(/warn/)
 })
 

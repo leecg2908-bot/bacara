@@ -104,7 +104,7 @@ export function readGrid(pixels,width,height,cols) {
   return results.join("");
 }
 export function additions(history,seen) {
-  if(seen!==history && history.startsWith(seen)) throw Error("화면의 판이 기록보다 적습니다. 영상을 되감았거나 먼저 입력한 판이 있는지, 새 슈가 시작됐는지 확인하세요.");
+  if(seen!==history && history.startsWith(seen)) throw Error("화면의 판이 기록보다 적습니다. 영상을 되돌렸거나 먼저 입력한 판이 있는지, 새 슈를 시작했는지 확인하세요.");
   if(!seen.startsWith(history)) throw Error("기존 기록과 다릅니다. 첫 판과 슈 전환 여부를 확인하세요.");
   if(seen.length>104) throw Error("판 수가 한 슈를 초과합니다. 영역을 확인하세요.");
   return seen.slice(history.length);

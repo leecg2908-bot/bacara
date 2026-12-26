@@ -36,7 +36,8 @@ describe('읽은 결과', () => {
       history = seen
     }
     expect(history).toBe(SEQUENCE)
-  })
+    // 판마다 화면을 그려 읽는다. 바쁜 컴퓨터에서는 10초가 넘기도 한다.
+  }, 60_000)
 
   it('대로가 밀려도 앞 기록이 있으면 이어 읽는다', () => {
     const code = 'BP'.repeat(23)
@@ -147,7 +148,7 @@ describe('읽지 않는 화면과 그 까닭', () => {
   })
 
   it('대로가 밀려 첫 판이 보이지 않으면 위치가 틀렸다고 하지 않는다', () => {
-    expect(() => read('BP'.repeat(23), '', { scrolled: 5 })).toThrow('왼쪽 열이 밀려나')
+    expect(() => read('BP'.repeat(23), '', { scrolled: 5 })).toThrow('왼쪽 열이 화면에 없어')
   })
 
   it('타이가 첫 판의 앞인지 뒤인지 알 수 없는 화면', () => {

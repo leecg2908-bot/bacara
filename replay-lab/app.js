@@ -15,7 +15,7 @@ let unsaved=false;
 /** 끌기 전의 영역. 끌지 않고 누르기만 했으면 되돌린다. */
 let areaBefore=null;
 const WAITING="같은 판독 결과가 한 번 더 나오는지 확인 중입니다.";
-const FOUND="찾은 로드 판 위치와 판독 결과를 대조하세요. 필요하면 다시 드래그하세요.";
+const FOUND="찾은 로드 판 위치와 판독 결과를 대조하세요. 필요하면 위치를 다시 지정하세요.";
 /** 같은 글을 다시 넣으면 화면 낭독기가 되풀이해 읽는다. quiet이면 글만 바꾸고 읽지 않게 한다. */
 function say(id,text,quiet=false){
   const e=$(id);

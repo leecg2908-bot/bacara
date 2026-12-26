@@ -55,7 +55,7 @@ export function findArea(frame,drawn) {
   if(isBlackFrame(frame)) throw Error('화면이 검게 나옵니다. 허용된 녹화본을 확인하세요.')
   const near=drawn && {x:drawn.x,y:drawn.y,width:drawn.w,height:drawn.h}
   const region=locatePanel(frame,profile,near)
-  if(!region || (near && overlapOf(region,near)<NEARBY)) throw Error('대로를 찾지 못했습니다. 집계와 아래 중국점을 포함해 로드 판 전체를 드래그하세요.')
+  if(!region || (near && overlapOf(region,near)<NEARBY)) throw Error('대로를 찾지 못했습니다. 집계와 아래 중국점을 포함해 로드 판 전체를 직접 지정하세요.')
   return {x:region.x,y:region.y,w:region.width,h:region.height}
 }
 
@@ -72,11 +72,11 @@ export function readEvolution(frame,area,history) {
   const match=connectScreen(screen,ledger,profile)
   if(match.relation==='differs') {
     const isEarlier=match.candidates.some(c=>c.length<=ledger.length && c.every((w,i)=>w===ledger[i].winner))
-    throw Error(isEarlier?'화면의 판이 기록보다 적습니다. 영상을 되감았거나 새 슈가 시작됐는지 확인하세요.':'다른 슈이거나 기록과 다릅니다. 원본을 대조하세요.')
+    throw Error(isEarlier?'화면의 판이 기록보다 적습니다. 영상을 되돌렸거나 새 슈를 시작했는지 확인하세요.':'다른 슈이거나 기록과 다릅니다. 원본을 대조하세요.')
   }
   if(match.candidates.length>1 || match.problem==='too-many-ties')
     throw Error('가능한 순서가 여러 개입니다. 타이 위치를 보고 수동 입력하세요.')
-  if(match.problem==='scrolled') throw Error('대로의 왼쪽 열이 밀려나 순서를 모두 알 수 없습니다. 기록에 없는 판을 먼저 수동 입력하세요.')
+  if(match.problem==='scrolled') throw Error('대로의 왼쪽 열이 화면에 없어 전체 순서를 확인할 수 없습니다. 기록에 없는 판을 먼저 수동 입력하세요.')
   if(match.candidates.length!==1) throw Error(small ?? '순서를 확인하지 못했습니다. 집계, 대로, 아래 중국점이 모두 보이는지 확인하세요.')
   const seen=match.candidates[0].map(w=>code[w]).join('')
   if(seen.length!==screen.counts.total) throw Error('화면 집계가 일치하지 않습니다.')

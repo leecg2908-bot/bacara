@@ -79,18 +79,13 @@ describe('만든 컴퓨터의 값', () => {
 })
 
 describe('글꼴과 라이선스', () => {
-  /**
-   * 글꼴에 없어 이 컴퓨터의 다른 글꼴로 보이는 글자. 글꼴을 다시 만들면 비운다.
-   * 새 글자 때문에 시험이 실패하면 글꼴에 있는 글자로 바꿔 쓰고, 그럴 수 없으면 여기에 더한다.
-   */
-  const MISSING = '감됐밀알'
-
+  // 글꼴에는 일부 글자만 들어 있다. 없는 글자는 이 컴퓨터의 다른 글꼴로 보이므로, 실패하면 있는 글자로 바꿔 쓴다.
   it('화면에 나오는 한글이 글꼴에 있다', () => {
     const font = Buffer.from(/base64,([^)]+)\)/.exec(read('replay-lab/font.css'))[1], 'base64')
     const has = glyphsOf(font)
     expect(has('가') && !has('힣')).toBe(true)
     const shown = new Set((page.body.textContent + page.title).match(/[가-힣]/g))
-    expect([...shown].filter((letter) => !has(letter) && !MISSING.includes(letter)).join('')).toBe('')
+    expect([...shown].filter((letter) => !has(letter)).join('')).toBe('')
   })
 
   it('글꼴과 가져온 코드의 저작권 표시와 라이선스 글이 결과물에 남는다', () => {
