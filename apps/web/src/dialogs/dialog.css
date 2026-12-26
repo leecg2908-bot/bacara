@@ -78,46 +78,6 @@
   margin-top: var(--top);
 }
 
-.round-cards {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.round-cards h3 {
-  color: var(--text-muted);
-  font: var(--label);
-}
-
-.round-cards dl {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.round-cards dl > div {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-1) var(--space-2);
-}
-
-.round-cards dd:last-child {
-  grid-column: 1 / -1;
-}
-
-.round-cards-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  padding: 0;
-  list-style: none;
-}
-
-.round-cards-list li {
-  padding: 2px var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-control);
-  font-weight: 600;
-}
-
 .choices {
   display: flex;
   flex-wrap: wrap;

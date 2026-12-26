@@ -117,6 +117,32 @@ describe('되짚기', () => {
     expect((await slider()).value).toBe('2')
   })
 
+  it('보고 있는 판에 기록된 카드를 보여 주고, 판을 옮기면 따라 바뀐다', async () => {
+    const cards = [[4, 1, 5, 2], undefined, [0, 0, 5, 3, 4, 6]]
+    const rounds = shoe().rounds.slice(0, 3).map((round, index) => ({ ...round, winner: 'player' as const, ...(cards[index] && { cards: cards[index] }) }))
+    show({ shoes: [shoe({ rounds })] })
+    await slider()
+    const hands = (name: string) =>
+      within(screen.getByRole('region', { name })).getAllByRole('term').map((term) => [term.textContent, term.nextElementSibling!.textContent, ...within(term.parentElement!).getAllByRole('listitem').map((item) => item.textContent)])
+    expect(hands('3판에 기록된 카드')).toEqual([['플레이어', '합 9', '10·J·Q·K', '5', '4'], ['뱅커', '합 9', '10·J·Q·K', '3', '6']])
+
+    await userEvent.click(button('이전 판'))
+    expect(screen.queryByRole('region', { name: /기록된 카드/ })).toBeNull()
+    expect(screen.getByText('2판에는 기록된 카드가 없어요')).toBeTruthy()
+
+    await userEvent.click(within(screen.getByRole('table', { name: '판 목록' })).getAllByRole('row')[1]!)
+    expect(hands('1판에 기록된 카드')).toEqual([['플레이어', '합 9', '4', '5'], ['뱅커', '합 3', 'A', '2']])
+
+    moveTo(0)
+    expect(screen.queryByText(/기록된 카드/)).toBeNull()
+  })
+
+  it('카드가 하나도 없는 슈에는 카드 자리를 만들지 않는다', async () => {
+    show()
+    await slider()
+    expect(screen.queryByText(/카드/)).toBeNull()
+  })
+
   it('로드는 판이나 위치가 바뀔 때만 계산한다', async () => {
     const fake = show()
     await slider()

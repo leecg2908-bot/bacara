@@ -73,7 +73,8 @@ describe('Field Coverage', () => {
   it('rounds', async () => {
     const services = await realServices()
     const fields = ['id', 'winner', 'playerPair', 'bankerPair', 'source', 'recordedAt']
-    expect(needs('rounds')).toEqual(fields)
+    // 카드는 읽은 판에만 있다.
+    expect(needs('rounds')).toEqual([...fields, 'cards'])
     const rounds = (await services.shoes.get(ID))!.rounds
     expect(rounds).toHaveLength(9)
     for (const round of rounds) has(round, fields)

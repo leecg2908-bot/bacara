@@ -14,7 +14,7 @@ data_requirements:
     needs: [id, title, status, startedAt, updatedAt, conflictOf]
     filters: { id: ":shoeId" }
   - resource: rounds
-    needs: [id, winner, playerPair, bankerPair, source, recordedAt]
+    needs: [id, winner, playerPair, bankerPair, source, recordedAt, cards]
   - resource: roads
     needs: [beadPlate, bigRoad, eye, small, cockroach]
   - resource: ask_road
@@ -46,6 +46,12 @@ components:
     data_source: { resource: rounds }
     events:
       - { on: "change:position, key:arrow", do: 그 시점의 로드와 問路 표시. 저장된 기록은 바뀌지 않음 }
+
+  - id: replay_cards
+    type: card
+    position: main
+    function: 고른 시점의 마지막 판에 기록된 카드를 플레이어와 뱅커로 나눠 합과 함께 읽기 전용으로 표시. 카드가 하나도 없는 슈에는 나오지 않음
+    data_source: { resource: rounds }
 
   - id: replay_ask_road
     type: card
@@ -100,6 +106,13 @@ tests:
     then:
       - 기록 중이던 슈는 닫힌 상태로 저장됨
       - 고른 슈가 기록판에 열리고 다음 입력이 마지막 판 뒤에 붙음
+
+  - name: 판의 카드
+    covers: [US-08]
+    when: 카드가 기록된 판과 기록되지 않은 판이 섞인 슈에서 판을 옮김
+    then:
+      - 고른 판의 카드와 합이 보이고, 카드가 없는 판에서는 없다고 알림
+      - 판을 옮겨도 아래의 판 목록이 움직이지 않음
 
   - name: 없는 슈
     covers: [US-08]

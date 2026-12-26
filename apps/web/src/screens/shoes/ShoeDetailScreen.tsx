@@ -4,6 +4,7 @@ import type { DerivedRoadName, MainWinner, Shoe } from '@scoreboard/core'
 import { useDevice, useRecorder } from '../../app/ServicesContext.ts'
 import { AskRoadRows } from '../../components/AskRoadRows.tsx'
 import { RoadBoard } from '../../components/RoadBoard.tsx'
+import { RoundCards } from '../../components/RoundCards.tsx'
 import { useI18n } from '../../i18n/useI18n.ts'
 import { AppShell } from '../../layout/AppShell.tsx'
 import { Link, navigate } from '../../router.tsx'
@@ -94,7 +95,7 @@ function Detail({ shoeId }: { shoeId: string }) {
 }
 
 function Replay({ shoe, onDelete }: { shoe: Shoe; onDelete: (isKeyboard: boolean) => Promise<void> }) {
-  const { t } = useI18n()
+  const { t, format } = useI18n()
   const { isWriter } = useDevice()
   /** null이면 마지막 판을 따라간다. */
   const [chosen, setChosen] = useState<number | null>(null)
@@ -107,6 +108,8 @@ function Replay({ shoe, onDelete }: { shoe: Shoe; onDelete: (isKeyboard: boolean
   const rounds = useMemo(() => shoe.rounds.slice(0, position), [shoe.rounds, position])
   const roads = useMemo(() => buildRoads(rounds), [rounds])
   const ask = useMemo(() => buildAskRoad(rounds), [rounds])
+  const shown = rounds.at(-1)
+  const hasCards = useMemo(() => shoe.rounds.some(({ cards }) => cards), [shoe.rounds])
   const [pointed, setPointed] = useState<MainWinner | null>(null)
   const preview = (road: DerivedRoadName) => {
     const cell = pointed && ask.previewCells[pointed][road]
@@ -126,6 +129,16 @@ function Replay({ shoe, onDelete }: { shoe: Shoe; onDelete: (isKeyboard: boolean
             <RoadBoard key={road} kind={road} roads={roads} rounds={rounds} preview={preview(road)} />
           ))}
         </div>
+        {/* 카드가 하나도 없는 슈에서는 자리를 차지하지 않는다. */}
+        {hasCards && shown && (
+          <div className="replay-cards panel">
+            {shown.cards ? (
+              <RoundCards title={format(t.shoes.detail.cards.title, { number: position })} cards={shown.cards} />
+            ) : (
+              <p className="muted">{format(t.shoes.detail.cards.none, { number: position })}</p>
+            )}
+          </div>
+        )}
       </section>
       <div className="shoe-side">
         <section className="panel" aria-label={t.common.road.askRoad}>

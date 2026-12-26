@@ -97,6 +97,11 @@
   gap: var(--space-2);
 }
 
+/* 카드가 있는 판과 없는 판을 오갈 때 아래의 표가 움직이지 않게 한다. */
+.replay-cards {
+  min-height: 12rem;
+}
+
 .replay-slider {
   display: flex;
   flex-wrap: wrap;
@@ -216,6 +221,17 @@
   display: grid;
   justify-items: center;
   gap: var(--space-3);
+}
+
+@media (width >= 768px) {
+  .replay-cards {
+    min-height: 7.5rem;
+  }
+
+  .replay-cards .round-cards dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-4);
+  }
 }
 
 @media (width > 1024px) {

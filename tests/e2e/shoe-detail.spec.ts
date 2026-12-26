@@ -213,6 +213,29 @@ test('이어서 기록: 기록 중이던 슈는 닫히고 고른 슈의 마지�
   await check()
 })
 
+test('판의 카드: 판을 옮겨도 아래의 표가 움직이지 않고, 좁은 화면에서 넘치지 않는다', async ({ page }) => {
+  // 셋째 카드까지 가장 넓은 카드인 판, 카드가 없는 판, 규칙에 맞지 않는 판
+  const cards = [[0, 0, 0, 0, 0, 0], undefined, [1, 4, 2, 0, 0, 5]]
+  const value = shoe(1, '카드가 든 슈', 'TPB')
+  await seed(page, [{ ...value, rounds: value.rounds.map((round, index) => ({ ...round, ...(cards[index] && { cards: cards[index] }) })) }])
+  await page.goto(`/shoes/${id(1)}`)
+  const table = page.getByRole('table', { name: '판 목록' })
+  const top = async () => Math.round(await table.evaluate((element) => element.getBoundingClientRect().top + window.scrollY))
+
+  await expect(page.getByRole('region', { name: '3판에 기록된 카드' })).toContainText('바카라 규칙에 맞지 않는 카드예요')
+  const tops = [await top()]
+  await noOverflow(page)
+  await expectAccessible(page)
+  await slider(page).fill('2')
+  await expect(page.getByText('2판에는 기록된 카드가 없어요')).toBeVisible()
+  tops.push(await top())
+  await slider(page).fill('1')
+  await expect(page.getByRole('region', { name: '1판에 기록된 카드' }).getByRole('listitem')).toHaveCount(6)
+  tops.push(await top())
+  await noOverflow(page)
+  expect(new Set(tops).size, tops.join(', ')).toBe(1)
+})
+
 test('없는 슈: 안내와 슈 기록으로 가는 버튼을 보여 준다', async ({ page }) => {
   await seed(page, [])
   for (const path of ['/shoes/00000000-0000-4000-8000-999999999999', '/shoes/no-such-shoe']) {
