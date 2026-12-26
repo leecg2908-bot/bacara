@@ -7,6 +7,9 @@ import type { SyncEngine } from './syncEngine.ts'
 const isSignedOut = (error: unknown) => error instanceof ApiError && error.status === 401
 
 export function createAccountService(api: AccountApi, engine: SyncEngine): AccountService {
+  /** 서버 계정은 지웠지만 기기에 저장하지 못해 정리를 마치지 못했다. */
+  let isDeleted = false
+
   return {
     getSnapshot: engine.account.getSnapshot,
     subscribe: engine.account.subscribe,
@@ -27,7 +30,9 @@ export function createAccountService(api: AccountApi, engine: SyncEngine): Accou
     },
 
     async verify(email, code) {
-      await engine.signIn(await api.verify(email, code))
+      const account = await api.verify(email, code)
+      isDeleted = false
+      await engine.signIn(account)
     },
 
     async logout(everywhere) {
@@ -45,10 +50,15 @@ export function createAccountService(api: AccountApi, engine: SyncEngine): Accou
       try {
         await api.deleteAccount()
       } catch (error) {
-        if (isSignedOut(error)) await engine.expire()
-        throw error
+        // 다시 눌렀을 때의 401은 만료가 아니라 이미 지운 것이다.
+        if (!isSignedOut(error) || !isDeleted) {
+          if (isSignedOut(error)) await engine.expire()
+          throw error
+        }
       }
+      isDeleted = true
       await engine.forget()
+      isDeleted = false
     },
   }
 }

@@ -87,6 +87,17 @@ describe('기록', () => {
     expect(recorder.saveState.getSnapshot()).toBe('saved')
   })
 
+  it('인식한 카드를 그 판에만 저장하고, 넘긴 배열을 나중에 바꿔도 기록은 그대로다', async () => {
+    const { tab } = await world()
+    const { recorder, shoes } = await tab()
+    const cards = [4, 1, 5, 2]
+    recorder.record({ ...P, cards })
+    recorder.record(B)
+    cards[0] = 9
+    await recorder.settled()
+    expect((await shoes.getActive())?.rounds.map((round) => round.cards)).toEqual([[4, 1, 5, 2], undefined])
+  })
+
   it('수정, 끼워 넣기, 되돌리기를 저장한다', async () => {
     const { tab } = await world()
     const { recorder, rounds, stored } = await tab()

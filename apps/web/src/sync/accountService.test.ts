@@ -59,6 +59,26 @@ describe('계정', () => {
     expect(expired.calls).toEqual(['expire'])
   })
 
+  it('서버 계정을 지운 뒤 기기에 저장하지 못했으면, 다시 눌렀을 때 만료라고 하지 않고 남은 정리를 마친다', async () => {
+    const deleteAccount = vi.fn().mockResolvedValueOnce(undefined).mockImplementation(unauthenticated)
+    const { service, engine, calls } = setup({ deleteAccount })
+    engine.forget.mockRejectedValueOnce(new Error('quota'))
+    await expect(service.remove()).rejects.toThrow('quota')
+    await service.remove()
+    expect(calls).toEqual(['forget'])
+    // 정리를 마친 뒤의 401은 다시 만료다.
+    await expect(service.remove()).rejects.toThrow('UNAUTHENTICATED')
+  })
+
+  it('지우다 만 뒤 새로 로그인한 계정은, 로그인이 만료됐으면 지운 것으로 보지 않는다', async () => {
+    const deleteAccount = vi.fn().mockResolvedValueOnce(undefined).mockImplementation(unauthenticated)
+    const { service, engine } = setup({ deleteAccount })
+    engine.forget.mockRejectedValueOnce(new Error('quota'))
+    await expect(service.remove()).rejects.toThrow('quota')
+    await service.verify('me@example.com', '123456')
+    await expect(service.remove()).rejects.toThrow('UNAUTHENTICATED')
+  })
+
   it('세션이 끝났으면 만료로 표시하고, 연결 문제면 그대로 둔다', async () => {
     const expired = setup({ me: unauthenticated })
     await expired.service.refresh()
