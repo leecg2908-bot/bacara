@@ -1,5 +1,5 @@
 // 저장소의 판독기와 백업 해석기를 복기실에 잇는다.
-import { decodeShoeExport } from '@scoreboard/core'
+import { decodeShoeExport, isOverdrawn, readHand } from '@scoreboard/core'
 import { SCREEN_PROFILES, MIN_CONFIDENCE, locatePanel, readBoard, connectScreen, isBlackFrame } from '@scoreboard/vision'
 import fixture from '../fixtures/evolution-speed-mobile/shoe-01.json' with {type:'json'}
 
@@ -8,6 +8,8 @@ const code = {banker:'B',player:'P',tie:'T'}
 const side = {B:'banker',P:'player',T:'tie'}
 /** 로드 판이 기준 크기의 이 배율보다 작으면 가려지지 않아도 읽지 못하는 장면이 나온다. */
 const LEAST_SCALE = 0.6
+/** 드래그한 영역과 찾은 자리를 합친 넓이 가운데 겹친 부분이 이보다 적으면 옆 테이블일 수 있다. */
+const NEARBY = 0.5
 
 export const calibration = fixture.rounds.map(r => ({
   outcome:code[r.winner], time:r.resultAt, cards:'',
@@ -16,25 +18,44 @@ export const calibration = fixture.rounds.map(r => ({
 }))
 export const filename = fixture.video.file
 
+/** 복기실은 결과와 맞지 않는 카드를 받지 않으므로 그 판의 카드만 뺀다. 한 슈를 넘으면 어느 판이 틀렸는지 알 수 없어 모두 뺀다. */
+function cardsOf(rounds) {
+  const hands=rounds.map(({cards,winner})=>({cards:cards && readHand(cards)?.winner===winner?cards:undefined}))
+  const isBroken=isOverdrawn(hands)
+  return hands.map(({cards})=>isBroken || !cards?'':cards.join(''))
+}
+
 export function fromBackup(data) {
   const parsed = decodeShoeExport(data)
   if(!parsed.ok) throw Error('스코어보드 백업 형식 또는 버전을 확인하세요.')
   const shoes=parsed.value.filter(s=>s.deletedAt===undefined && s.rounds.length>0)
   if(!shoes.length) throw Error('백업에 표시할 판이 없습니다.')
-  return shoes.map(s=>({
-    title:s.title || '제목 없는 슈',
-    start:new Date(s.startedAt).toISOString().slice(0,16).replace('T',' ')+' UTC',
-    rounds:s.rounds.map(r=>({
-      outcome:code[r.winner], time:null, cards:'', evidence:r.source,
-      playerPair:r.playerPair, bankerPair:r.bankerPair
-    }))
-  }))
+  return shoes.map(s=>{
+    const cards=cardsOf(s.rounds)
+    return {
+      title:s.title || '제목 없는 슈',
+      start:new Date(s.startedAt).toISOString().slice(0,16).replace('T',' ')+' UTC',
+      rounds:s.rounds.map((r,i)=>({
+        outcome:code[r.winner], time:null, cards:cards[i], evidence:r.source,
+        playerPair:r.playerPair, bankerPair:r.bankerPair
+      }))
+    }
+  })
 }
 
-export function findArea(frame) {
+function overlapOf(a,b) {
+  const across=Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x)
+  const down=Math.min(a.y+a.height,b.y+b.height)-Math.max(a.y,b.y)
+  const both=Math.max(0,across)*Math.max(0,down)
+  return both/(a.width*a.height+b.width*b.height-both)
+}
+
+/** 로드 판의 자리를 찾는다. 사용자가 드래그한 영역(drawn)을 주면 그 영역과 겹치는 판만 찾는다. */
+export function findArea(frame,drawn) {
   if(isBlackFrame(frame)) throw Error('화면이 검게 나옵니다. 허용된 녹화본을 확인하세요.')
-  const region=locatePanel(frame,profile)
-  if(!region) throw Error('대로를 찾지 못했습니다. 집계와 아래 중국점을 포함해 로드 판 전체를 드래그하세요.')
+  const near=drawn && {x:drawn.x,y:drawn.y,width:drawn.w,height:drawn.h}
+  const region=locatePanel(frame,profile,near)
+  if(!region || (near && overlapOf(region,near)<NEARBY)) throw Error('대로를 찾지 못했습니다. 집계와 아래 중국점을 포함해 로드 판 전체를 드래그하세요.')
   return {x:region.x,y:region.y,w:region.width,h:region.height}
 }
 

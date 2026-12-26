@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { SCREEN_PROFILES } from '@scoreboard/vision'
 import { drawPanel, placeInScreen, randomShoe, roundsOf, seeded, toCode } from '@scoreboard/vision/testing'
 import { calibration, findArea, fromBackup, readEvolution } from './engine.mjs'
+import { checkedRounds } from './logic.js'
 
 const SEQUENCE = calibration.map((round) => round.outcome).join('')
 const [PROFILE] = SCREEN_PROFILES
@@ -66,6 +67,36 @@ describe('읽은 결과', () => {
       expect(seen, `시드 ${seed}, ${trial}번째, ${code}`).toBe(code)
     }
     expect(readable).toBeGreaterThan(5)
+  })
+})
+
+describe('드래그한 영역 근처의 로드 판', () => {
+  const [UPPER, LOWER] = ['BPPBBPBPPPB', 'PPBPBBBP']
+  /** 두 테이블이 위아래로 보이는 화면. 드래그한 영역은 모서리마다 off화소씩 어긋난다. */
+  const twoTables = (options = {}) => {
+    const size = { width: 660, height: 420 }
+    const [upper, lower] = [[UPPER, 20, options], [LOWER, 230, {}]].map(([code, y, drawing]) => placeInScreen(drawPanel(roundsOf(code), PROFILE, drawing), size, { x: 30, y }))
+    const half = 210 * size.width * 4
+    upper.frame.data.set(lower.frame.data.subarray(half), half)
+    const drawn = ({ region }, off) => ({ x: region.x + off / size.width, y: region.y - off / size.height, w: region.width + off / size.width, h: region.height + off / size.height })
+    return { frame: upper.frame, upper: (off) => drawn(upper, off), lower: (off) => drawn(lower, off) }
+  }
+
+  it.each([-25, -8, 3, 8, 25])('%i화소씩 어긋나게 드래그해도 그 판의 자리를 찾아 읽는다', (off) => {
+    const { frame, upper, lower } = twoTables()
+    expect(readEvolution(frame, findArea(frame, upper(off)), [])).toBe(UPPER)
+    expect(readEvolution(frame, findArea(frame, lower(off)), [])).toBe(LOWER)
+  })
+
+  it('드래그한 판의 집계가 가려졌어도 옆 테이블을 대신 읽지 않는다', () => {
+    const { frame, upper } = twoTables({ hideCounts: true })
+    expect(() => findArea(frame, upper(8))).toThrow('대로를 찾지 못했습니다')
+  })
+
+  it('로드 판과 떨어진 곳이나 한 점을 드래그하면 찾지 못했다고 알린다', () => {
+    const { frame } = screenOf(SEQUENCE)
+    expect(() => findArea(frame, { x: 0, y: 0, w: 0.9, h: 0.25 })).toThrow('대로를 찾지 못했습니다')
+    expect(() => findArea(frame, { x: 0.5, y: 0.5, w: 0, h: 0 })).toThrow('대로를 찾지 못했습니다')
   })
 })
 
@@ -143,6 +174,22 @@ describe('스코어보드 백업', () => {
     ['같은 판이 두 번', () => backup(({ shoes: [shoe] }) => shoe.rounds.rounds.push(shoe.rounds.rounds[0]))],
   ])('%s이면 한 슈도 열지 않는다', (_, make) => {
     expect(() => fromBackup(make())).toThrow('스코어보드 백업 형식 또는 버전을 확인하세요.')
+  })
+
+  const withCards = (hands) => fromBackup(backup(({ shoes: [{ rounds }] }) => {
+    rounds.rounds = hands.map(([w, c], index) => ({ ...rounds.rounds[0], id: String(index), w, ...(c && { c }) }))
+  }))[0].rounds
+
+  it('카드도 옮기되, 결과나 추가 카드 규칙과 맞지 않는 판의 카드만 뺀다', () => {
+    const rounds = withCards([['P', [9, 1, 0, 0]], ['B', [0, 6, 0, 0, 5]], ['B', [9, 1, 0, 0]], ['P', [6, 0, 0, 3]], ['T']])
+    expect(rounds.map((round) => round.outcome + round.cards)).toEqual(['P9100', 'B06005', 'B', 'P', 'T'])
+    expect(checkedRounds(rounds)).toEqual(rounds)
+  })
+
+  it('한 슈에 든 것보다 카드가 많으면 어느 판이 틀렸는지 알 수 없어 카드를 모두 뺀다', () => {
+    const rounds = withCards([['P', [9, 1, 0, 0]], ...new Array(9).fill(['T', [4, 4, 4, 4]])])
+    expect(rounds.map((round) => round.cards).join('')).toBe('')
+    expect(checkedRounds(rounds)).toHaveLength(10)
   })
 
   it('숨긴 슈와 빈 슈만 있으면 표시할 판이 없다고 한다', () => {

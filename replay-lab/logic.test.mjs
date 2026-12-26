@@ -203,9 +203,15 @@ describe('additions', () => {
     expect(additions('', 'B'.repeat(104))).toHaveLength(104)
   })
 
-  it('앞부분이 다르거나 줄었거나 한 슈를 넘으면 거절한다', () => {
+  it('앞부분이 다르거나 한 슈를 넘으면 거절한다', () => {
     expect(() => additions(SEQUENCE, `P${SEQUENCE}`)).toThrow('기존 기록과 다릅니다')
-    expect(() => additions(SEQUENCE, SEQUENCE.slice(0, -1))).toThrow('기존 기록과 다릅니다')
+    expect(() => additions(SEQUENCE, `P${SEQUENCE.slice(1, -1)}`)).toThrow('기존 기록과 다릅니다')
     expect(() => additions('', 'B'.repeat(105))).toThrow('한 슈를 초과')
+  })
+
+  it('화면이 기록의 앞부분과 같으면 다르다고 하지 않고 이전 화면이라고 알린다', () => {
+    for (const count of [1, SEQUENCE.length - 1]) {
+      expect(() => additions(SEQUENCE, SEQUENCE.slice(0, count))).toThrow('화면의 판이 기록보다 적습니다')
+    }
   })
 })
