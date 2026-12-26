@@ -28,6 +28,13 @@ function makeVideo(): string {
   return video
 }
 
+/** 붉은 값이 장면 번호인 초당 30장, 8초 영상. 장면을 드물게 읽을 때 어느 장면을 골랐는지 안다. */
+function makeClock(): string {
+  const video = join(folder!, 'clock.mkv')
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:size=16x16:rate=30:duration=8', '-vf', 'format=gbrp,geq=r=N:g=0:b=0', '-c:v', 'ffv1', video])
+  return video
+}
+
 /** 영상의 한계 범위(16~235) 밝기를 RGB로 옮긴 값 */
 const grayOf = (step: number) => Math.round(((STEP * step) / 219) * 255)
 /** 블록 부호화의 경계 번짐을 피해 오른쪽 안쪽에서 읽는다. */
@@ -41,7 +48,7 @@ describe.skipIf(missing)(`${skipNote}ffmpeg 장면 읽기`, () => {
 
     expect(frames).toHaveLength(SECONDS * FPS)
     expect(frames.every(({ image }) => image.width === 64 && image.height === 48 && image.data.length === 64 * 48 * 4)).toBe(true)
-    expect(frames.map(({ at }) => at)).toEqual(frames.map((_, index) => index / FPS))
+    expect(frames.map(({ at }) => at)).toEqual(frames.map((_, index) => (index + 0.5) / FPS))
     // 장면마다 밝기가 한 단계씩 밝아진다. 마지막 장면이 진짜 마지막 장면(N=19)이다.
     for (const [index, { image }] of frames.entries()) {
       expect(Math.abs(rightGray(image, 48) - grayOf(index)), `${index}번째 장면`).toBeLessThanOrEqual(5)
@@ -55,9 +62,25 @@ describe.skipIf(missing)(`${skipNote}ffmpeg 장면 읽기`, () => {
 
     expect(frames).toHaveLength(FPS)
     for (const [index, { image, at }] of frames.entries()) {
-      expect(at, `${index}번째 장면`).toBe(1 + index / FPS)
-      // at 시각의 장면 번호는 N = at × FPS. 키프레임 단위로만 시킹했다면 N이 5 이상 어긋난다.
-      expect(Math.abs(rightGray(image, 48) - grayOf(Math.round(at * FPS))), `${index}번째 장면`).toBeLessThanOrEqual(5)
+      expect(at, `${index}번째 장면`).toBe(1 + (index + 0.5) / FPS)
+      // at 시각에 보이던 장면 번호는 at × FPS를 내린 값이다. 키프레임 단위로만 시킹했다면 N이 5 이상 어긋난다.
+      expect(Math.abs(rightGray(image, 48) - grayOf(Math.floor(at * FPS))), `${index}번째 장면`).toBeLessThanOrEqual(5)
+    }
+  }, 30_000)
+
+  it('영상보다 드물게 읽어도 알린 시각의 장면을 넘기고, 이어지는 구간과 겹치지 않는다', async () => {
+    const video = makeClock()
+    for (const interval of [2, 0.5]) {
+      const shown: Array<{ at: number; real: number }> = []
+      for (const start of [0, 4]) {
+        await eachFrame(video, { crop: { x: 0, y: 0, width: 16, height: 16 }, start, seconds: 4, fps: 1 / interval }, (image, at) => shown.push({ at, real: (image.data[0] ?? -1) / 30 }))
+      }
+      expect(shown.map(({ at }) => at), `${interval}초 간격`).toEqual(Array.from({ length: 8 / interval }, (_, index) => (index + 0.5) * interval))
+      // 장면은 바뀔 때까지 화면에 남으므로, 알린 시각은 그 장면이 나온 뒤 한 장(1/30초) 안이다.
+      for (const { at, real } of shown) {
+        expect(at - real, `${interval}초 간격 ${at}초`).toBeGreaterThanOrEqual(0)
+        expect(at - real, `${interval}초 간격 ${at}초`).toBeLessThan(1 / 30 + 1e-9)
+      }
     }
   }, 30_000)
 

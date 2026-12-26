@@ -9,6 +9,7 @@ export interface PixelArea {
   height: number
 }
 
+/** at은 그 장면이 화면에 보이던 시각(초)이다. */
 export function eachFrame(
   video: string,
   options: { crop: PixelArea; start: number; seconds: number; fps: number },
@@ -22,10 +23,12 @@ export function eachFrame(
     const bytes = crop.width * crop.height * 4
     let rest: Buffer = Buffer.alloc(0)
     let index = 0
+    // fps 여과기는 간격의 처음이 아니라 가운데에 보이던 장면을 고른다.
+    const timeOf = (frame: number) => start + (frame + 0.5) / fps
     child.stdout.on('data', (chunk: Buffer) => {
       rest = rest.length === 0 ? chunk : Buffer.concat([rest, chunk])
       while (rest.length >= bytes) {
-        onFrame({ width: crop.width, height: crop.height, data: new Uint8ClampedArray(rest.subarray(0, bytes)) }, start + index / fps)
+        onFrame({ width: crop.width, height: crop.height, data: new Uint8ClampedArray(rest.subarray(0, bytes)) }, timeOf(index))
         rest = rest.subarray(bytes)
         index += 1
       }

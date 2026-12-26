@@ -43,7 +43,7 @@ export function change(image: FrameImage, variant: Variant, at: number): FrameIm
       return resize(image, 1.6)
     case '화질 저하':
       // 흐리게 만든 뒤 장면마다 다른 잡음을 넣는다.
-      return recolor(resize(resize(image, 0.65), 1 / 0.65), (value, index) => value + (((index * 7919 + Math.round(at * 2) * 104_729) % 25) - 12))
+      return recolor(resize(resize(image, 0.65), 1 / 0.65), (value, index) => value + (((index * 7919 + Math.floor(at * FPS) * 104_729) % 25) - 12))
     case '밝기 85%':
       return recolor(image, (value) => value * 0.85)
     case '알림 겹침': {
