@@ -69,6 +69,14 @@ describe('Field Coverage', () => {
     const [area] = services.calibrations.getSnapshot()
     for (const field of fields) expect(area).toHaveProperty(field)
     expect(area).toMatchObject({ sourceSize: shared.size, region: services.capture.getSnapshot().region })
+
+    act(() => services.capture.stop())
+    // 로드 판을 다시 찾지 못해도 저장한 자리로 바로 결과를 확인한다.
+    shared.located = null
+    await user.click(await press('화면 선택'))
+    await frames('BPP')
+    expect(services.capture.getSnapshot()).toMatchObject({ state: 'syncing', region: area!.region })
+    expect(screen.getByText('화면에서 3판을 읽었어요')).toBeTruthy()
   })
 
   it('device_status', async () => {

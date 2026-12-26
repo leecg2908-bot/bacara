@@ -408,6 +408,16 @@ test('자동 기록 중에도 직접 입력할 수 있고, 화면에 같은 판�
   expect(letters((await storedShoes(page))[0])).toBe('BPPBP')
 })
 
+test('확률 실험은 켜지 않고 만든 앱의 기록판에 나오지 않는다', async ({ page }) => {
+  await openBoard(page)
+  await record(page, 'BPB')
+  await saved(page)
+  // 늦게 불러오는 화면이면 다 받은 뒤에 나타난다.
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByRole('heading', { name: /확률/ })).toHaveCount(0)
+  await expect(page.locator('input[type=file]')).toHaveCount(0)
+})
+
 test.describe('저장 실패를 숨기지 않음', () => {
   type Quota = Window & { quotaFull?: boolean }
   const setQuota = (page: Page, full: boolean) => page.evaluate((value) => void ((window as Quota).quotaFull = value), full)

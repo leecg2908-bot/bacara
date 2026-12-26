@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 import { App } from '../../apps/web/src/App.tsx'
 import { ServicesContext } from '../../apps/web/src/app/ServicesContext.ts'
+import { features } from '../../apps/web/src/features.ts'
+import { dictionaries } from '../../apps/web/src/i18n/dictionary.ts'
 import { createServices, type ServicesOptions } from '../../apps/web/src/state/createServices.ts'
 import { createFakeChannels, createFakeLocks } from '../../apps/web/src/state/testing/fakes.ts'
 import { buildAskRoad, buildRoads, buildShoeStats } from '../../packages/core/src/index.ts'
@@ -206,6 +208,15 @@ describe('공통 컴포넌트', () => {
     for (const name of ['구슬판', '대로', '대안로', '소로', '갑충로']) expect(screen.getByRole('region', { name })).toBeTruthy()
     expect(screen.getAllByRole('button', { name: /^다음이 (뱅커|플레이어)면/ })).toHaveLength(2)
     expect([...document.querySelectorAll('.result-buttons button')].map((button) => button.textContent)).toEqual(['P플레이어', 'T타이', 'B뱅커'])
+  })
+
+  it('확률 실험은 켜지 않고 만든 앱의 기록판에 나오지 않는다', async () => {
+    const made = await show()
+    act(() => void made.recorder.record(B))
+    await screen.findByText('1판')
+    expect(features.prediction).toBe(false)
+    expect(screen.queryByText(dictionaries.ko.prediction.title)).toBeNull()
+    expect(document.querySelector('input[type=file]')).toBeNull()
   })
 
   it('save_error: 저장소를 쓸 수 없으면 표시한다', async () => {
