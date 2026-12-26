@@ -57,7 +57,9 @@ export function ImportBackup({ shoes, reason }: ImportBackupProps) {
     if (request !== latest.current) return
     const result = parseShoeExport(text)
     if (!result.ok) {
-      setFailure(result.error.code === 'unknown-version' ? 'importNewer' : 'importInvalid')
+      const { code } = result.error
+      // 새 앱이 버전을 올리지 않고 키만 더하기도 한다. 이 앱이 아는 키가 빠졌으면 invalid-value라 여기에 오지 않는다.
+      setFailure(code === 'unknown-version' || code === 'unknown-key' ? 'importNewer' : 'importInvalid')
       return
     }
     const current = shoesRef.current

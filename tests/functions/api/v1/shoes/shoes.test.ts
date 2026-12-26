@@ -91,6 +91,27 @@ describe('PUT /api/v1/shoes/:id', () => {
     expect(await stored()).toEqual(before)
   })
 
+  it('판에 적은 카드를 새로 저장할 때, 고칠 때, 충돌을 알릴 때 모두 그대로 돌려준다', async () => {
+    const round = (id: string, cards?: number[]) => ({
+      id, winner: 'player' as const, playerPair: false, bankerPair: false, source: 'confirmed' as const, recordedAt: 5, ...(cards && { cards }),
+    })
+    // 카드를 적지 않은 판에 카드가 생겨도 안 된다.
+    const first = encodeRounds([round('r1', [9, 0, 0, 7]), round('r2'), round('r3', [1, 2, 3, 0, 5, 6])])
+    expect(first.rounds.map(({ c }) => c)).toEqual([[9, 0, 0, 7], undefined, [1, 2, 3, 0, 5, 6]])
+    expect((await put(shoe({ rounds: first }))).status).toBe(200)
+    expect((await get()).shoes).toEqual([shoe({ rounds: first, revision: 1, updatedAt: NOW })])
+
+    const second = encodeRounds([round('r1', [8, 0, 0, 7]), round('r2', [4, 1, 5, 2]), round('r3')])
+    expect((await put(shoe({ rounds: second, revision: 1 }))).status).toBe(200)
+    expect((await get()).shoes).toEqual([shoe({ rounds: second, revision: 2, updatedAt: NOW })])
+
+    for (const response of [await put(shoe({ rounds: first, revision: 1 })), await remove(1)]) {
+      expect(response.status).toBe(409)
+      const body = (await response.json()) as { error: { shoe?: SyncShoe } }
+      expect(body.error.shoe?.rounds).toEqual(second)
+    }
+  })
+
   it('저장된 행이 깨져 있으면 충돌 응답에 슈를 넣지 않되 500이 되지는 않는다', async () => {
     await put(shoe())
     await db.prepare(`UPDATE shoes SET rounds_json = '{"v":1}' WHERE id = ?`).bind(ID).run()

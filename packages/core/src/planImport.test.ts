@@ -31,6 +31,22 @@ describe('백업의 슈마다 할 일', () => {
     expect(actions([shoe(1, [round('a', { bankerPair: true }), b])], [shoe(1, [a, b])])).toEqual(['copy'])
   })
 
+  test('적힌 카드만 달라도 다른 판으로 보고 사본으로 넣는다', () => {
+    const [first, last] = [round('a', { cards: [9, 0, 0, 7] }), round('b', { cards: [4, 1, 5, 2] })]
+    expect(actions([shoe(1, [first, last])], [shoe(1, [first, last])])).toEqual(['same'])
+    expect(actions([shoe(9, [first, last])], [shoe(1, [first, last])])).toEqual(['same'])
+    // 첫 판의 카드가 다를 때와 뒤 판의 카드가 다를 때는 견주는 길이 다르다.
+    for (const stored of [
+      [a, last],
+      [round('a', { cards: [8, 0, 0, 7] }), last],
+      [first, b],
+      [first, round('b', { cards: [1, 4, 5, 2] })],
+    ]) {
+      expect(actions([shoe(1, stored)], [shoe(1, [first, last])])).toEqual(['copy'])
+      expect(actions([shoe(1, [first, last])], [shoe(1, stored)])).toEqual(['copy'])
+    }
+  })
+
   test('동기화가 새 ID의 사본으로 옮긴 슈도 알아본다', () => {
     expect(actions([shoe(9, [a, b], { conflictOf: id(1) })], [shoe(1, [a, b])])).toEqual(['same'])
     // 원래 슈는 다르게 고쳤고, 백업과 같은 사본이 따로 있다.
