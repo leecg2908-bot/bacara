@@ -1,6 +1,6 @@
 // 웹 빌드 결과를 안드로이드 앱에 넣는다. 사용법: npm run android:assets (웹부터 새로 만든다)
 // Capacitor CLI(cap copy)는 사용 정보를 밖으로 보내므로 쓰지 않고, 앱이 읽는 파일을 직접 만든다.
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 /** 앱은 파일을 모두 가지고 있어 서비스 워커를 쓰지 않는다. 헤더 파일은 Cloudflare Pages만 읽는다. */
@@ -35,6 +35,14 @@ export function pageForApp(html, headers) {
 export function copyAssets(root) {
   const dist = join(root, 'apps/web/dist')
   if (!existsSync(join(dist, 'index.html'))) throw new Error('웹 빌드 결과가 없다. 먼저 npm run build를 실행한다.')
+  const bundles = join(dist, 'assets')
+  if (existsSync(bundles)) {
+    for (const file of readdirSync(bundles)) {
+      if (file.endsWith('.js') && readFileSync(join(bundles, file), 'utf8').includes('/api/v1/decision')) {
+        throw new Error('확률 실험이 켜진 웹 빌드는 안드로이드 앱에 넣을 수 없다. VITE_ENABLE_PREDICTION을 끄고 다시 빌드한다.')
+      }
+    }
+  }
   const page = pageForApp(readFileSync(join(dist, 'index.html'), 'utf8'), readFileSync(join(dist, '_headers'), 'utf8'))
 
   const assets = join(root, 'apps/android/app/src/main/assets')
@@ -49,6 +57,9 @@ export function copyAssets(root) {
 
 if (import.meta.main) {
   try {
+    if (process.env.VITE_ENABLE_CAPTURE === 'true' || process.env.VITE_ENABLE_PREDICTION === 'true') {
+      throw new Error('VITE_ENABLE_CAPTURE나 VITE_ENABLE_PREDICTION이 켜진 셸에서는 안드로이드 에셋을 만들지 않는다.')
+    }
     copyAssets(join(import.meta.dirname, '..'))
     console.log('apps/web/dist를 apps/android에 넣었다.')
   } catch (error) {

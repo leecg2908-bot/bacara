@@ -41,6 +41,7 @@ describe('DB 스키마 (로컬 D1)', () => {
       'idx_sessions_expiry',
       'idx_sessions_user',
       'idx_shoes_deleted',
+      'idx_shoes_deleted_at',
       'idx_shoes_sync',
       'login_codes',
       'rate_limits',
@@ -56,6 +57,7 @@ describe('DB 스키마 (로컬 D1)', () => {
     const plans = await Promise.all(
       [
         'DELETE FROM shoes WHERE user_id = ? AND deleted_at <= ?',
+        'DELETE FROM shoes WHERE deleted_at <= ?',
         'SELECT id FROM shoes WHERE user_id = ? AND (updated_at, id) > (?, ?) ORDER BY updated_at, id LIMIT ?',
         'DELETE FROM login_codes WHERE email_hash = ? OR expires_at <= ?',
         'DELETE FROM sessions WHERE expires_at <= ?',

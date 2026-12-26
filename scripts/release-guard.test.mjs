@@ -25,6 +25,7 @@ const ready = (change = {}) => ({
   config: config(),
   accountId: 'a'.repeat(32),
   emailSecret: 'EMAIL_API_KEY',
+  emailFrom: 'EMAIL_FROM',
   age: { minimum: 21, status: 'confirmed' },
   legal: { ko: { terms: text, privacy: text }, en: { terms: text, privacy: text }, 'zh-Hans': { terms: text, privacy: text } },
   features: { capture: true },
@@ -210,7 +211,8 @@ function fakeWrangler(change = {}) {
   const answers = {
     'd1 list': JSON.stringify([{ name: 'baccarat-scoreboard-preview', uuid: ids.preview }, { name: 'baccarat-scoreboard-production', uuid: ids.production }]),
     'pages project': JSON.stringify([{ 'Project Name': 'baccarat-scoreboard', 'Project Domains': 'baccarat-scoreboard.pages.dev' }]),
-    'pages secret': 'The "preview" environment of your Pages project\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted',
+    'pages secret':
+      'The "preview" environment of your Pages project\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted\n  - EMAIL_FROM: Value Encrypted',
     'd1 migrations': '✅ No migrations to apply!',
     'pages deploy': '',
     ...change,
@@ -233,13 +235,22 @@ describe('사전 점검: Cloudflare에 물어보는 것', () => {
   it.each([
     ['D1', { 'd1 list': JSON.stringify([{ name: 'baccarat-scoreboard-preview', uuid: ids.production }]) }],
     ['프로젝트', { 'pages project': '[]' }],
-    ['AUTH_SECRET', { 'pages secret': 'The "preview" environment\n  - AUTH_SECRET_OLD: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted' }],
-    ['EMAIL_API_KEY', { 'pages secret': 'The "preview" environment\n  - AUTH_SECRET: Value Encrypted' }],
-    ['DEV_MAILBOX_URL', { 'pages secret': 'The "preview" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted\n  - DEV_MAILBOX_URL: Value Encrypted' }],
-    ...['GCP_PROJECT_ID', 'GCP_CLIENT_EMAIL', 'GCP_PRIVATE_KEY'].map((name) => [name, { 'pages secret': `The "preview" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted\n  - ${name}: Value Encrypted` }]),
-    ['환경', { 'pages secret': 'The "production" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted' }],
+    ['AUTH_SECRET', { 'pages secret': 'The "preview" environment\n  - AUTH_SECRET_OLD: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted\n  - EMAIL_FROM: Value Encrypted' }],
+    ['EMAIL_API_KEY', { 'pages secret': 'The "preview" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_FROM: Value Encrypted' }],
+    ['EMAIL_FROM', { 'pages secret': 'The "preview" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted' }],
+    ['DEV_MAILBOX_URL', { 'pages secret': 'The "preview" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted\n  - EMAIL_FROM: Value Encrypted\n  - DEV_MAILBOX_URL: Value Encrypted' }],
+    ...['GCP_PROJECT_ID', 'GCP_CLIENT_EMAIL', 'GCP_PRIVATE_KEY'].map((name) => [name, { 'pages secret': `The "preview" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted\n  - EMAIL_FROM: Value Encrypted\n  - ${name}: Value Encrypted` }]),
+    ['환경', { 'pages secret': 'The "production" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted\n  - EMAIL_FROM: Value Encrypted' }],
   ])('%s 문제를 알린다', (word, change) => {
     expect(remoteProblems('preview', preview(), fakeWrangler(change).run)).toEqual([expect.stringContaining(word)])
+  })
+
+  it('EMAIL_FROM이 비밀값 대신 wrangler.jsonc의 vars에 있어도 인정한다', () => {
+    const withVar = preview({ config: config({ vars: { EMAIL_FROM: 'noreply@example.com' } }) })
+    const withoutSecret = fakeWrangler({
+      'pages secret': 'The "preview" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted',
+    })
+    expect(remoteProblems('preview', withVar, withoutSecret.run)).toEqual([])
   })
 })
 
@@ -300,7 +311,9 @@ describe('배포 순서', () => {
   })
 
   it('운영은 사람이 확인하지 않으면 아무것도 바꾸지 않는다', async () => {
-    const secrets = { 'pages secret': 'The "production" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted' }
+    const secrets = {
+      'pages secret': 'The "production" environment\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted\n  - EMAIL_FROM: Value Encrypted',
+    }
     const refused = tools({ state: ready(), wrangler: secrets })
     await expect(deploy('production', refused.options)).rejects.toThrow('확인')
     expect(refused.steps.at(-1)).toBe('사람 확인')
@@ -351,6 +364,7 @@ describe('동작 확인', () => {
       'GET /api/v1/me': { status: 401, body: '{}' },
       'GET /api/v1/shoes': { status: 401, body: '{}' },
       'POST /api/v1/auth/code': { status: 403, body: '{}' },
+      'POST /api/v1/auth/code?smoke=1': { status: 400, body: '{}' },
     }
     const server = createServer(async (request, response) => {
       const key = `${request.method} ${request.url}`
@@ -380,6 +394,7 @@ describe('동작 확인', () => {
     ['/api/v1/health', 'API 대신 온 화면', { 'GET /api/v1/health': page() }],
     ['/api/v1/me', '로그인하지 않아도 열림', { 'GET /api/v1/me': { status: 200, body: '{}' } }],
     ['/api/v1/auth/code', '다른 사이트의 요청을 받음', { 'POST /api/v1/auth/code': { status: 200, body: '{}' } }],
+    ['/api/v1/auth/code?smoke=1', '메일 발송기 미설정(503)', { 'POST /api/v1/auth/code?smoke=1': { status: 503, body: '{}' } }],
   ])('%s 문제를 알린다 (%s)', (path, _, change) => against((key) => change[key], (problems) => expect(problems).toEqual([expect.stringContaining(`${path}:`)])))
 
   it('DB를 연결하지 않은 배포를 알린다', async () => {

@@ -10,8 +10,9 @@ import { gateProblems } from './check-p0-gate.mjs'
 
 export const root = resolve(import.meta.dirname, '..')
 export const PRODUCTION_BRANCH = 'main'
-/** Resend 메일 발송기(functions/api/v1/_lib/email.ts)가 쓰는 비밀값 이름. */
+/** Resend 메일 발송기(functions/api/v1/_lib/email.ts)가 쓰는 비밀값과 발신 주소 이름. */
 const EMAIL_SECRET = 'RESEND_API_KEY'
+const EMAIL_FROM = 'EMAIL_FROM'
 const DEV_ONLY = 'DEV_MAILBOX_URL'
 /** 확률 실험의 영상 분석(functions/api/v1/decision.ts)이 쓰는 값. 처리방침은 화면을 서버로 보내지 않는다고 적고 있어 어디에도 배포하지 않는다. */
 const EXPERIMENT_SECRETS = ['GCP_PROJECT_ID', 'GCP_CLIENT_EMAIL', 'GCP_PRIVATE_KEY']
@@ -45,6 +46,7 @@ export async function readState() {
     config,
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
     emailSecret: EMAIL_SECRET,
+    emailFrom: EMAIL_FROM,
     age: (await load('dialogs/ageRequirement.ts')).AGE_REQUIREMENT,
     legal: (await load('screens/about/legal/index.ts')).LEGAL,
     features: (await load('features.ts')).features,
@@ -121,6 +123,10 @@ export function remoteProblems(target, state, run = wrangler) {
   if (!output.includes(`"${target}" environment`)) return [...problems, `${target} 환경의 비밀값 목록을 확인하지 못했습니다.`]
   const secrets = new Set([...output.matchAll(/^\s*- (\w+):/gm)].map((match) => match[1]))
   for (const secret of requiredSecrets(state)) need(secrets.has(secret), `${target} 환경에 비밀값 ${secret}이 없습니다.`)
+  if (state.emailSecret && state.emailFrom) {
+    const vars = { ...state.config.vars, ...state.config.env?.[target]?.vars }
+    need(secrets.has(state.emailFrom) || Boolean(vars[state.emailFrom]), `${target} 환경에 메일 발신 주소(${state.emailFrom})가 없습니다.`)
+  }
   need(!secrets.has(DEV_ONLY), `${target} 환경에 개발용 ${DEV_ONLY}이 있습니다.`)
   for (const secret of EXPERIMENT_SECRETS) need(!secrets.has(secret), `${target} 환경에 확률 실험용 ${secret} 값이 있습니다. 화면에서 실험을 꺼도 API가 영상을 Google에 보낼 수 있으니 지우세요.`)
   return problems

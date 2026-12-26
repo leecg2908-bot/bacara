@@ -75,7 +75,7 @@ describe('정기 삭제', () => {
     expect(statements).toHaveLength(4)
     for (const sql of statements) {
       const plan = await rows<{ detail: string }>(database.db, `EXPLAIN QUERY PLAN ${sql}`, NOW)
-      expect(plan[0]!.detail, sql).toMatch(/INDEX idx_/)
+      expect(plan[0]!.detail, sql).toMatch(/^SEARCH .* USING (?:COVERING )?INDEX idx_/)
     }
   })
 })

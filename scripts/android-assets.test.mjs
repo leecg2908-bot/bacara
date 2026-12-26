@@ -81,6 +81,12 @@ describe('웹 빌드 결과를 앱에 넣기', () => {
     expect(() => copyAssets(root)).toThrow('npm run build')
     expect(readFileSync(old, 'utf8')).toBe('앞서 넣은 화면')
   })
+
+  it('확률 실험 코드가 섞인 웹 빌드는 거절한다', () => {
+    const { root, write } = makeRepo()
+    write('apps/web/dist/assets/index-1.js', 'fetch("/api/v1/decision")')
+    expect(() => copyAssets(root)).toThrow('VITE_ENABLE_PREDICTION')
+  })
 })
 
 describe('오래된 WebView 안내 화면', () => {

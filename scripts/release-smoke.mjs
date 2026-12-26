@@ -65,6 +65,17 @@ const checks = [
     '다른 사이트의 요청은 403',
     ({ status }) => status === 403,
   ],
+  // 같은 출처의 빈 본문은 메일을 보내거나 제한 횟수를 쓰기 전에 발송기 설정(RESEND_API_KEY, EMAIL_FROM)을 거친 뒤 400으로 끝난다. 설정이 빠졌으면 503이 나온다.
+  [
+    '/api/v1/auth/code?smoke=1',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    },
+    '메일 발송기가 준비되어 있고 빈 본문은 400',
+    ({ status }) => status === 400,
+  ],
 ]
 
 /**

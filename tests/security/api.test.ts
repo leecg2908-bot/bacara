@@ -213,14 +213,19 @@ describe('오류 보고와 로그', () => {
     expect(logged).toEqual([['api error', method, 'Error']])
   })
 
-  it('제품 코드는 서버의 오류 한 줄 말고는 콘솔에 쓰지 않는다', () => {
+  it('제품 코드는 서버의 오류 한 줄과 정기 삭제 완료 한 줄 말고는 콘솔에 쓰지 않는다', () => {
     const calls: string[] = []
-    for (const file of [...files('functions'), ...files('packages'), ...files('apps/web/src').filter((path) => !/\/(dev|demo|testing)\//.test(path))]) {
+    for (const file of [
+      ...files('functions'),
+      ...files('workers'),
+      ...files('packages'),
+      ...files('apps/web/src').filter((path) => !/\/(dev|demo|testing)\//.test(path)),
+    ]) {
       visit(source(file), (node) => {
         if (ts.isPropertyAccessExpression(node) && node.expression.getText() === 'console') calls.push(`${file} ${node.getText()}`)
       })
     }
-    expect(calls).toEqual(['functions/api/v1/_lib/http.ts console.error'])
+    expect(calls).toEqual(['functions/api/v1/_lib/http.ts console.error', 'workers/maintenance/index.ts console.log'])
   })
 
   it('앱은 자기 서버로만 요청한다: 외부 오류 수집기가 없고 CSP도 막는다', () => {
@@ -234,7 +239,14 @@ describe('오류 보고와 로그', () => {
     expect(calls).toEqual([])
     const policy = /Content-Security-Policy: (.*)/.exec(readFileSync(join(root, 'apps/web/public/_headers'), 'utf8'))![1]!
     const directives = Object.fromEntries(policy.split('; ').map((part) => [part.split(' ')[0], part.split(' ').slice(1).join(' ')]))
-    expect(directives).toMatchObject({ 'default-src': "'none'", 'script-src': "'self'", 'connect-src': "'self'", 'frame-ancestors': "'none'", 'base-uri': "'none'" })
+    expect(directives).toMatchObject({
+      'default-src': "'none'",
+      'script-src': "'self'",
+      'media-src': 'blob:',
+      'connect-src': "'self'",
+      'frame-ancestors': "'none'",
+      'base-uri': "'none'",
+    })
     expect(policy).not.toMatch(/unsafe|\*|https?:/)
   })
 })
@@ -250,8 +262,10 @@ describe('비밀값', () => {
   })
 
   it('배포 설정과 브라우저 코드에 비밀값 이름이 없다', () => {
-    const names = /AUTH_SECRET|DEV_MAILBOX_URL|RESEND_API_KEY|GCP_PRIVATE_KEY|GCP_CLIENT_EMAIL|API_TOKEN|VITE_\w*(SECRET|TOKEN|KEY)/
-    for (const file of ['wrangler.jsonc', ...files('apps/web/src')]) expect(readFileSync(join(root, file), 'utf8'), file).not.toMatch(names)
+    const names = /AUTH_SECRET|DEV_MAILBOX_URL|RESEND_API_KEY|GCP_PROJECT_ID|GCP_PRIVATE_KEY|GCP_CLIENT_EMAIL|API_TOKEN|VITE_\w*(SECRET|TOKEN|KEY)/
+    for (const file of ['wrangler.jsonc', 'workers/maintenance/wrangler.jsonc', ...files('apps/web/src')]) {
+      expect(readFileSync(join(root, file), 'utf8'), file).not.toMatch(names)
+    }
   })
 
   it.each([undefined, '', 'short'])('AUTH_SECRET이 %j이면 로그인과 저장을 거절한다', async (secret) => {

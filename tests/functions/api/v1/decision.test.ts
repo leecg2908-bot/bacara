@@ -107,12 +107,18 @@ describe('/api/v1/decision', () => {
     expect(Object.keys(sent.questions)).toHaveLength(12)
   })
 
-  it('액세스 토큰을 재사용한다', async () => {
+  it('액세스 토큰을 재사용하고 동시 요청에서도 한 번만 발급하며 키가 바뀌면 다시 발급한다', async () => {
     const fetchMock = stubUpstream()
     const { cookie } = await signIn(db, 'a@example.com')
-    await post(cookie, okBody)
-    await post(cookie, okBody)
+    const [first, second, third] = await Promise.all([post(cookie, okBody), post(cookie, okBody), post(cookie, okBody)])
+    expect([first.status, second.status, third.status]).toEqual([200, 200, 200])
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === TOKEN_URL)).toHaveLength(1)
+
+    // 따옴표로 감싼 새 비밀키로 바꾸면 이전 캐시를 쓰지 않고 다시 발급한다.
+    const secondKey = await makePem()
+    env = { ...env, GCP_PRIVATE_KEY: `"${secondKey.replaceAll('\n', '\\n')}"` }
+    expect((await post(cookie, okBody)).status).toBe(200)
+    expect(fetchMock.mock.calls.filter(([url]) => String(url) === TOKEN_URL)).toHaveLength(2)
   })
 
   it('신뢰도가 애매하면 ask, 낮으면 reject', async () => {

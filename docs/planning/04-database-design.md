@@ -114,7 +114,7 @@ CREATE TABLE entitlements (
 
 CREATE TABLE rate_limits (
   subject_hash TEXT NOT NULL CHECK (length(subject_hash) = 64),
-  bucket TEXT NOT NULL CHECK (bucket IN ('code-request', 'code-verify', 'sync-write')),
+  bucket TEXT NOT NULL CHECK (bucket IN ('code-request', 'code-verify', 'sync-write', 'sync-read', 'sync-ip', 'predict')),
   window_started_at INTEGER NOT NULL,
   request_count INTEGER NOT NULL CHECK (request_count >= 1),
   PRIMARY KEY (subject_hash, bucket)
@@ -123,10 +123,11 @@ CREATE TABLE rate_limits (
 
 시각은 모두 UTC 기준 밀리초 정수다.
 
-배포한 마이그레이션은 고치지 않고 새 파일을 더한다. `0002_limits_and_cleanup.sql`이 더한 것은 두 가지다.
+배포한 마이그레이션은 고치지 않고 새 파일을 더한다. `0002`~`0006` 마이그레이션이 더한 것은 다음과 같다.
 
 - `users.shoe_count`: 계정마다 저장한 슈의 수. 트리거가 맞춰 두므로 한도(10,000개)를 확인할 때 슈를 세지 않는다. 삭제 표시만 한 슈도 센다.
-- 만료된 행을 지울 때 쓰는 색인. 없으면 요청마다 표 전체를 읽어 D1의 하루 읽기 한도를 빨리 쓴다.
+- 만료된 행을 지울 때 쓰는 색인(`idx_shoes_deleted`, `idx_shoes_deleted_at`, `idx_login_codes_expiry`, `idx_sessions_expiry`, `idx_rate_limits_window`). 없으면 요청이나 정기 삭제마다 표 전체를 읽어 D1의 하루 읽기 한도를 빨리 쓴다.
+- `rate_limits.bucket`: 동기화 읽기(`sync-read`), IP 전체 제한(`sync-ip`), 영상 분석 실험(`predict`) 버킷을 단계별로 추가했다.
 
 ## 4. 판을 한 칸에 저장하는 이유
 
@@ -149,6 +150,7 @@ CREATE TABLE rate_limits (
 |---|---|---|
 | `w` | 결과 | `B`, `P`, `T` |
 | `pp`, `bp` | 플레이어 페어, 뱅커 페어 | `0`, `1` |
+| `c` | 인식한 카드 값 (선택) | 딜 순서의 `0`~`9` 정수 4~6개 배열 |
 | `s` | 입력 방식 | `m` 수동, `a` 자동, `c` 확인됨 |
 | `t` | 기록 시각 | 밀리초 |
 
