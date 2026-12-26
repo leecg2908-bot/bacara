@@ -24,14 +24,12 @@ const attempt = (action) => {
 }
 
 /** 한 구간을 복기실처럼 읽는다. 위치는 한 번만 찾고, 기록 없이 읽은 값과 지금까지의 기록에 이어 읽은 값을 함께 남긴다. */
-async function readPart({ video, start, seconds }) {
+export async function readPart({ video, start, seconds }) {
   const { width, height } = fixture.video
   const readings = []
   let area = null
   let history = ''
-  await eachFrame(video, { crop: { x: 0, y: 0, width, height }, start, seconds, fps: 1 / INTERVAL }, (frame, label) => {
-    // ffmpeg의 fps 여과기는 간격의 가운데 직전 장면을 고른다.
-    const at = label + INTERVAL / 2
+  await eachFrame(video, { crop: { x: 0, y: 0, width, height }, start, seconds, fps: 1 / INTERVAL }, (frame, at) => {
     const alone = attempt(() => readEvolution(frame, (area ??= findArea(frame)), []))
     const next = area ? attempt(() => additions(history, readEvolution(frame, area, [...history].map((outcome) => newRound(outcome))))) : alone
     readings.push({ at, alone, next })

@@ -14,10 +14,13 @@ let source=null, stream=null, url="", fileName="", area=null, start=null, previo
 let unsaved=false;
 /** 끌기 전의 영역. 끌지 않고 누르기만 했으면 되돌린다. */
 let areaBefore=null;
+const WAITING="같은 판독 결과가 한 번 더 나오는지 확인 중입니다.";
+const FOUND="찾은 로드 판 위치와 판독 결과를 대조하세요. 필요하면 다시 드래그하세요.";
 /** 같은 글을 다시 넣으면 화면 낭독기가 되풀이해 읽는다. quiet이면 글만 바꾸고 읽지 않게 한다. */
 function say(id,text,quiet=false){
   const e=$(id);
-  if(e.textContent===text)return;
+  // 읽지 않게 적어 둔 글은 같은 글이라도 한 번은 읽게 한다.
+  if(e.textContent===text && (quiet || e.ariaLive!=="off"))return;
   e.ariaLive=quiet?"off":"polite";e.textContent=text;
 }
 /** disabled로 막으면 방금 누른 버튼이 초점을 잃는다. */
@@ -290,7 +293,7 @@ $("play").onclick=()=>video.paused?video.play():video.pause();
 video.onplay=()=>$("play").textContent="일시 정지";
 video.onpause=()=>{
   $("play").textContent="재생";
-  if(previous && !$("preview").textContent)say("readInfo","재생이 중지되어 한 번만 읽었습니다. 이 화면을 읽으려면 현재 판독을 누르세요.");
+  if($("readInfo").textContent===WAITING)say("readInfo","재생이 중지되어 한 번만 읽었습니다. 이 화면을 읽으려면 현재 판독을 누르세요.");
 };
 video.ondurationchange=()=>{if(Number.isFinite(video.duration))$("seek").max=video.duration};
 video.ontimeupdate=()=>{$("seek").value=video.currentTime;$("time").textContent=clock(video.currentTime)+" / "+(Number.isFinite(video.duration)?clock(video.duration):"…")};
@@ -380,7 +383,7 @@ function detect(auto=false){
   if(!source)return;
   guard(()=>{
     area=(near && snap(near))??findArea(frame());draw();$("read").disabled=false;
-    notify("찾은 로드 판 위치와 판독 결과를 대조하세요. 필요하면 다시 드래그하세요.");scan(auto);
+    notify(FOUND);scan(auto);
   });
   if(!area && !auto)$("place").open=true;
 }
@@ -406,11 +409,12 @@ let told="";
 /** 스스로 읽을 때는 새 결과가 나왔을 때만 화면 낭독기에 알린다. */
 function scan(auto){
   if(!source||!area||start)return;
+  let seen="";
   try{
     if(source===video && (video.seeking||video.readyState<2)) throw Error("영상이 준비된 뒤 다시 읽으세요.");
-    const seen=isEvo()?readEvolution(frame(),area,rounds):beadGrid();
+    seen=isEvo()?readEvolution(frame(),area,rounds):beadGrid();
     if(auto && previous!==seen){
-      clearCandidate("같은 판독 결과가 한 번 더 나오는지 확인 중입니다.",true,true);previous=seen;return;
+      clearCandidate(WAITING,true,true);previous=seen;return;
     }
     previous=seen;
     const extra=additions(sequence(),seen);
@@ -423,7 +427,13 @@ function scan(auto){
     enable("accept",extra && !example);
     const info=example?"새 슈를 눌러 예시를 닫으세요.":extra?"총 "+seen.length+"판 · 추가 후보 "+extra.length+"판 "+extra:"기록과 일치합니다. 추가할 판이 없습니다.";
     say("readInfo",info,auto && info===told);told=info;
-  }catch(e){clearCandidate(e.message,true,auto)}
+    // 자동 찾기가 실패한 뒤 직접 가리켜 읽었으면 찾지 못했다는 안내를 거둔다.
+    if(!auto && isEvo() && $("status").classList.contains("warn"))notify(FOUND);
+  }catch(e){
+    clearCandidate(e.message,true,auto);
+    // 읽었지만 기록에 잇지 못한 화면이다. 잊으면 자동 판독이 까닭과 확인 중이라는 글을 번갈아 보여 준다.
+    previous=seen;
+  }
 }
 $("full").onclick=()=>{
   clearCandidate();area={x:0,y:0,w:1,h:1};$("read").disabled=false;draw();scan(false);

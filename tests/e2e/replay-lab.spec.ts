@@ -191,6 +191,26 @@ test('재생하던 영상을 다른 영상으로 바꾸면 버튼도 멈춘 상�
   await expect(button(page, '재생')).toBeVisible()
 })
 
+test('앞선 시점이나 다른 영상의 결과를 기록에 섞지 않는다', async ({ page }) => {
+  await pick(page, 'lab.webm')
+  await found(page, 41, SEQUENCE.slice(0, 41))
+  const seek = page.getByLabel('영상 시점')
+  await seek.fill('3')
+  await expect.poll(async () => (await film(page)).time).toBe(3)
+  await button(page, '플레이어 P').click()
+  await expect(page.locator('#roundInfo')).toHaveText('1판 · 플레이어 · 관측 0:03')
+
+  await seek.fill('1')
+  await expect.poll(async () => (await film(page)).time).toBe(1)
+  await button(page, '플레이어 P').click()
+  await expect(status(page)).toHaveText('마지막 기록보다 앞선 시점입니다. 영상을 앞으로 이동하세요.')
+  await pick(page, 'no-length.webm')
+  await expect(status(page)).toContainText('찾은 로드 판 위치')
+  await button(page, '플레이어 P').click()
+  await expect(status(page)).toHaveText('다른 영상의 기록입니다. 새 슈를 시작하세요.')
+  await count(page, 1)
+})
+
 test('길이가 적히지 않은 영상도 끝까지 옮길 수 있다', async ({ page }) => {
   await pick(page, 'no-length.webm')
   await found(page, 41, SEQUENCE.slice(0, 41))
@@ -371,6 +391,38 @@ const heard = (page: Page, seconds: number) =>
     observer.disconnect()
     return said
   }, seconds)
+
+test('화면보다 먼저 입력한 판이 있으면 자동 판독이 그 까닭을 바꾸지 않고 보여 준다', async ({ page }) => {
+  await record(page, `${SEQUENCE}P`)
+  await pick(page, 'lab.webm')
+  const early = '화면의 판이 기록보다 적습니다. 영상을 되감았거나 먼저 입력한 판이 있는지, 새 슈가 시작됐는지 확인하세요.'
+  await page.getByLabel('재생 중 자동 판독').check()
+  await button(page, '재생').click()
+  await expect(info(page)).toHaveText(early)
+  const texts = await info(page).evaluate(async (one) => {
+    const changes: Array<string | null> = []
+    new MutationObserver(() => changes.push(one.textContent)).observe(one, { childList: true, characterData: true, subtree: true })
+    await new Promise((resolve) => document.querySelector('video')?.addEventListener('pause', resolve))
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    return changes
+  })
+  expect(texts).toEqual([])
+  await expect(info(page)).toHaveText(early)
+})
+
+test('자동 찾기가 실패해도 직접 가리켜 읽으면 찾지 못했다는 안내가 남지 않는다', async ({ page }) => {
+  await shareBoard(page, 'all')
+  await expect(status(page)).toContainText('대로를 찾지 못했습니다.')
+  await page.evaluate(() => Object.assign(window, { cover: 'none' }))
+  const screen = page.locator('#roi')
+  const { width, height } = (await screen.boundingBox())!
+  const scale = Math.min(width / 640, height / 360)
+  const spot = (x: number, y: number) => ({ x: (width - 640 * scale) / 2 + x * scale, y: (height - 360 * scale) / 2 + y * scale })
+  await screen.dragTo(screen, { sourcePosition: spot(28, 137), targetPosition: spot(620, 312) })
+  await found(page, 41, SEQUENCE.slice(0, 41))
+  await expect(status(page)).toHaveText('찾은 로드 판 위치와 판독 결과를 대조하세요. 필요하면 다시 드래그하세요.')
+  await expect(status(page)).not.toHaveClass(/warn/)
+})
 
 test.describe('접근성', () => {
   test('axe 위반이 없다', async ({ page }) => {
@@ -571,12 +623,12 @@ test.describe('접근성', () => {
     await page.evaluate(() => Object.assign(window, { cover: 'blink' }))
     expect(await heard(page, 4)).toEqual([])
 
-    // 직접 누른 결과는 같은 문제라도 알린다.
-    await page.getByLabel('재생 중 자동 판독').uncheck()
+    // 알리지 않고 적어 둔 문제라도 직접 누르면 알린다.
     await page.evaluate(() => Object.assign(window, { cover: 'all' }))
+    await expect(info(page)).toContainText('집계나 칸이 불명확합니다.')
     const said = heard(page, 1)
     await button(page, '현재 판독').click()
-    expect((await said).join()).toMatch(/집계|검게/)
+    expect((await said).join()).toContain('집계나 칸이 불명확합니다.')
   })
 
   const ZOOMS = [
