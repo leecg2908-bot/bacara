@@ -3,7 +3,7 @@ import { defineMessages } from '../define.ts'
 export const prediction = defineMessages({
   ko: {
     title: '다음 판 확률 계산 (실험)',
-    notice: '계산된 값일 뿐입니다. 바카라의 각 판은 독립 시행이므로 승부를 예측하지 못하며, 베팅을 권하지 않습니다.',
+    notice: '계산된 값일 뿐입니다. 이미 나온 카드에 따라 확률은 달라지지만, 어느 쪽이 이길지는 예측하지 못하며 베팅을 권하지 않습니다.',
     range: '값은 대개 기본 확률에서 ±1%p 안에 머물지만, 남은 카드가 1덱(52장)보다 적은 슈 막바지에는 더 크게 움직일 수 있어요',
     basis: {
       exact: '카드 {cards}장({rounds}판)을 뺀 남은 {remaining}장으로 정확히 계산했어요',
@@ -58,7 +58,7 @@ export const prediction = defineMessages({
   },
   en: {
     title: 'Next-round probability calculation (experimental)',
-    notice: 'These are calculated values only. Each baccarat round is independent, so this cannot predict outcomes. This is not betting advice.',
+    notice: 'These are calculated values only. The cards already dealt change the probabilities, but this cannot predict who will win. This is not betting advice.',
     range: 'The values usually stay within ±1 percentage point of the base probabilities, but near the end of a shoe, with less than one deck (52 cards) left, they can move further',
     basis: {
       exact: 'Calculated exactly from the {remaining} cards left after removing {cards} recorded cards (rounds with cards: {rounds})',
@@ -113,7 +113,7 @@ export const prediction = defineMessages({
   },
   'zh-Hans': {
     title: '下一局概率计算（实验）',
-    notice: '这仅是计算值。百家乐每局相互独立，因此无法预测结果。不构成投注建议。',
+    notice: '这仅是计算值。已发出的牌会使概率发生变化，但无法预测哪一方获胜。不构成投注建议。',
     range: '数值通常在基础概率上下 1 个百分点以内，但到牌靴末段、剩余牌不足一副（52 张）时，波动可能更大',
     basis: {
       exact: '已扣除{cards}张牌（{rounds}局），按剩余{remaining}张精确计算',
