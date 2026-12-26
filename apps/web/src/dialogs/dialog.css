@@ -70,6 +70,54 @@
   gap: var(--space-2);
 }
 
+/* 카드가 있는 판과 없는 판은 높이가 달라, 가운데에 두면 다음 판을 이어 누르는 자리에 결과 고르기가 온다. 윗변을 고정한다. */
+.dialog:has(.round-move-steady) {
+  --top: max(var(--space-3), 50dvh - 22rem);
+
+  max-height: calc(100dvh - var(--top) - var(--space-3));
+  margin-top: var(--top);
+}
+
+.round-cards {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.round-cards h3 {
+  color: var(--text-muted);
+  font: var(--label);
+}
+
+.round-cards dl {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.round-cards dl > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-1) var(--space-2);
+}
+
+.round-cards dd:last-child {
+  grid-column: 1 / -1;
+}
+
+.round-cards-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: 0;
+  list-style: none;
+}
+
+.round-cards-list li {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  font-weight: 600;
+}
+
 .choices {
   display: flex;
   flex-wrap: wrap;

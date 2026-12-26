@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { MAX_ROUNDS } from '@scoreboard/core'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { MAX_ROUNDS, readHand } from '@scoreboard/core'
 import type { Round, Winner } from '@scoreboard/core'
 import { useDevice, useServices } from '../app/ServicesContext.ts'
 import { useI18n } from '../i18n/useI18n.ts'
@@ -70,7 +70,7 @@ function EditRound({ rounds, index, round, onSelect, onInsert, onClose }: EditRo
   }
   return (
     <Dialog title={format(t.board.edit.title, { number: index + 1 })} onClose={onClose}>
-      <div className="round-move" ref={move}>
+      <div className={rounds.some(({ cards }) => cards) ? 'round-move round-move-steady' : 'round-move'} ref={move}>
         <button type="button" className="button" disabled={changed || !previous} onClick={() => goTo(previous)}>
           {t.board.edit.previous}
         </button>
@@ -83,6 +83,7 @@ function EditRound({ rounds, index, round, onSelect, onInsert, onClose }: EditRo
       </p>
       {changed && <p className="muted">{t.board.edit.unsaved}</p>}
       <RoundFields value={draft} onChange={(patch) => setEdited({ id, value: { ...draft, ...patch } })} />
+      {round.cards && <RoundCards cards={round.cards} />}
       <p className="muted">{format(t.board.edit.source, { source: t.board.edit[round.source] })}</p>
       <div className="dialog-actions dialog-secondary">
         <button type="button" className="button button-danger" disabled={!isWriter} onClick={remove}>
@@ -101,6 +102,45 @@ function EditRound({ rounds, index, round, onSelect, onInsert, onClose }: EditRo
         </button>
       </div>
     </Dialog>
+  )
+}
+
+/** 보여 주기만 한다. 가져온 파일의 카드는 장수와 값만 검사하므로 규칙에 맞지 않을 수 있다. */
+function RoundCards({ cards }: { cards: readonly number[] }) {
+  const { t, format } = useI18n()
+  const id = useId()
+  const words = t.board.edit.cards
+  const hand = readHand(cards)
+  const list = (values: readonly number[]) => (
+    <ol className="round-cards-list">
+      {values.map((value, index) => (
+        <li key={index}>{value === 0 ? words.ten : value === 1 ? words.ace : value}</li>
+      ))}
+    </ol>
+  )
+  return (
+    <section className="round-cards" aria-labelledby={id}>
+      <h3 id={id}>{words.title}</h3>
+      {hand ? (
+        <dl>
+          <div>
+            <dt>{t.common.winner.player}</dt>
+            <dd>{format(words.total, { total: hand.playerTotal })}</dd>
+            <dd>{list(hand.playerCards)}</dd>
+          </div>
+          <div>
+            <dt>{t.common.winner.banker}</dt>
+            <dd>{format(words.total, { total: hand.bankerTotal })}</dd>
+            <dd>{list(hand.bankerCards)}</dd>
+          </div>
+        </dl>
+      ) : (
+        <>
+          <p>{words.invalid}</p>
+          {list(cards)}
+        </>
+      )}
+    </section>
   )
 }
 

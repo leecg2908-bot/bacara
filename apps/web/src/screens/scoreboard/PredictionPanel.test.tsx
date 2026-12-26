@@ -110,6 +110,7 @@ describe('PredictionPanel', () => {
     expect(warning()?.querySelector('strong')?.textContent).toBe('이 기록은 한 슈(8덱)에서 나올 수 없어요')
     expect(warning()?.textContent).toContain('두 슈가 섞였거나 카드를 잘못 읽었을 수 있어요')
     expect(warning()?.textContent).toContain('새 슈를 시작해 주세요')
+    expect(warning()?.textContent).toContain('구슬판의 구슬을 누르면 그 판에 기록된 카드를 볼 수 있어요')
     expect(panel.textContent).toContain('45.9%')
     expect(panel.textContent).toContain('44.6%')
     expect(panel.textContent).toContain('9.5%')
@@ -166,6 +167,8 @@ describe('PredictionPanel', () => {
     const { add, warning } = openLive({ settings: { locale } })
     add('player', [9, 1, 0, 0])
     const { overdrawn, basis } = dictionaries[locale].prediction
+    // 경고가 말하는 표의 이름은 화면의 제목과 같아야 찾을 수 있다.
+    expect(overdrawn.body).toContain(dictionaries[locale].common.road.beadPlate)
     expect(warning()?.textContent).toBe(overdrawn.title + overdrawn.body)
     expect(screen.getByRole('region').textContent).toContain(basis.overdrawn)
   })

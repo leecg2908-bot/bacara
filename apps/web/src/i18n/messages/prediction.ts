@@ -13,7 +13,7 @@ export const prediction = defineMessages({
     },
     overdrawn: {
       title: '이 기록은 한 슈(8덱)에서 나올 수 없어요',
-      body: '한 슈에 든 것보다 많은 카드가 나온 것으로 적혀 있어요. 새 슈를 시작하지 않아 두 슈가 섞였거나 카드를 잘못 읽었을 수 있어요. 테이블에서 새 슈가 시작됐으면 새 슈를 시작해 주세요. 카드를 잘못 읽은 판이 있으면 되돌리거나, 그 판을 지우고 다시 넣어 주세요.',
+      body: '한 슈에 든 것보다 많은 카드가 나온 것으로 적혀 있어요. 새 슈를 시작하지 않아 두 슈가 섞였거나 카드를 잘못 읽었을 수 있어요. 테이블에서 새 슈가 시작됐으면 새 슈를 시작해 주세요. 구슬판의 구슬을 누르면 그 판에 기록된 카드를 볼 수 있어요. 카드를 잘못 읽은 판이 있으면 되돌리거나, 그 판을 지우고 다시 넣어 주세요.',
     },
     recording: {
       pick: '녹화 파일로 한 슈 읽기',
@@ -68,7 +68,7 @@ export const prediction = defineMessages({
     },
     overdrawn: {
       title: 'These records cannot come from one shoe (8 decks)',
-      body: 'They show more cards than one shoe holds. Two shoes may be mixed because a new shoe was not started, or some cards may have been misread. If the table has started a new shoe, start a new shoe here. If a round was misread, undo it, or delete it and enter it again.',
+      body: 'They show more cards than one shoe holds. Two shoes may be mixed because a new shoe was not started, or some cards may have been misread. If the table has started a new shoe, start a new shoe here. Press a bead on the Bead Plate to see the cards recorded for that round. If a round was misread, undo it, or delete it and enter it again.',
     },
     recording: {
       pick: 'Read a shoe from a recording',
@@ -123,7 +123,7 @@ export const prediction = defineMessages({
     },
     overdrawn: {
       title: '这些记录不可能出自同一靴（8 副牌）',
-      body: '记录中出现的牌比一靴所含的牌还多。可能是没有开始新靴，两靴混在了一起，也可能是牌读错了。如果牌桌已换新靴，请开始新靴。如果有读错的一局，请撤销，或删除后重新输入。',
+      body: '记录中出现的牌比一靴所含的牌还多。可能是没有开始新靴，两靴混在了一起，也可能是牌读错了。如果牌桌已换新靴，请开始新靴。点按珠盘路上的圆珠，可查看该局记录的牌。如果有读错的一局，请撤销，或删除后重新输入。',
     },
     recording: {
       pick: '从录屏读取一靴',
