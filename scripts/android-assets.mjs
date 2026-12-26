@@ -7,6 +7,8 @@ import { basename, join } from 'node:path'
 const WEB_ONLY = ['sw.js', '_headers']
 /** meta로 넣으면 브라우저가 무시하는 정책 */
 const HEADER_ONLY = /^(frame-ancestors|report-uri|report-to|sandbox)\b/
+/** 빌드에 남은 apps/web/src/features.ts의 첫 두 값. capture만 찾으면 addEventListener의 { capture: true }도 걸린다. */
+const CAPTURE_SWITCH = /\bcapture:(!0|!1),floating:/g
 
 const CONFIG = {
   loggingBehavior: 'none',
@@ -35,13 +37,16 @@ export function pageForApp(html, headers) {
 export function copyAssets(root) {
   const dist = join(root, 'apps/web/dist')
   if (!existsSync(join(dist, 'index.html'))) throw new Error('웹 빌드 결과가 없다. 먼저 npm run build를 실행한다.')
+  // Vite는 셸뿐 아니라 apps/web의 .env 파일도 읽으므로 셸의 값이 아니라 빌드 결과로 확인한다.
   const bundles = join(dist, 'assets')
-  if (existsSync(bundles)) {
-    for (const file of readdirSync(bundles)) {
-      if (file.endsWith('.js') && readFileSync(join(bundles, file), 'utf8').includes('/api/v1/decision')) {
-        throw new Error('확률 실험이 켜진 웹 빌드는 안드로이드 앱에 넣을 수 없다. VITE_ENABLE_PREDICTION을 끄고 다시 빌드한다.')
-      }
-    }
+  const scripts = existsSync(bundles) ? readdirSync(bundles).filter((file) => file.endsWith('.js')).map((file) => readFileSync(join(bundles, file), 'utf8')) : []
+  if (scripts.some((text) => text.includes('/api/v1/decision'))) {
+    throw new Error('확률 실험이 켜진 웹 빌드는 안드로이드 앱에 넣을 수 없다. 셸과 apps/web/.env.local에서 VITE_ENABLE_PREDICTION을 끄고 다시 빌드한다.')
+  }
+  const switches = scripts.flatMap((text) => [...text.matchAll(CAPTURE_SWITCH)].map(([, value]) => value))
+  if (switches.length === 0) throw new Error('웹 빌드에서 자동 인식 스위치를 찾지 못해 꺼졌는지 확인할 수 없다. features.ts나 빌드 결과의 모양이 바뀌었으면 android-assets.mjs를 고친다.')
+  if (switches.includes('!0')) {
+    throw new Error('자동 인식이 켜진 웹 빌드는 안드로이드 앱에 넣을 수 없다. 셸과 apps/web/.env.local에서 VITE_ENABLE_CAPTURE를 끄고 다시 빌드한다.')
   }
   const page = pageForApp(readFileSync(join(dist, 'index.html'), 'utf8'), readFileSync(join(dist, '_headers'), 'utf8'))
 

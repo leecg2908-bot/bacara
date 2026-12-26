@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { onRequest as me } from '../functions/api/v1/me.ts'
 import { deploy } from './deploy-pages.mjs'
-import { localProblems, readState, remoteProblems, root } from './release-guard.mjs'
+import { localProblems, localWarnings, readState, remoteProblems, remoteWarnings, root } from './release-guard.mjs'
 import { LOGIN_WALL, smoke, verifyIpLimit } from './release-smoke.mjs'
 
 const ids = { local: '00000000-0000-0000-0000-000000000000', preview: '5a1f0c1e-7d1b-4b53-9b56-0d6c1c2f4a01', production: '8c2e9b77-3f0a-4a0e-8a6d-6b1f3f9e2b02' }
@@ -34,6 +34,7 @@ const ready = (change = {}) => ({
   dirtyMigrations: [],
   captureEnvOn: false,
   predictionEnvOn: false,
+  envFileOn: [],
   ...change,
 })
 const preview = (change = {}) => ready({ branch: 'worktree-phase-6-release', ...change })
@@ -125,6 +126,14 @@ describe('사전 점검: 이 컴퓨터에서 알 수 있는 것', () => {
     }
   })
 
+  it('apps/web의 .env 파일이 실험을 켜면 막지는 않고 알린다. 배포 스크립트는 끄고 빌드한다', () => {
+    expect(localWarnings(preview())).toEqual([])
+    for (const name of ['VITE_ENABLE_CAPTURE', 'VITE_ENABLE_PREDICTION']) {
+      expect(localWarnings(preview({ envFileOn: [name] }))).toEqual([expect.stringContaining(name)])
+      expect(localProblems('preview', preview({ envFileOn: [name] }))).toEqual([])
+    }
+  })
+
   it('커밋하지 않은 DB 변경이 있으면 dirty를 허용하는 미리보기에도 배포하지 않는다', () => {
     const dirtyMigrations = ['?? migrations/0009_test.sql']
     expect(localProblems('preview', preview({ dirty: true, dirtyMigrations }))).toEqual([expect.stringContaining('migrations/0009_test.sql')])
@@ -155,6 +164,7 @@ describe('사전 점검: 이 컴퓨터에서 알 수 있는 것', () => {
       dirtyMigrations: expect.any(Array),
       captureEnvOn: expect.any(Boolean),
       predictionEnvOn: expect.any(Boolean),
+      envFileOn: expect.any(Array),
     })
   })
 })
@@ -200,6 +210,15 @@ describe('명령으로 부른 점검', { timeout: 60_000 }, () => {
       expect(await guard({ [name]: 'true' })).toEqual({ status: 1, output: expect.stringContaining(name) })
     }
 
+    // .env 파일의 값은 알리기만 한다. 셸에서 끈 값은 파일보다 앞서므로 알리지 않는다.
+    const envFile = join(repository, 'apps/web/.env.local')
+    writeFileSync(envFile, 'VITE_ENABLE_CAPTURE=true\nVITE_ENABLE_PREDICTION=true\n')
+    const { status, output } = await guard({ VITE_ENABLE_PREDICTION: 'false' })
+    expect(status).toBe(0)
+    expect(output).toContain('VITE_ENABLE_CAPTURE')
+    expect(output).not.toContain('VITE_ENABLE_PREDICTION')
+    rmSync(envFile)
+
     writeFileSync(join(site, '녹화.mp4'), '')
     expect(await guard()).toEqual({ status: 1, output: expect.stringContaining('녹화.mp4') })
   })
@@ -215,6 +234,7 @@ function fakeWrangler(change = {}) {
       'The "preview" environment of your Pages project\n  - AUTH_SECRET: Value Encrypted\n  - EMAIL_API_KEY: Value Encrypted\n  - EMAIL_FROM: Value Encrypted',
     'd1 migrations': '✅ No migrations to apply!',
     'pages deploy': '',
+    'deployments status': '{"id":"d1"}',
     ...change,
   }
   const run = (args) => {
@@ -252,6 +272,22 @@ describe('사전 점검: Cloudflare에 물어보는 것', () => {
     })
     expect(remoteProblems('preview', withVar, withoutSecret.run)).toEqual([])
   })
+
+  it('정기 삭제 Worker가 그 환경에 배포돼 있으면 알릴 것이 없고 읽기 명령만 쓴다', () => {
+    const { run, calls } = fakeWrangler()
+    expect(remoteWarnings('preview', run)).toEqual([])
+    expect(calls).toEqual(['deployments status --config workers/maintenance/wrangler.jsonc --env preview --json'])
+  })
+
+  // wrangler 4.177이 실제로 내는 문구다.
+  it.each([
+    ['계정에 없으면', 'This Worker does not exist on your account. [code: 10007]', '배포되지 않았습니다'],
+    ['배포한 적이 없으면', 'The Worker baccarat-scoreboard-maintenance-production has no deployments.', '배포되지 않았습니다'],
+    ['권한이 없어 볼 수 없으면', 'Authentication error [code: 10000]', '확인하지 못했습니다'],
+  ])('정기 삭제 Worker가 %s 그렇게 알린다', (_, message, expected) => {
+    const { run } = fakeWrangler({ 'deployments status': () => { throw new Error(message) } })
+    expect(remoteWarnings('production', run)).toEqual([expect.stringMatching(new RegExp(`production.*정기 삭제 Worker.*${expected}`))])
+  })
 })
 
 describe('배포 순서', () => {
@@ -268,7 +304,7 @@ describe('배포 순서', () => {
         readDeployment: () => ({ ...deployed, ...change.deployed }),
         smoke: async (url) => (steps.push(`동작 확인 ${url}`), change.smoke ?? []),
         confirm: async () => (steps.push('사람 확인'), change.confirm ?? false),
-        log: () => {},
+        log: change.log ?? (() => {}),
       },
     }
   }
@@ -277,7 +313,7 @@ describe('배포 순서', () => {
     const { steps, options } = tools()
     await expect(deploy('preview', options)).resolves.toBe(deployed.url)
     expect(steps).toEqual([
-      'wrangler d1 list --json', 'wrangler pages project list', 'wrangler pages secret list',
+      'wrangler d1 list --json', 'wrangler pages project list', 'wrangler pages secret list', 'wrangler deployments status --config',
       'npm check', 'npm build',
       'wrangler d1 migrations apply', 'wrangler d1 migrations list',
       'wrangler pages deploy apps/web/dist',
@@ -288,13 +324,21 @@ describe('배포 순서', () => {
   it.each([
     ['사전 점검', { state: preview({ accountId: '' }) }, 0],
     ['비밀값', { wrangler: { 'pages secret': 'The "preview" environment' } }, 3],
-    ['검사', { npm: () => { throw new Error('검사 실패') } }, 4],
-    ['DB 변경', { wrangler: { 'd1 migrations': (args) => (args.includes('list') ? '0002_next.sql' : '') } }, 7],
+    ['검사', { npm: () => { throw new Error('검사 실패') } }, 5],
+    ['DB 변경', { wrangler: { 'd1 migrations': (args) => (args.includes('list') ? '0002_next.sql' : '') } }, 8],
   ])('%s에서 막히면 다음 단계로 가지 않는다', async (_, change, count) => {
     const { steps, options } = tools(change)
     await expect(deploy('preview', options)).rejects.toThrow()
     expect(steps).toHaveLength(count)
     expect(steps.join()).not.toContain('pages deploy')
+  })
+
+  it('정기 삭제 Worker가 없으면 알리고 배포는 계속한다', async () => {
+    const lines = []
+    const missing = () => { throw new Error('This Worker does not exist on your account. [code: 10007]') }
+    const { options } = tools({ wrangler: { 'deployments status': missing }, log: (line) => lines.push(line) })
+    await expect(deploy('preview', options)).resolves.toBe(deployed.url)
+    expect(lines).toContainEqual(expect.stringContaining('정기 삭제 Worker'))
   })
 
   it('다른 곳에 배포됐거나 동작 확인에 실패하면 실패로 끝난다', async () => {
@@ -320,6 +364,18 @@ describe('배포 순서', () => {
     expect(refused.steps.join()).not.toMatch(/migrations|pages deploy/)
     const accepted = tools({ state: ready(), wrangler: secrets, confirm: true, deployed: { environment: 'production' } })
     await expect(deploy('production', accepted.options)).resolves.toBe(deployed.url)
+  })
+})
+
+describe('서버 오류 표', () => {
+  it('서버가 로그에 남기는 코드를 점검표가 모두 설명한다', () => {
+    const source = readFileSync(join(root, 'functions/api/v1/_lib/http.ts'), 'utf8')
+    const checklist = readFileSync(join(root, 'docs/validation/release-checklist.md'), 'utf8')
+    // route()는 429와 500 이상만 남긴다. INTERNAL 자리에는 코드 대신 오류의 이름이 남는다.
+    const logged = [...source.matchAll(/^ {2}(\w+): \[(\d+),/gm)].filter(([, code, status]) => code !== 'INTERNAL' && (status === '429' || Number(status) >= 500))
+    const codes = logged.map(([, code]) => code)
+    expect(codes).toContain('NOT_CONFIGURED')
+    expect(codes.filter((code) => !checklist.includes(`| \`${code}\` |`))).toEqual([])
   })
 })
 

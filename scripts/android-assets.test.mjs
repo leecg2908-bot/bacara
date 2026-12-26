@@ -1,12 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { build } from 'vite'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { copyAssets, pageForApp } from './android-assets.mjs'
 
 const repo = join(import.meta.dirname, '..')
 const page = readFileSync(join(repo, 'apps/web/index.html'), 'utf8')
 const headers = readFileSync(join(repo, 'apps/web/public/_headers'), 'utf8')
+
+/** 자동 인식을 끈 빌드에 남는 features.ts */
+const features = 'var e={capture:!1,floating:!0,prediction:!1};export{e as t};'
 
 const contentOf = (html, attribute) => html.match(new RegExp(`<meta ${attribute} content="([^"]*)"`))?.[1]
 
@@ -20,6 +24,7 @@ function makeRepo() {
   write('apps/web/dist/_headers', headers)
   write('apps/web/dist/sw.js', 'x')
   write('apps/web/dist/assets/index-1.js', 'x')
+  write('apps/web/dist/assets/features-1.js', features)
   write('apps/web/dist/config/profiles.json', '{}')
   write('apps/android/update.html', '<!doctype html>')
   const assets = join(root, 'apps/android/app/src/main/assets')
@@ -86,6 +91,45 @@ describe('웹 빌드 결과를 앱에 넣기', () => {
     const { root, write } = makeRepo()
     write('apps/web/dist/assets/index-1.js', 'fetch("/api/v1/decision")')
     expect(() => copyAssets(root)).toThrow('VITE_ENABLE_PREDICTION')
+  })
+
+  it('자동 인식 스위치를 찾지 못한 웹 빌드는 거절하고, 있던 파일을 건드리지 않는다', () => {
+    const { root, write, read } = makeRepo()
+    write('apps/android/app/src/main/assets/public/index.html', '앞서 넣은 화면')
+    // 다른 코드의 { capture: true }는 스위치가 아니다.
+    write('apps/web/dist/assets/features-1.js', 'e.addEventListener(t,n,{capture:!0,passive:i})')
+    expect(() => copyAssets(root)).toThrow('스위치')
+    expect(read('public/index.html')).toBe('앞서 넣은 화면')
+  })
+})
+
+describe('apps/web/.env.local에 남은 값', { timeout: 60_000 }, () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  /** 진짜 features.ts를 Vite로 빌드한다. .env.local은 저장소가 아니라 임시 폴더에 둔다. */
+  async function buildFeatures(env) {
+    // vitest가 회귀 시험용으로 켜 둔 값은 앱을 만드는 셸에 없다.
+    for (const name of ['VITE_ENABLE_CAPTURE', 'VITE_ENABLE_PREDICTION']) vi.stubEnv(name, undefined)
+    const { root, write } = makeRepo()
+    write('apps/web/.env.local', env)
+    await build({
+      configFile: false,
+      logLevel: 'silent',
+      root: join(root, 'apps/web'),
+      build: { emptyOutDir: false, target: 'es2023', rollupOptions: { input: join(repo, 'apps/web/src/features.ts'), preserveEntrySignatures: 'strict' } },
+    })
+    rmSync(join(root, 'apps/web/dist/assets/features-1.js'))
+    return root
+  }
+
+  it('자동 인식을 켠 채 만든 웹 빌드는 거절한다', async () => {
+    const root = await buildFeatures('VITE_ENABLE_CAPTURE=true\n')
+    expect(() => copyAssets(root)).toThrow('VITE_ENABLE_CAPTURE')
+  })
+
+  it('실험을 켜지 않으면 막지 않는다', async () => {
+    const root = await buildFeatures('VITE_ENABLE_CAPTURE=false\n')
+    expect(() => copyAssets(root)).not.toThrow()
   })
 })
 

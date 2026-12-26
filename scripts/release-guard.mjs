@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
+import { loadEnv } from 'vite'
 import { gateProblems } from './check-p0-gate.mjs'
 
 export const root = resolve(import.meta.dirname, '..')
@@ -16,6 +17,9 @@ const EMAIL_FROM = 'EMAIL_FROM'
 const DEV_ONLY = 'DEV_MAILBOX_URL'
 /** 확률 실험의 영상 분석(functions/api/v1/decision.ts)이 쓰는 값. 처리방침은 화면을 서버로 보내지 않는다고 적고 있어 어디에도 배포하지 않는다. */
 const EXPERIMENT_SECRETS = ['GCP_PROJECT_ID', 'GCP_CLIENT_EMAIL', 'GCP_PRIVATE_KEY']
+/** Vite가 빌드에 굽는 스위치 (apps/web/src/features.ts) */
+const BUILD_SWITCHES = { VITE_ENABLE_CAPTURE: '자동 인식', VITE_ENABLE_PREDICTION: '확률 실험' }
+const MAINTENANCE_CONFIG = 'workers/maintenance/wrangler.jsonc'
 const LOCALES = ['ko', 'en', 'zh-Hans']
 const DOCUMENTS = { terms: '이용약관', privacy: '개인정보처리방침' }
 
@@ -33,6 +37,8 @@ export async function readState() {
   const file = join(root, 'wrangler.jsonc')
   const { config, error } = ts.parseConfigFileTextToJson(file, readFileSync(file, 'utf8'))
   if (error) throw new Error('wrangler.jsonc를 읽을 수 없습니다.')
+  // 셸의 값이 파일보다 앞선 결과를 준다.
+  const buildEnv = loadEnv('production', join(root, 'apps/web'))
   return {
     branch: capture('git', ['branch', '--show-current']).trim(),
     dirty: capture('git', ['status', '--porcelain']).trim() !== '',
@@ -43,6 +49,7 @@ export async function readState() {
     // Vite는 셸의 VITE_ 값을 빌드에 굽는다. Node의 import.meta.env로는 보이지 않아 따로 읽는다.
     captureEnvOn: process.env.VITE_ENABLE_CAPTURE === 'true',
     predictionEnvOn: process.env.VITE_ENABLE_PREDICTION === 'true',
+    envFileOn: Object.keys(BUILD_SWITCHES).filter((name) => buildEnv[name] === 'true' && process.env[name] !== 'true'),
     config,
     accountId: process.env.CLOUDFLARE_ACCOUNT_ID,
     emailSecret: EMAIL_SECRET,
@@ -109,6 +116,11 @@ export function localProblems(target, state) {
   })
 }
 
+/** 막지는 않는다. 배포 스크립트는 파일의 값을 끄고 빌드한다. */
+export function localWarnings(state) {
+  return state.envFileOn.map((name) => `apps/web의 .env 파일이 ${name} 값을 켭니다. release:deploy는 끄고 빌드하지만, npm run build로 직접 만든 파일에는 ${BUILD_SWITCHES[name]}이 들어갑니다.`)
+}
+
 /** 읽기 명령만 쓴다. */
 export function remoteProblems(target, state, run = wrangler) {
   const problems = []
@@ -132,6 +144,18 @@ export function remoteProblems(target, state, run = wrangler) {
   return problems
 }
 
+/** 막지는 않는다. 처음에는 사이트를 먼저 배포해 표를 만들어야 하므로 정기 삭제 Worker가 없는 것이 맞다. 읽기 명령만 쓴다. */
+export function remoteWarnings(target, run = wrangler) {
+  try {
+    run(['deployments', 'status', '--config', MAINTENANCE_CONFIG, '--env', target, '--json'])
+    return []
+  } catch ({ message }) {
+    // 10007은 계정에 그 이름의 Worker가 없다는 Cloudflare의 오류 번호다.
+    if (!/code: 10007\b|has no deployments/.test(message)) return [`${target} 환경에 정기 삭제 Worker가 배포됐는지 확인하지 못했습니다. Cloudflare 대시보드의 Workers에서 확인하세요.`]
+    return [`${target} 환경에 정기 삭제 Worker가 배포되지 않았습니다. 만료된 세션과 지운 슈가 지워지지 않으니, 사이트를 배포한 뒤 docs/validation/release-checklist.md의 "정기 삭제 Worker"대로 배포하세요.`]
+  }
+}
+
 export function assertReady(target, problems) {
   if (problems.length > 0) throw new Error(`${target}에 배포할 수 없습니다.\n${problems.map((problem) => `- ${problem}`).join('\n')}`)
 }
@@ -140,8 +164,13 @@ if (import.meta.main) {
   const [target, option] = process.argv.slice(2)
   try {
     const state = await readState()
+    const warn = (warnings) => warnings.forEach((warning) => console.warn(`알림: ${warning}`))
+    warn(localWarnings(state))
     assertReady(target, localProblems(target, state))
-    if (option !== '--local') assertReady(target, remoteProblems(target, state))
+    if (option !== '--local') {
+      assertReady(target, remoteProblems(target, state))
+      warn(remoteWarnings(target))
+    }
     console.log(`${target} 사전 점검을 통과했습니다.`)
   } catch (error) {
     console.error(error.message)

@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
-import { assertReady, localProblems, PRODUCTION_BRANCH, readState, remoteProblems, root, wrangler } from './release-guard.mjs'
+import { assertReady, localProblems, PRODUCTION_BRANCH, readState, remoteProblems, remoteWarnings, root, wrangler } from './release-guard.mjs'
 import { LOGIN_WALL, smoke } from './release-smoke.mjs'
 
 function runNpm(script) {
@@ -41,6 +41,7 @@ export async function deploy(target, options = {}) {
   tools.log('1/5 비밀값 확인과 사전 점검')
   assertReady(target, localProblems(target, state))
   assertReady(target, remoteProblems(target, state, tools.wrangler))
+  for (const warning of remoteWarnings(target, tools.wrangler)) tools.log(`알림: ${warning}`)
 
   tools.log('2/5 검사와 빌드')
   tools.npm('check')

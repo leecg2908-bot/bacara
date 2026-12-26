@@ -42,7 +42,7 @@
 
 | 단계 | 명령 |
 |---|---|
-| 점검만 하기 | `npm run release:check -- preview` (Cloudflare에 접속하지 않으려면 `--local` 추가) |
+| 점검만 하기 | `npm run release:check -- preview` (Cloudflare에 접속하지 않으려면 `--local` 추가). "알림"은 배포를 막지 않지만 읽고 넘어간다 |
 | 미리보기 배포 | `npm run release:deploy -- preview` (main이 아닌 브랜치에서) |
 | 동작 확인만 다시 | `npm run release:smoke -- <주소>` (`CF-Connecting-IP` 위조 제한까지 확인하려면 `--verify-ip-limit` 추가) |
 | 운영 배포 | `npm run release:deploy -- production` (main, 커밋하지 않은 변경 없음, 사람이 확인) |
@@ -57,6 +57,8 @@
 2. `npx wrangler deploy --config workers/maintenance/wrangler.jsonc --env preview`로 배포한다. 운영은 `--env production`이며 사람이 실행한다.
 3. 한 시간 뒤 대시보드 → Workers → `baccarat-scoreboard-maintenance-<환경>`의 로그에 `cleanup done`이 있는지 본다. 실패하면 오류로 남고 다음 시간에 다시 지운다.
 
+`release:check`와 `release:deploy`는 그 환경에 이 Worker가 없으면 알린다. 막지는 않는다. 예약이 켜져 있는지와 최신 코드인지는 보지 않으므로 3번으로 확인한다.
+
 지운 데이터는 D1 Time Travel로만 되돌릴 수 있다. 멈추려면 대시보드에서 Cron Trigger를 지운다.
 
 ### 서버 오류 보기
@@ -67,6 +69,7 @@
 |---|---|
 | `EMAIL_UNAVAILABLE` | 로그인 메일을 보내지 못함. Resend 상태와 `RESEND_API_KEY`, `EMAIL_FROM` 확인 |
 | `NOT_CONFIGURED` | `AUTH_SECRET`이 없거나 짧음. 확률 실험 API를 부른 때에도 나옴 |
+| `DECISION_UNAVAILABLE` | 확률 실험의 영상 분석을 Google에서 받지 못함. `GCP_*` 값을 넣은 서버에서만 나온다. 배포한 환경에서 보이면 영상을 Google로 보낼 수 있는 상태이므로 `GCP_PROJECT_ID`, `GCP_CLIENT_EMAIL`, `GCP_PRIVATE_KEY`를 지운다 |
 | `RATE_LIMITED` | 요청 제한에 걸림. 갑자기 늘면 공격이거나 한도가 좁은 것 |
 | 그 밖의 이름(`Error`, `TypeError` 등) | 예상하지 못한 오류 |
 
